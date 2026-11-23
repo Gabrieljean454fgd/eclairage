@@ -190,6 +190,14 @@ object SessionExporter {
             var pending = 0L
             val (count, bad) = scan(f, type) { b -> pending += b; if (pending > 1 shl 20) { step("Lecture $target", pending); pending = 0 } }
             step("Lecture $target", pending)
+            if (target == ImuCsv.LEGACY_PATH) {
+                // v176f F2: IMU exported as raw/imu.csv.gz (same samples, gzip CSV).
+                val gz = File(outDir, ImuCsv.PATH)
+                ImuCsv.convert(f, gz); f.delete()
+                if (bad.isNotEmpty()) integrity[ImuCsv.PATH] = bad
+                files += FileEntry(ImuCsv.PATH, "raw", type, count, sha256(gz) { step("Empreinte ${ImuCsv.PATH}", it) }, gz.length())
+                continue
+            }
             if (bad.isNotEmpty()) integrity[target] = bad
             files += FileEntry(target, "raw", type, count, sha256(f) { step("Empreinte $target", it) }, f.length())
         }
@@ -406,10 +414,20 @@ object SessionImporter {
             if (fe != null && fe.records != r.items.size) problems += "$path: expected ${fe.records} records, read ${r.items.size}"
             return r.items
         }
+        fun loadImu(): List<ImuSample> {
+            val fe = manifest.files.firstOrNull { it.path == ImuCsv.PATH } ?: return load(ImuCsv.LEGACY_PATH, ImuSample.serializer())
+            val b = bytesOf(ImuCsv.PATH) ?: run { problems += "${ImuCsv.PATH} missing"; return emptyList() }
+            if (sha256(b) != fe.sha256) problems += "${ImuCsv.PATH} sha256 mismatch"
+            val (items, bad) = ImuCsv.read(b.inputStream())
+            if (bad.isNotEmpty()) problems += "${ImuCsv.PATH}: unreadable lines $bad"
+            manifest.integrity[ImuCsv.PATH]?.takeIf { it.isNotEmpty() }?.let { warnings += "${ImuCsv.PATH}: lines $it were already unreadable in the device journal (abrupt shutdown), left out of the CSV" }
+            if (fe.records != items.size) problems += "${ImuCsv.PATH}: expected ${fe.records} records, read ${items.size}"
+            return items
+        }
         return LoadedExport(
             manifest,
             load("raw/poses.ndjson", PoseSample.serializer()),
-            load("raw/imu.ndjson", ImuSample.serializer()),
+            loadImu(),
             load("raw/gps.ndjson", GpsFix.serializer()),
             load("raw/gps_status.ndjson", GpsStatusSample.serializer()),
             load("derived/trajectory_site.ndjson", CorrectedPoint.serializer()),

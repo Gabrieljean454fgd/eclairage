@@ -169,7 +169,7 @@ class JournalExportTest {
         SessionJournal(d).use { it.imu(ImuSample(Fixtures.stamp(9_000_000_000), 1, "accel", listOf(0f, 9.8f, 0f), 3)) }
         val out = File(tmp(), "x")
         val m = SessionExporter.exportToDir(Fixtures.site, d, out, 0, "test")
-        assertEquals(mapOf("raw/imu.ndjson" to listOf(2)), m.integrity)
+        assertEquals(mapOf("raw/imu.csv.gz" to listOf(2)), m.integrity)
         val loaded = SessionImporter.load(out)
         assertEquals(emptyList(), loaded.problems)
         assertEquals(1, loaded.warnings.size)

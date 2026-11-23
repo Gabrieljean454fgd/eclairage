@@ -10,6 +10,8 @@ import app.lumisite.core.journal.ReadResult
 import app.lumisite.core.journal.SessionReader
 import app.lumisite.core.journal.Streams
 import app.lumisite.core.model.CalibrationEvent
+import app.lumisite.core.model.ControlPointEvent
+import app.lumisite.core.model.ControlPointRemoved
 import app.lumisite.core.model.RelocalizationEvent
 import app.lumisite.core.model.SessionEvent
 import app.lumisite.core.model.SessionStopped
@@ -53,7 +55,7 @@ object GeoJsonFeatures {
     /** One equipment Feature (RFC 7946: lon/lat, no crs member; geometry null if the absolute position is unknown). */
     fun feature(
         s: SurveyEvent, site: Enu?, ltp: LocalTangentPlane, featureId: String, rev: Int,
-        deviceId: String, sessionId: String, operator: String? = null, clock: ClockRef.Ref? = null,
+        deviceId: String, sessionId: String, operator: String? = null, clock: ClockRef.Ref? = null, sigmaXyM: Double? = null,
     ): JsonObject {
         val op = when { s.deleted == true -> "delete"; s.supersedes != null -> "update"; else -> "create" }
         val payload = s.payload
@@ -66,6 +68,9 @@ object GeoJsonFeatures {
             })
             put("properties", buildJsonObject {
                 put("rev", rev); put("op", op); put("kind", "equipment")
+                // v176f F2: flat properties read directly by JOSM / QGIS labels.
+                put("name", payload?.get("label")?.jsonPrimitive?.contentOrNull ?: s.kind)
+                put("lumisite:kind", "equipment"); put("lumisite:code", payload?.get("code")?.jsonPrimitive?.contentOrNull ?: s.kind)
                 put("block_name", s.dxf?.blockName ?: s.kind)
                 payload?.get("code")?.let { put("code", it) }
                 payload?.get("famille")?.let { put("famille", it) }
@@ -77,7 +82,9 @@ object GeoJsonFeatures {
                 put("local", if (site == null) JsonNull else buildJsonObject {
                     put("frame_id", FRAME_ID); put("x", r(site.e, 3)); put("y", r(site.n, 3)); put("z", r(site.u, 3))
                 })
-                put("accuracy", buildJsonObject { put("sigma_xy_m", JsonNull); put("sigma_z_m", JsonNull); put("method", s.positionSource) })
+                put("accuracy", buildJsonObject { put("sigma_xy_m", sigmaXyM?.let { JsonPrimitive(r(it, 3)) } ?: JsonNull); put("sigma_z_m", JsonNull); put("method", s.positionSource) })
+                put("sigma_xy_m", sigmaXyM?.let { JsonPrimitive(r(it, 3)) } ?: JsonNull)
+                put("quality", sigmaXyM?.let { JsonPrimitive(quality(it)) } ?: JsonNull)
                 put("time", buildJsonObject {
                     put("captured_utc", Instant.ofEpochMilli(s.t.utcEpochMs).toString())
                     put("device_monotonic_ns", s.t.monotonicNs)
@@ -123,20 +130,57 @@ object GeoJsonFeatures {
         val zones = Zones.current(events)
         val root = HashMap<String, String>(); val rev = HashMap<String, Int>()
         val tops = ClockRef.tops(events)
+        val residuals = ControlResiduals.of(events, timeline)
         return events.mapNotNull { e ->
+            // v176f F2: repères (calibration / relocalization points) as control_point Features; removal = delete.
+            if (e is ControlPointEvent) { val n = (rev[e.id] ?: 0) + 1; rev[e.id] = n; return@mapNotNull controlPoint(e, ltp, n, "create", deviceId, sessionId, residuals[e.id]) }
+            if (e is ControlPointRemoved) {
+                val c = events.firstOrNull { it is ControlPointEvent && it.id == e.pointId } as? ControlPointEvent ?: return@mapNotNull null
+                val n = (rev[c.id] ?: 0) + 1; rev[c.id] = n
+                return@mapNotNull controlPoint(c, ltp, n, "delete", deviceId, sessionId, null)
+            }
             val (eid, sup) = when (e) { is SurveyEvent -> e.id to e.supersedes; is ShapeEvent -> e.id to e.supersedes; is ZoneEvent -> e.id to e.supersedes; else -> return@mapNotNull null }
             val id = sup?.let { root[it] ?: it } ?: eid
             root[eid] = id
             val n = (rev[id] ?: 0) + 1; rev[id] = n
             when (e) {
                 is SurveyEvent -> SurveyPositions.resolve(e, timeline).site.let { site ->
-                    val f = feature(e, site, ltp, id, n, deviceId, sessionId, clock = ClockRef.of(e.t, tops))
+                    val sigma = site?.let { TrajectoryCorrector.activeAt(timeline, e.poseT ?: e.t)?.eventId?.let { sid -> residuals.segmentMax[sid] } }
+                    val f = feature(e, site, ltp, id, n, deviceId, sessionId, clock = ClockRef.of(e.t, tops), sigmaXyM = sigma)
                     site?.let { Zones.zoneOf(it, zones) }?.let { z -> withProperty(f, "zone_id", z.id) } ?: f
                 }
                 is ShapeEvent -> shape(e, ltp, id, n, deviceId, sessionId, e.parentZoneId?.let { root[it] ?: it })
                 is ZoneEvent -> shape(e.asShape(), ltp, id, n, deviceId, sessionId, e.parentZoneId?.let { root[it] ?: it })
                 else -> null
             }
+        }
+    }
+
+    /** « bon » / « moyen » / « insuffisant » from a calibration residual (same thresholds as Session > Calibrer: > 1 m = imprécis). */
+    fun quality(residualM: Double): String = when { residualM <= 0.3 -> "bon"; residualM <= 1.0 -> "moyen"; else -> "insuffisant" }
+
+    /** A repère (calibration / relocalization point): Point on its plan position, flat name + lumisite:* properties. */
+    fun controlPoint(c: ControlPointEvent, ltp: LocalTangentPlane, rev: Int, op: String, deviceId: String, sessionId: String, residualM: Double?): JsonObject {
+        val ref = c.observation.reference
+        return buildJsonObject {
+            put("type", "Feature"); put("id", c.id)
+            put("geometry", if (op == "delete") JsonNull else ltp.toLatLon(ref.site.copy(u = 0.0)).let { ll ->
+                buildJsonObject { put("type", "Point"); put("coordinates", buildJsonArray { add(JsonPrimitive(r(ll.lon, 8))); add(JsonPrimitive(r(ll.lat, 8))) }) }
+            })
+            put("properties", buildJsonObject {
+                put("rev", rev); put("op", op); put("kind", "control_point")
+                put("name", ref.label)
+                put("lumisite:kind", "control_point")
+                put("lumisite:control_kind", c.kind)
+                put("lumisite:independent_control", c.independentControl)
+                put("lumisite:reference_source", ref.source)
+                c.forcedCause?.let { put("lumisite:forced_cause", it) }
+                put("sigma_xy_m", residualM?.let { JsonPrimitive(r(it, 3)) } ?: JsonNull)
+                put("quality", residualM?.let { JsonPrimitive(quality(it)) } ?: JsonNull)
+                put("local", buildJsonObject { put("frame_id", FRAME_ID); put("x", r(ref.site.e, 3)); put("y", r(ref.site.n, 3)) })
+                put("time", buildJsonObject { put("captured_utc", Instant.ofEpochMilli(c.t.utcEpochMs).toString()); put("device_monotonic_ns", c.t.monotonicNs); put("time_base_id", c.t.timeBaseId) })
+                put("device_id", deviceId); put("session_id", sessionId); put("event_id", c.id)
+            })
         }
     }
 
@@ -155,6 +199,7 @@ object GeoJsonFeatures {
             put("type", "Feature"); put("id", featureId); put("geometry", geom)
             put("properties", buildJsonObject {
                 put("rev", rev); put("op", op); put("kind", s.kind); put("shape", s.geometryType)
+                s.label?.let { put("name", it) }; put("lumisite:kind", s.kind)
                 put("local", buildJsonObject {
                     put("frame_id", FRAME_ID)
                     put("points", JsonArray(s.points.map { p -> buildJsonArray { add(JsonPrimitive(r(p.e, 3))); add(JsonPrimitive(r(p.n, 3))); add(JsonPrimitive(r(p.u, 3))) } }))
@@ -278,7 +323,7 @@ object ExportPackage {
 
     /**
      * Builds LumiSite_<project_id>/ in [parent]: manifest, catalog, sessions/<device>/<session>.geojsonl + .frames.json,
-     * photos/, raw/<device>/<session>.zip (unchanged lumisite.session export), refs/osm_source.json, synchro/<run>/.
+     * photos/, raw/<device>/<session>/ (lumisite.session export, IMU in raw/imu.csv.gz), refs/osm_source.json, synchro/<run>/.
      */
     fun build(
         site: Site, sessions: List<SessionInput>, catalogJson: String?, osmSource: File?, parent: File, nowUtcMs: Long, generator: String,
@@ -308,8 +353,9 @@ object ExportPackage {
             }
             val rawDir = File(parent, "raw_$sid").apply { deleteRecursively() }
             SessionExporter.exportToDir(site, si.dir, rawDir, nowUtcMs, generator)
+            // v176f F2: one ZIP only — the session export is a folder raw/<device>/<session>/ (no zip inside the zip).
             File(root, "raw/$dev").mkdirs()
-            SessionExporter.zipDir(rawDir, File(root, "raw/$dev/$sid.zip"))
+            rawDir.copyRecursively(File(root, "raw/$dev/$sid"), overwrite = true)
             rawDir.deleteRecursively()
             out += PackageSession(sid, dev, "sessions/$dev/$sid.geojsonl", "sessions/$dev/$sid.frames.json",
                 GeoJsonSeq.latest(lines).size, data.events.any { it is SessionStopped }, truncated)
@@ -347,11 +393,20 @@ object ExportPackage {
         }
     }
 
-    /** ZIP without recompression ("store"): photos and zips are already compressed. */
+    private val PRECOMPRESSED = setOf("gz", "zip", "jpg", "jpeg", "png", "webp", "heic", "mp4", "m4a", "ogg", "opus", "aac")
+
+    /**
+     * One ZIP for the whole package: files already compressed (photos, .gz) are stored as they are, text files
+     * (NDJSON, GeoJSON, JSON, CSV) are deflated (v176f F2: a 30 min site export stays under 20 MB).
+     */
     fun zipStored(dir: File, zip: File) {
         ZipOutputStream(FileOutputStream(zip)).use { zos ->
-            zos.setMethod(ZipOutputStream.STORED)
             dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).invariantSeparatorsPath }.forEach { f ->
+                if (f.extension.lowercase() !in PRECOMPRESSED) {
+                    zos.putNextEntry(ZipEntry("${dir.name}/${f.relativeTo(dir).invariantSeparatorsPath}").apply { method = ZipEntry.DEFLATED })
+                    f.inputStream().use { it.copyTo(zos, 64 * 1024) }; zos.closeEntry()
+                    return@forEach
+                }
                 // Two streamed passes (CRC, then copy): photos and raw zips are never loaded whole in memory.
                 val crc = CRC32()
                 val buf = ByteArray(64 * 1024)

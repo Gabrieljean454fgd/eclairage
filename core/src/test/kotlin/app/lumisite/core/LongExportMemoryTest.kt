@@ -59,7 +59,7 @@ object LongExportMain {
         val m = SessionExporter.exportToDir(Fixtures.site, dir, out, 0, "test") { pr -> check(pr.fraction >= last) { "progress went back" }; last = pr.fraction }
         check(last == 1f) { "progress ended at $last" }
         check(m.files.count { it.category == "media" } == 3)
-        check(m.files.single { it.path == "raw/imu.ndjson" }.records.toLong() == hours * 3_600 * 50 * 3) { m.files.toString() }
+        check(m.files.single { it.path == "raw/imu.csv.gz" }.records.toLong() == hours * 3_600 * 50 * 3) { m.files.toString() }
         val zip = File(root, "export.zip"); SessionExporter.zipDir(out, zip); out.deleteRecursively()
         val problems = SessionImporter.verify(zip)
         check(problems.isEmpty()) { problems.toString() }

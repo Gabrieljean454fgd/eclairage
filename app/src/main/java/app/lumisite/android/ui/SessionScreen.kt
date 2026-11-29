@@ -122,6 +122,12 @@ private enum class Mode { NONE, SYNC, CALIBRATE, SURVEY, DRAW, RELOCALIZE, EXPOR
 fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, onClosed: () -> Unit) {
     val st by c.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val sessionMesh by NearbyMesh.state.collectAsState()
+    LaunchedEffect(c.sessionId, sessionMesh.running, sessionMesh.role) {
+        if (sessionMesh.running && sessionMesh.role == SyncRole2.SAISIE_MAITRE) {
+            NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
+        }
+    }
     var mode by remember { mutableStateOf(Mode.SYNC) }
     var picked by remember { mutableStateOf<LatLon?>(null) }
     var mapCenter by remember { mutableStateOf<LatLon?>(c.site.origin) }
@@ -130,6 +136,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     var mapLon by rememberSaveable(c.sessionId) { mutableStateOf(c.site.origin.lon) }
     var mapCameraSaved by rememberSaveable(c.sessionId) { mutableStateOf(false) }
     val workBounds = remember(c.site) { OsmSelection.workBounds(c.site) }
+    val footprints = remember(c.site) { OsmSelection.footprints(c.site, c.ltp) }
     var measureArmed by remember { mutableStateOf(false) }
     var measureReset by remember { mutableStateOf(0) }
     var arReady by remember { mutableStateOf(false) }
@@ -156,7 +163,11 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     fun granted(p: String) = ContextCompat.checkSelfPermission(activity, p) == PackageManager.PERMISSION_GRANTED
 
     LaunchedEffect(Unit) {
-        permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        val needed = buildList {
+            if (!granted(Manifest.permission.CAMERA)) add(Manifest.permission.CAMERA)
+            if (!app.lumisite.android.data.SitePosition.granted(activity)) addAll(app.lumisite.android.data.SitePosition.permissions)
+        }
+        if (needed.isEmpty()) perms = true else permLauncher.launch(needed.toTypedArray())
     }
     LaunchedEffect(perms) {
         if (!perms) return@LaunchedEffect
@@ -182,7 +193,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 Lifecycle.Event.ON_RESUME -> {
                     if (c.closed) return@LifecycleEventObserver
                     if (arReady) c.ar.resume() else if (arAvail != null) c.markArUnavailable("AR_NOT_RUNNING")
-                    glView?.onResume(); if (perms) c.startCapture(granted(Manifest.permission.ACCESS_FINE_LOCATION))
+                    glView?.onResume(); if (perms) c.startCapture(app.lumisite.android.data.SitePosition.granted(activity))
                 }
                 Lifecycle.Event.ON_PAUSE -> { glView?.onPause(); c.pauseCapture() }
                 else -> {}
@@ -201,6 +212,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         val running = ExportWorker.live[c.sessionId]
         if (running != null && !confirmed) { confirmExport = running; return }
         closing = true
+        NearbyMesh.finishVisit(c.sessionId)
         val t0 = android.os.SystemClock.elapsedRealtime()
         running?.let { pct -> android.widget.Toast.makeText(activity, "Export en cours ($pct %), il continue en arrière-plan", android.widget.Toast.LENGTH_LONG).show() }
         c.ar.rendering = false
@@ -257,6 +269,12 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     } else emptyList()
 
     val posStatus = app.lumisite.core.compute.PositionStatus.of(now, c.isCalibrated(), st.tracking, st.lastArValidMs, st.lastGps?.t?.utcEpochMs, picked != null)
+    // A site can span indoors and outdoors. An unexpected exit qualifies the estimate without moving the measured point.
+    val outsideAfterInside = st.lastArSite?.let { current ->
+        val tail = st.trajectory.lastOrNull().orEmpty()
+        !posStatus.lost && footprints.isNotEmpty() && footprints.none { it.contains(current) } &&
+            tail.asReversed().take(120).filterIndexed { i, _ -> i % 10 == 0 }.any { p -> footprints.any { it.contains(p.site) } }
+    } == true
     // D8: the displayed AR position glides to its new value in ~0.5 s (display only; recorded data are never smoothed).
     val glide = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset.VectorConverter) }
     var glideInit by remember { mutableStateOf(false) }
@@ -270,8 +288,9 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     val arrows = buildList {
         when (posStatus.source) {
             app.lumisite.core.compute.PositionStatus.Source.AR -> st.lastArSite?.let {
-                add(MapArrow(c.ltp.toLatLon(app.lumisite.core.geo.Enu(glide.value.x.toDouble(), glide.value.y.toDouble(), 0.0)), st.lastHeadingDeg, if (posStatus.lost) android.graphics.Color.GRAY else android.graphics.Color.rgb(0, 120, 255),
-                    if (posStatus.lost) "Dernière position AR valide (suivi perdu)" else "Position et orientation (AR)"))
+                add(MapArrow(c.ltp.toLatLon(app.lumisite.core.geo.Enu(glide.value.x.toDouble(), glide.value.y.toDouble(), 0.0)), st.lastHeadingDeg,
+                    if (posStatus.lost || outsideAfterInside) android.graphics.Color.GRAY else android.graphics.Color.rgb(0, 120, 255),
+                    when { posStatus.lost -> "Dernière position AR valide (suivi perdu)"; outsideAfterInside -> "Sortie d’emprise : vérifiez le recalage"; else -> "Position et orientation (AR)" }))
             }
             // D1: the GNSS position is only indicative; grey when D7 says it is unusable.
             app.lumisite.core.compute.PositionStatus.Source.GPS -> st.lastGps?.let { add(MapArrow(LatLon(it.lat, it.lon), null, if (st.gnssQuality == app.lumisite.core.position.GnssQuality.INUTILISABLE) android.graphics.Color.GRAY else android.graphics.Color.rgb(0, 150, 136), "Position GPS (${st.gnssQuality.label})")) }
@@ -335,7 +354,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     }
                 } else if (mode == Mode.DRAW && draw.capturesFinger()) { phase, ll ->
                     val p = c.ltp.toEnu(ll).copy(u = 0.0)
-                    when (phase) {
+                    if (draw.drawsFreehand()) draw.trace(c, phase, p) else when (phase) {
                         FingerPhase.DOWN, FingerPhase.MOVE -> draw.hover = p
                         FingerPhase.UP -> { draw.hover = null; draw.onTap(c, p, AutoPhoto.enabled(activity)) }
                         FingerPhase.CANCEL -> draw.hover = null
@@ -358,6 +377,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.5f)) {
                 Text(posStatus.text() + " · GNSS " + st.gnssQuality.label, Modifier.background(if (posStatus.lost) Color(0xE6B00020) else Color(0xE6FFFFFF)).padding(6.dp).testTag("session_carte_source"),
                     color = if (posStatus.lost) Color.White else Color.Black, style = MaterialTheme.typography.labelMedium)
+                if (outsideAfterInside) Text("Sortie d’emprise · vérifiez le recalage", Modifier.background(Color(0xE6FFF3C4)).padding(6.dp).testTag("session_carte_hors_emprise"),
+                    color = Color.Black, style = MaterialTheme.typography.labelMedium)
                 Text("Vert : trajectoire estimée (non garantie) · rouge : corrections",
                     Modifier.background(Color(0xCCFFFFFF)).padding(4.dp), color = Color.Black, style = MaterialTheme.typography.labelSmall)
                 if (prevReperePts.isNotEmpty()) Text("${prevReperePts.size} repère(s) de la session précédente : à confirmer (pointillés bleus)",
@@ -972,9 +993,6 @@ private fun NearbyMeshSection(activity: Activity, mesh: NearbyMesh.UiState, nowN
         NearbyMesh.start(activity, SyncRole2.SAISIE_MAITRE, c.site.id, c.sessionId)
         NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
     }
-    androidx.compose.runtime.LaunchedEffect(c.site.id, c.sessionId, mesh.running) {
-        if (mesh.running) NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
-    }
     Text("Synchro entre téléphones (réseau local)", style = MaterialTheme.typography.titleSmall)
     if (!mesh.running) {
         Text("Aucun rôle actif sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
@@ -982,7 +1000,7 @@ private fun NearbyMeshSection(activity: Activity, mesh: NearbyMesh.UiState, nowN
             if (nearbyPermissionsGranted(activity)) {
                 NearbyMesh.start(activity, SyncRole2.SAISIE_MAITRE, c.site.id, c.sessionId)
                 NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
-            } else permsLauncher.launch(nearbyPermissions())
+            } else permsLauncher.launch(nearbyPermissions(activity))
         }) { Text("Démarrer la synchro maître") }
         return
     }
@@ -1030,9 +1048,11 @@ private fun ExportPanel(activity: Activity, repo: Repository, c: SessionControll
     Text("Export en arrière-plan (reprenable s'il est interrompu) : un seul fichier ZIP (releves.geojson avec les repères de calibrage, session.json, raw/ avec l'IMU en raw/imu.csv.gz, derived/, media/, LISEZMOI.txt), vérifié (tailles et SHA-256), puis copié dans Documents/LumiSite/<site>/<session>/exports/.", style = MaterialTheme.typography.labelLarge)
     Button(modifier = Modifier.testTag("session_export_exporter_la_session"), enabled = !running && !pressed, onClick = {
         pressed = true; err = null
+        val endingSynchro = NearbyMesh.finishVisit(c.sessionId)
         DiagLog.i("EXPORT", "Début de l'export de la session ${c.sessionId}"); DiagLog.memory("avant export")
         scope.launch {
             try {
+                endingSynchro?.join()
                 // Closes the open segments so the snapshot contains everything recorded until now.
                 withContext(Dispatchers.IO) { c.mirrorNow() }
                 ExportWorker.enqueue(activity, c.site.id, c.sessionId)

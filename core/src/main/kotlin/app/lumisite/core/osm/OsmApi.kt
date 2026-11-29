@@ -204,14 +204,22 @@ class SplitFetcher(
 
 /** Geocoding: IGN Géoplateforme first (France), Nominatim as fallback. */
 object Geocoding {
-    data class Place(val name: String, val lat: Double, val lon: Double, val source: String, val ref: String?)
+    data class Place(
+        val name: String, val lat: Double, val lon: Double, val source: String, val ref: String?,
+        val city: String? = null, val locality: String? = null,
+    ) {
+        val siteName: String get() = listOfNotNull(city, locality).filter { it.isNotBlank() }.distinctBy(AddressHistory::normalize)
+            .joinToString(" – ").ifBlank { name }
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     fun parseIgn(text: String): List<Place> = json.parseToJsonElement(text).jsonObject["features"]?.jsonArray.orEmpty().mapNotNull { f ->
         val o = f.jsonObject
         val c = o["geometry"]?.jsonObject?.get("coordinates")?.jsonArray ?: return@mapNotNull null
         val p = o["properties"]?.jsonObject
-        Place(p?.get("label")?.jsonPrimitive?.contentOrNull ?: "?", c[1].jsonPrimitive.double, c[0].jsonPrimitive.double, "IGN", p?.get("id")?.jsonPrimitive?.contentOrNull)
+        Place(p?.get("label")?.jsonPrimitive?.contentOrNull ?: "?", c[1].jsonPrimitive.double, c[0].jsonPrimitive.double, "IGN",
+            p?.get("id")?.jsonPrimitive?.contentOrNull, p?.get("city")?.jsonPrimitive?.contentOrNull,
+            p?.get("district")?.jsonPrimitive?.contentOrNull)
     }
 
     fun parseNominatim(text: String): List<Place> = json.parseToJsonElement(text).jsonArray.map { it.jsonObject }.map { o ->
@@ -230,12 +238,25 @@ object Geocoding {
         val o = json.parseToJsonElement(text).jsonObject
         val lat = o["lat"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@runCatching null
         val lon = o["lon"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@runCatching null
-        val name = o["name"]?.jsonPrimitive?.contentOrNull
+        val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: o["display_name"]?.jsonPrimitive?.contentOrNull
             ?: return@runCatching null
-        Place(name, lat, lon, "NOMINATIM", null)
+        val address = o["address"]?.jsonObject
+        fun first(vararg keys: String) = keys.firstNotNullOfOrNull { address?.get(it)?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank) }
+        Place(name, lat, lon, "NOMINATIM", null, first("city", "town", "village", "municipality"), first("suburb", "quarter", "neighbourhood"))
     }.getOrNull()
 
     fun reverse(ign: () -> String, nominatim: () -> String): Place? =
         runCatching { parseIgn(ign()).firstOrNull() }.getOrNull() ?: parseNominatimReverse(nominatim())
+
+    private val incompleteStreet = Regex("""\d+[a-z]? (rue|avenue|boulevard|chemin|impasse|place|route|all[eé]e)( (de|des|du|d|la|le|les))?""")
+
+    fun needsStreetName(query: String): Boolean = incompleteStreet.matches(AddressHistory.normalize(query))
+
+    /** A bare number and road type cannot identify a faraway address. Exact searches still work across France. */
+    fun prioritizeLocal(places: List<Place>, query: String, nearLat: Double, nearLon: Double): List<Place> {
+        val distances = places.map { it to AddressHistory.distanceM(nearLat, nearLon, it.lat, it.lon) }
+        return if (needsStreetName(query)) distances.filter { it.second <= 30_000 }.sortedBy { it.second }.map { it.first }
+        else distances.sortedBy { it.second > 30_000 }.map { it.first }
+    }
 }

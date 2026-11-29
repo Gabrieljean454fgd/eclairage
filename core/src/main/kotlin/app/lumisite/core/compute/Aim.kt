@@ -124,6 +124,11 @@ object Aim {
     fun ceilingEstimate(origin: V3, floorY: Double, heightM: Double = DEFAULT_CEILING_HEIGHT_M): Plane =
         Plane(V3(origin.x, floorY + heightM, origin.z), UP, SRC_CEILING_ESTIMATED)
 
+    /** A depth return while aiming up must lie above the camera and at a plausible ceiling height. */
+    fun plausibleCeilingDepth(pointY: Double, cameraY: Double, floorY: Double, knownHeightM: Double?): Boolean =
+        pointY - cameraY >= 0.25 && if (knownHeightM == null) pointY - floorY in 1.5..12.0
+        else abs(pointY - floorY - knownHeightM) <= 0.55
+
     /** Camera forward (-Z) rotated by quaternion (x, y, z, w). */
     fun forward(q: List<Double>): V3 {
         val (x, y, z, w) = q

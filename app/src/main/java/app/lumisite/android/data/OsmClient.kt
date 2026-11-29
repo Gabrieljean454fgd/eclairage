@@ -46,13 +46,15 @@ object OsmClient {
      * IGN first, Nominatim if IGN fails or finds nothing (outside France). Nominatim: at most 1 request per second.
      * [near] (position actuelle) biases both services towards it: IGN `lat`/`lon`, Nominatim `viewbox` (not `bounded`).
      */
-    fun search(query: String, near: LatLon? = null): List<Geocoding.Place> {
-        val q = URLEncoder.encode(query, "UTF-8")
+    fun search(query: String, near: LatLon? = null, city: String? = null, allowFallback: Boolean = true): List<Geocoding.Place> {
+        val localized = if (near != null && city != null && Geocoding.needsStreetName(query)) "$query $city" else query
+        val q = URLEncoder.encode(localized, "UTF-8")
         val ignBias = near?.let { AddressHistory.ignProximity(it.lat, it.lon) }.orEmpty()
         val nominatimBias = near?.let { AddressHistory.nominatimViewbox(it.lat, it.lon) }.orEmpty()
-        return Geocoding.search(
+        val places = Geocoding.search(
             ign = { get("$ignGeocodeUrl?limit=8&q=$q$ignBias") },
-            nominatim = {
+            nominatim = fallback@{
+                if (!allowFallback) return@fallback "[]"
                 synchronized(this) {
                     val wait = 1_000 - (System.currentTimeMillis() - lastNominatimMs)
                     if (wait > 0) Thread.sleep(wait)
@@ -61,6 +63,7 @@ object OsmClient {
                 get("$nominatimUrl?format=jsonv2&limit=8&q=$q$nominatimBias")
             },
         )
+        return if (near == null) places else Geocoding.prioritizeLocal(places, query, near.lat, near.lon)
     }
 
     /** Géocodage inverse IGN puis Nominatim : nom du lieu pour préremplir le nom du site. */

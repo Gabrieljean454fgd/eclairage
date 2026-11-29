@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.lumisite.android.data.AndroidClock
+import app.lumisite.android.data.SitePosition
 import app.lumisite.android.sync.NearbyMesh
 import app.lumisite.core.sync.Clock
 import app.lumisite.core.sync.Link
@@ -41,16 +42,19 @@ fun rememberMeshNowNs(): Long {
     return now
 }
 
-/** Permissions demandées pour la synchro Nearby (Bluetooth, appareil à proximité, localisation ancienne, micro). */
-fun nearbyPermissions(): Array<String> = buildList {
+private fun nearbyRadioPermissions(): List<String> = buildList {
     if (Build.VERSION.SDK_INT >= 31) addAll(listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT))
     if (Build.VERSION.SDK_INT >= 33) addAll(listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.POST_NOTIFICATIONS))
-    if (Build.VERSION.SDK_INT <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
     add(Manifest.permission.RECORD_AUDIO)
-}.toTypedArray()
+}
+
+/** La localisation sert aussi au relevé et à la captation GPS, même sur Android 13 et plus. */
+fun nearbyPermissions(ctx: Context): Array<String> = (
+    nearbyRadioPermissions() + if (SitePosition.granted(ctx)) emptyList() else SitePosition.permissions
+).toTypedArray()
 
 fun nearbyPermissionsGranted(ctx: Context): Boolean =
-    nearbyPermissions().all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+    SitePosition.granted(ctx) && nearbyRadioPermissions().all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
 
 /** Bandeau de connexion unique (testTag synchro_bandeau_connexion) : vert connecté, orange recherche, rouge perdu. */
 @Composable

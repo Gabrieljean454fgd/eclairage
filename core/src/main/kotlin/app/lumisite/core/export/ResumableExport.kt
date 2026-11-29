@@ -25,6 +25,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import app.lumisite.core.sync.SynchroArchive
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -166,8 +167,9 @@ object ResumableExport {
         // Synchro recordings (sync_*.wav) are not attachments of a survey: exported as they are next to the photos.
         val audio = sessionDir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".wav") && media.none { m -> m.second == it } }.sortedBy { it.name }
         // Accueil > Sync : dossier files/synchro recopié sous session/synchro/ (capteurs, wav, journal).
-        val synchro = File(sessionDir, "synchro").takeIf { it.isDirectory }
-            ?.walkTopDown()?.filter { it.isFile }?.sortedBy { it.path }.orEmpty()
+        val synchro = File(sessionDir, "synchro").listFiles().orEmpty().filter { dir ->
+            SynchroArchive.readHeader(dir)?.let { it.siteId == site.id && it.visitId == header.id } == true
+        }.sortedBy { it.name }.flatMap { dir -> dir.walkTopDown().filter(File::isFile).sortedBy { it.path }.toList() }
         val inputs = (rawFiles.values.flatten().map { it to snapLen.getValue(it) } + (media.map { it.second } + audio + synchro).map { it to it.length() })
             .map { (f, n) -> ExportInput(f.relativeTo(sessionDir).invariantSeparatorsPath, n) }
         progress(Progress(Step.INSTANTANE, "Instantané : ${inputs.size} fichiers", 0, 1))

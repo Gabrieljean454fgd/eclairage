@@ -17,4 +17,10 @@ class AimDepthTest {
         listOf("AR_PLANE", "AR_WALL", "AR_CEILING", Aim.SRC_DEPTH, null).forEach { assertFalse(Aim.isEstimate(it), it.toString()) }
         assertEquals("AR_DEPTH", Aim.SRC_DEPTH)
     }
+
+    @Test fun anUpwardDepthReturnAtTheKnownCeilingIsAccepted() {
+        assertTrue(Aim.plausibleCeilingDepth(2.6, 1.4, 0.0, 2.5))
+        assertFalse(Aim.plausibleCeilingDepth(1.55, 1.4, 0.0, null))
+        assertFalse(Aim.plausibleCeilingDepth(4.0, 1.4, 0.0, 2.5))
+    }
 }

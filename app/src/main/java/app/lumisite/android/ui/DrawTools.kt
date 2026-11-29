@@ -108,6 +108,7 @@ class DrawState {
         else "${pts.size} sommets. Touchez à nouveau le dernier sommet pour fermer."
     var shapeKind by mutableStateOf("rectangle")
     var arrow by mutableStateOf(false)
+    var freehand by mutableStateOf(false)
     var zone by mutableStateOf(false)
     var annotationType by mutableStateOf(Details.ANNOTATIONS[0])
     var label by mutableStateOf("")
@@ -136,6 +137,22 @@ class DrawState {
     fun consumesTap() = tool in setOf(Tool.PLACE, Tool.SHAPE, Tool.LINE, Tool.POLYGON, Tool.ANNOTATION, Tool.SELECT)
     /** Drawing tools: one finger draws, two fingers move the map (stage 2.1). SELECT keeps taps on map objects. */
     fun capturesFinger() = tool in setOf(Tool.PLACE, Tool.SHAPE, Tool.LINE, Tool.POLYGON, Tool.ANNOTATION)
+
+    fun drawsFreehand() = tool == Tool.LINE && freehand
+
+    fun trace(c: SessionController, phase: FingerPhase, p: Enu) {
+        when (phase) {
+            FingerPhase.DOWN -> { pts.clear(); pts.add(p) }
+            FingerPhase.MOVE -> if (pts.size < 599 && pts.lastOrNull()?.let { Sketch.dist(it, p) >= (tolM / 8).coerceIn(0.02, 0.5) } == true) pts.add(p)
+            FingerPhase.UP -> {
+                val last = pts.lastOrNull() ?: return
+                if (Sketch.dist(last, p) >= 0.02) pts.add(p)
+                if (pts.size >= 2) commit(c, "shape", "polyline", pts.toList())
+                pts.clear()
+            }
+            FingerPhase.CANCEL -> pts.clear()
+        }
+    }
 
     fun preview(): List<Enu> = when (tool) {
         Tool.POLYGON -> Sketch.polygonPreview(pts, hover)
@@ -196,7 +213,7 @@ fun shapePoints(c: SessionController, shapes: List<ShapeEvent>, d: DrawState): L
     shapes.filter { Shapes.outline(it).size == 1 }.map { s ->
         MapPoint(c.ltp.toLatLon(s.points[0]), listOfNotNull(s.annotationType, s.label, s.comment).joinToString(" · "),
             if (s.id == d.selected) android.graphics.Color.rgb(255, 0, 255) else NAMED_COLORS[s.style.stroke] ?: android.graphics.Color.RED, "shape:${s.id}")
-    } + d.pts.mapIndexed { i, p -> MapPoint(c.ltp.toLatLon(p), "Point ${i + 1} du tracé", android.graphics.Color.DKGRAY) }
+    } + if (d.drawsFreehand()) emptyList() else d.pts.mapIndexed { i, p -> MapPoint(c.ltp.toLatLon(p), "Point ${i + 1} du tracé", android.graphics.Color.DKGRAY) }
 
 /** Toolbar button (stage 2.4): telling icon, 48 dp touch target, tooltip on long press, label read by accessibility/tests. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -221,10 +238,11 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
     val events = c.state.collectAsState().value.events
     val shapes = Shapes.current(events)
     val canRedo by c.canRedo.collectAsState()
+    var showStyle by remember(d.tool) { mutableStateOf(false) }
     // Creation tools first (Poser un symbole, tracer…); « Refaire » appears once an action has been undone.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Tool.entries.forEach { t -> ToolButton(t.label, t.icon, d.tool == t, t.tag) { d.editPanel = null; d.request(t) } }
-        ToolButton("Annuler la dernière action", ToolIcons.Undo, false, "session_annoter_annuler") { d.pts.clear(); c.undo() }
+        ToolButton("Annuler la dernière action", ToolIcons.Undo, false, "session_annoter_annuler") { if (d.pts.isEmpty()) c.undo() else d.pts.clear() }
         if (canRedo) ToolButton("Refaire l'action annulée", ToolIcons.Redo, false, "session_annoter_refaire") { c.redo() }
     }
     // Edition: only when an object is selected (touched on the map or in the list below).
@@ -254,10 +272,13 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
             OutlinedButton(enabled = d.pts.size == 1, onClick = { d.commitDefault(c) }, modifier = Modifier.testTag("session_annoter_taille_par_defaut_2_m")) { Text("Taille par défaut (2 m)") }
         }
         Tool.LINE -> {
-            FilterChip(d.arrow, { d.arrow = !d.arrow }, { Text("Flèche") }, modifier = Modifier.testTag("session_annoter_fleche"))
-            Text("${d.pts.size} point(s). Touchez les points successifs, puis « Fin ».", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(d.freehand, { d.freehand = !d.freehand }, { Text("Tracé libre") }, enabled = d.pts.isEmpty(), modifier = Modifier.testTag("session_annoter_trace_libre"))
+                if (!d.freehand) FilterChip(d.arrow, { d.arrow = !d.arrow }, { Text("Flèche") }, modifier = Modifier.testTag("session_annoter_fleche"))
+            }
+            Text(if (d.freehand) "Dessinez d’un doigt. Relâchez pour enregistrer." else "${d.pts.size} point(s). Touchez les points successifs, puis « Fin ».", style = MaterialTheme.typography.bodySmall)
             labels()
-            Button(enabled = d.pts.size >= 2, onClick = { d.commit(c, "shape", if (d.arrow) "arrow" else if (d.pts.size == 2) "line" else "polyline", d.pts.toList()) }, modifier = Modifier.testTag("session_annoter_fin")) { Text("Fin") }
+            if (!d.freehand) Button(enabled = d.pts.size >= 2, onClick = { d.commit(c, "shape", if (d.arrow) "arrow" else if (d.pts.size == 2) "line" else "polyline", d.pts.toList()) }, modifier = Modifier.testTag("session_annoter_fin")) { Text("Fin") }
         }
         Tool.POLYGON -> {
             FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
@@ -289,7 +310,10 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
             }
         }
     }
-    if (d.tool in setOf(Tool.SHAPE, Tool.LINE, Tool.POLYGON, Tool.ANNOTATION, Tool.SELECT)) StyleSheet(d)
+    if (d.tool in setOf(Tool.SHAPE, Tool.LINE, Tool.POLYGON, Tool.ANNOTATION)) {
+        TextButton({ showStyle = !showStyle }) { Text(if (showStyle) "Masquer le style" else "Style du tracé") }
+        if (showStyle) StyleSheet(d)
+    }
     Text("Objets du relevé", style = MaterialTheme.typography.labelLarge)
     val surveys = app.lumisite.core.compute.SurveyPositions.current(events)
     if (shapes.isEmpty() && surveys.isEmpty()) Text("Aucun objet sur ce relevé", style = MaterialTheme.typography.bodySmall)
@@ -323,12 +347,12 @@ private fun SelectedShapeBar(c: SessionController, d: DrawState, s: ShapeEvent) 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("session_annoter_barre"),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(s.annotationType ?: s.geometryType, style = MaterialTheme.typography.labelLarge)
-        BarItem(Icons.Default.Delete, "Supprimer", "session_annoter_supprimer", MaterialTheme.colorScheme.error) {
-            c.editShape(s.id, delete = true); d.select(null)
-        }
         // request() keeps the « abandonner le tracé ? » confirmation when a drawing is in progress.
         BarItem(Icons.Default.Edit, "Modifier", "session_annoter_modifier") { d.editPanel = DrawState.EditPanel.EDIT; d.request(Tool.SELECT) }
         BarItem(ToolIcons.Move, "Déplacer", "session_annoter_deplacer") { d.editPanel = DrawState.EditPanel.MOVE; d.request(Tool.SELECT) }
+        BarItem(Icons.Default.Delete, "Supprimer", "session_annoter_supprimer", MaterialTheme.colorScheme.error) {
+            c.editShape(s.id, delete = true); d.select(null)
+        }
         BarItem(ToolIcons.Copy, "Dupliquer", "session_annoter_dupliquer") { c.duplicateShape(s.id)?.let { d.selected = it } }
         BarItem(Icons.Default.Close, "Fermer", "session_annoter_fermer") { d.select(null) }
     }
@@ -339,11 +363,19 @@ private fun SelectedShapeBar(c: SessionController, d: DrawState, s: ShapeEvent) 
 private fun SelectedShape(c: SessionController, d: DrawState, s: ShapeEvent) {
     var label by remember(s.id) { mutableStateOf(s.label ?: "") }
     var comment by remember(s.id) { mutableStateOf(s.comment ?: "") }
+    var showStyle by remember { mutableStateOf(false) }
     fun edit(f: (ShapeEvent) -> ShapeEvent) { c.editShape(s.id, change = f)?.let { d.selected = it } }
     Text("Modifier la forme : ${s.annotationType ?: s.geometryType}", style = MaterialTheme.typography.labelLarge)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedButton({ edit { Shapes.scale(it, 1.25) } }, modifier = Modifier.testTag("session_annoter_forme_agrandir")) { Text("Agrandir") }
         OutlinedButton({ edit { Shapes.scale(it, 0.8) } }, modifier = Modifier.testTag("session_annoter_forme_reduire")) { Text("Réduire") }
+    }
+    TextButton({
+        if (!showStyle) { d.stroke = s.style.stroke; d.fill = s.style.fill; d.width = s.style.widthDp; d.opacity = s.style.opacity }
+        showStyle = !showStyle
+    }) { Text(if (showStyle) "Masquer le style" else "Modifier le style") }
+    if (showStyle) {
+        StyleSheet(d)
         OutlinedButton({ edit { it.copy(style = d.style()) } }, modifier = Modifier.testTag("session_annoter_forme_appliquer_le_style")) { Text("Appliquer le style") }
     }
     OutlinedTextField(label, { label = it }, label = { Text("Libellé") }, singleLine = true, modifier = Modifier.testTag("session_annoter_forme_libelle"))

@@ -1,11 +1,28 @@
 package app.lumisite.core.osm
 
+import app.lumisite.core.geo.Enu
+import app.lumisite.core.geo.LocalTangentPlane
 import app.lumisite.core.model.BBox
 import app.lumisite.core.model.OsmFeature
 import app.lumisite.core.model.Site
+import app.lumisite.core.survey.Zones
 
 /** Accueil > Nouveau relevé > Sélection OSM (stage 2.7): the drawn rectangle already selects the buildings it covers. */
 object OsmSelection {
+    data class Footprint(val outers: List<List<Enu>>, val holes: List<List<Enu>>) {
+        fun contains(point: Enu) = outers.any { Zones.inRing(it, point) } && holes.none { Zones.inRing(it, point) }
+    }
+
+    private fun selectedBuildings(site: Site): List<OsmFeature> {
+        val selected = site.selectedBuildingOsmRefs.toSet() + listOfNotNull(site.selectedBuildingOsmRef)
+        return site.osm?.features.orEmpty().filter { it.ref in selected }
+    }
+
+    fun footprints(site: Site, frame: LocalTangentPlane): List<Footprint> = selectedBuildings(site).mapNotNull { f ->
+        val outers = f.outers.ifEmpty { listOf(f.geometry) }.filter { it.size >= 3 }.map { ring -> ring.map { frame.toEnu(it) } }
+        if (outers.isEmpty()) null else Footprint(outers, f.holes.filter { it.size >= 3 }.map { ring -> ring.map { frame.toEnu(it) } })
+    }
+
     /** Buildings whose outline centroid lies inside the rectangle, in feature order. */
     fun buildingsIn(rect: BBox, features: List<OsmFeature>): List<String> = features.filter { f ->
         f.category == "building" && f.geometry.isNotEmpty() && run {
@@ -21,8 +38,7 @@ object OsmSelection {
 
     /** Emprise d'ouverture de la carte : bâtiments choisis, sinon zone définie pour le site. */
     fun workBounds(site: Site): BBox? {
-        val selected = site.selectedBuildingOsmRefs.toSet() + listOfNotNull(site.selectedBuildingOsmRef)
-        val points = site.osm?.features.orEmpty().filter { it.ref in selected }.flatMap { f ->
+        val points = selectedBuildings(site).flatMap { f ->
             f.outers.ifEmpty { listOf(f.geometry) }.filter { it.size >= 3 }.flatten()
         }
         if (points.isNotEmpty()) {

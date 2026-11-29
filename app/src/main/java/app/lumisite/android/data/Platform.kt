@@ -7,7 +7,11 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.location.LocationManager
+import android.location.Location
+import android.location.LocationListener
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.lumisite.android.BuildConfig
@@ -17,6 +21,8 @@ import app.lumisite.core.model.SensorDescriptor
 import app.lumisite.core.sync.SyncDisplay
 import app.lumisite.core.time.Clock
 import java.util.UUID
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 
 object AndroidClock : Clock {
     override fun utcEpochMs(): Long = System.currentTimeMillis()
@@ -50,17 +56,39 @@ object DeviceInfo {
     }
 }
 
-/** Position actuelle pour les adresses récentes et la recherche en ligne : dernier correctif connu, null sans permission. */
-object LastKnownPosition {
+/** Location while the site editor is visible. A stale cached fix must not bias the address search. */
+object SitePosition {
+    val permissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    fun granted(ctx: Context): Boolean = permissions.any {
+        ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    data class Fix(val point: LatLon, val accuracyM: Float)
+
     @SuppressLint("MissingPermission")
-    fun get(ctx: Context): LatLon? {
-        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return null
-        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .filter { p -> runCatching { lm.allProviders.contains(p) }.getOrDefault(false) }
-            .firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull()?.let { LatLon(it.latitude, it.longitude) } }
+    fun fixes(ctx: Context) = callbackFlow {
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (!granted(ctx) || lm == null) { close(); return@callbackFlow }
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        if (providers.isEmpty()) { close(); return@callbackFlow }
+        fun recentFix(location: Location): Fix? {
+            val ageNs = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+            return if (ageNs in 0L..120_000_000_000L && location.hasAccuracy() && location.accuracy <= 5_000f)
+                Fix(LatLon(location.latitude, location.longitude), location.accuracy) else null
+        }
+        providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull()?.let(::recentFix) }
+            .minByOrNull { it.accuracyM }?.let { trySend(it) }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { recentFix(location)?.let { trySend(it) } }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        }
+        for (provider in providers) runCatching { lm.requestLocationUpdates(provider, 1_000L, 0f, listener, Looper.getMainLooper()) }
+        awaitClose { runCatching { lm.removeUpdates(listener) } }
     }
 }
 

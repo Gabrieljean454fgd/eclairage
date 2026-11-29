@@ -118,4 +118,15 @@ class OsmApiTest {
         assertEquals("NOMINATIM", Geocoding.search({ empty }, { nom }).first().source)
         assertEquals("NOMINATIM", Geocoding.search({ throw java.io.IOException("down") }, { nom }).first().source)
     }
+
+    @Test fun vagueStreetSuggestionsStayLocalAndReverseUsesTheMunicipality() {
+        val toulouse = Geocoding.Place("39 Rue des Saules Toulouse", 43.59, 1.44, "IGN", null, "Toulouse", "Saint-Michel")
+        val paris = Geocoding.Place("39 Rue Lecourbe Paris", 48.84, 2.3, "IGN", null, "Paris")
+        val results = listOf(paris, toulouse)
+        assertEquals(listOf(toulouse), Geocoding.prioritizeLocal(results, "39 rue", 43.6, 1.44))
+        assertEquals(listOf(paris), Geocoding.prioritizeLocal(listOf(paris), "39 rue Lecourbe Paris", 43.6, 1.44))
+        assertEquals("Toulouse – Saint-Michel", toulouse.siteName)
+        val ign = """{"features":[{"geometry":{"coordinates":[1.44,43.59]},"properties":{"label":"Rue des Saules 31400 Toulouse","city":"Toulouse"}}]}"""
+        assertEquals("Toulouse", Geocoding.parseIgn(ign).single().siteName)
+    }
 }

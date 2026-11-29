@@ -16,6 +16,18 @@ import kotlin.test.assertTrue
 class SyncMeshTest {
     private val ms = 1_000_000L
 
+    @Test fun endingAVisitHasAnExplicitAcknowledgementAndStaleStopsDoNotCutTheCapture() {
+        val messages = listOf(MeshMsg.VisitEnd("visit-a"), MeshMsg.VisitEnded("visit-a"))
+        messages.forEach { assertEquals(it, MeshMsg.decode(MeshMsg.encode(it))) }
+        val slave = SlaveMesh("pixel", "Pixel 7", "tb")
+        slave.onMessage(MeshMsg.StartCapture("current", 0), 0) { 0 }
+        assertEquals(null, slave.onMessage(MeshMsg.StopCapture("previous", 12), 15) { 16 })
+        assertEquals(Capture.CAPTURING, slave.capture)
+        slave.finishCapture()
+        assertEquals(Capture.STOPPED, slave.capture)
+        assertEquals(null, slave.captureId)
+    }
+
     @Test
     fun noSlaveShowsZeroDevice() {
         val m = MasterMesh("maitre")

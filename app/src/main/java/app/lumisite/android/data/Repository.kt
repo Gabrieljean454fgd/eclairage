@@ -26,7 +26,6 @@ import app.lumisite.core.export.SessionImporter
 import app.lumisite.core.export.ResumableExport
 import app.lumisite.core.export.ResumableManifest
 import app.lumisite.android.ExportWorker
-import app.lumisite.android.sync.NearbyMesh
 import app.lumisite.core.export.SessionManifest
 import app.lumisite.core.journal.LumiJson
 import app.lumisite.core.journal.Streams
@@ -86,7 +85,7 @@ class Repository(private val ctx: Context) {
     fun export(site: Site, sessionId: String, progress: (ResumableExport.Progress) -> Unit = {}): ExportResult {
         val parts = listOf(PublicStore.siteFolder(site), sessionId, "exports")
         var copied: PublicStore.Copied? = null
-        stageSynchroInto(sessionDir(sessionId))
+        stageSynchroInto(site.id, sessionId)
         val r = ResumableExport.run(site, sessionDir(sessionId), exportsDir, "LumiSite Android ${BuildConfig.VERSION_NAME}", System.currentTimeMillis(), progress) { zip ->
             runCatching { publicStore.copy(zip, parts, "${sessionId}_${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())}.zip") }
                 .onFailure { DiagLog.e("EXPORT", "Copie de ${zip.name} vers ${PublicStore.displayPath(parts)}", it) }
@@ -266,15 +265,12 @@ class Repository(private val ctx: Context) {
     }
 
     /** Copie le(s) dossier(s) files/synchro/<horodatage> dans la session, pour les inclure à l'export ZIP. */
-    private fun stageSynchroInto(sessionDir: File) {
-        val root = File(ctx.filesDir, "synchro")
-        val dirs = buildList {
-            NearbyMesh.synchroDirectory()?.let { add(it) }
-            root.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }?.take(2)?.forEach { add(it) }
-        }.distinctBy { it.canonicalPath }
-        dirs.forEach { src ->
+    private fun stageSynchroInto(siteId: String, sessionId: String) {
+        val sessionDir = sessionDir(sessionId)
+        synchroArchives(siteId).filter { SynchroArchive.readHeader(it)?.visitId == sessionId }.forEach { src ->
             val dest = File(sessionDir, "synchro/${src.name}")
             runCatching { src.copyRecursively(dest, overwrite = true) }
+                .onFailure { DiagLog.e("EXPORT", "Copie synchro de ${src.name} impossible", it) }
         }
     }
 }

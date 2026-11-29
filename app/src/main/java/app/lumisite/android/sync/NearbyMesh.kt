@@ -52,6 +52,8 @@ import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -61,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -113,9 +116,6 @@ object NearbyMesh {
     private val clockSent = HashMap<String, Long>()
     private var gpsListener: LocationListener? = null
 
-    /** Dossier files/synchro/<horodatage>/ de la session de synchro courante, ou le dernier dossier conservé. */
-    fun synchroDirectory(): File? = dir ?: archive?.dir
-
     /** Dossiers de captation encore sur l'appareil (avec en-tête), pour l'export esclave / l'export du lieu. */
     fun archives(ctx: Context, siteId: String? = null): List<File> {
         val root = File(ctx.applicationContext.filesDir, "synchro")
@@ -125,20 +125,27 @@ object NearbyMesh {
     }
 
     /** Lie la captation en cours (et les prochains esclaves) au site et à la visite. */
-    fun bindToVisit(siteId: String, visitId: String, siteName: String? = null) {
+    fun bindToVisit(siteId: String, visitId: String, siteName: String? = null) = synchronized(lock) {
+        val m = master ?: return
+        if (visitEnd != null || (boundSiteId == siteId && boundVisitId == visitId)) return
         boundSiteId = siteId
         boundVisitId = visitId
         archive?.bind(siteId, visitId)
         journal("local", "lié au site $siteId, visite $visitId")
-        synchronized(lock) {
-            master?.peers?.keys?.forEach { send(it, MeshMsg.VisitBind(siteId, visitId, siteName)) }
-        }
+        m.peers.values.filter { it.transport }.forEach { send(it.endpointId, MeshMsg.VisitBind(siteId, visitId, siteName)) }
     }
     private var appCtx: Context? = null
     private val pendingMedia = HashMap<Long, MeshMsg.Media>()
     private val pendingFiles = HashMap<Long, Payload>()
     private var recorder: SlaveRecorder? = null
     private val lock = Any()
+    private const val VISIT_STOP_MS = 15_000L
+    private data class VisitEnd(val id: String, val pending: MutableSet<String>, val acknowledged: CompletableDeferred<Unit>, val job: Job)
+    private var visitEnd: VisitEnd? = null
+    private var slaveVisitEnding: String? = null
+    private val outgoingRecordings = mutableSetOf<Long>()
+    private var preparingRecordings = 0
+    private var slaveDisconnectedNs: Long? = null
 
     private fun now() = AndroidClock.monotonicNs()
 
@@ -176,10 +183,12 @@ object NearbyMesh {
         boundVisitId = visitId
         clockSent.clear()
         val root = File(ctx.filesDir, "synchro")
-        val resume = SynchroArchive.resumableDirs(root, AndroidClock.utcEpochMs()).firstOrNull()
-        dir = resume ?: File(root, SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())).apply { mkdirs() }
         val name = DeviceName.label(ctx)
         val roleName = if (role == SyncRole2.SAISIE_MAITRE) SynchroHeader.ROLE_MAITRE else SynchroHeader.ROLE_ESCLAVE
+        val resume = SynchroArchive.resumableDirs(root, AndroidClock.utcEpochMs()).firstOrNull {
+            SynchroArchive.readHeader(it)?.let { h -> h.role == roleName && h.visitId == visitId } == true
+        }
+        dir = resume ?: File(root, SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(Date())).apply { mkdirs() }
         archive = if (resume != null) SynchroArchive.open(dir!!) else SynchroArchive.create(dir!!, SynchroHeader(
             role = roleName,
             startedUtcMs = AndroidClock.utcEpochMs(),
@@ -229,10 +238,17 @@ object NearbyMesh {
                 while (isActive) {
                     synchronized(lock) {
                         val s = slave ?: return@launch
-                        if (s.masterSilent(now())) {
+                        val t = now()
+                        if (boundVisitId != null && slaveDisconnectedNs?.let { t - it >= 30_000_000_000 } == true) {
+                            journal("local", "visite interrompue : maître injoignable, capture conservée sur cet appareil")
+                            stop()
+                            return@launch
+                        }
+                        if (s.masterSilent(t) && slaveVisitEnding == null) {
                             journal("local", "maître perdu (aucun ping depuis ${MasterMesh.LOST_AFTER_NS / 1_000_000_000} s) : reconnexion automatique")
                             masterEndpoint?.let { client?.disconnectFromEndpoint(it) }
                             s.onDisconnected(); masterEndpoint = null
+                            slaveDisconnectedNs = t
                             _state.update { it.copy(slaveMasterName = null) }
                             client?.let { discover(it) }
                         }
@@ -263,7 +279,10 @@ object NearbyMesh {
 
     private val lifecycle = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
-            synchronized(lock) { master?.let { logs(it.onConnecting(id, info.endpointName, now())) } }
+            synchronized(lock) {
+                if (visitEnd != null) { client?.rejectConnection(id); return }
+                master?.let { logs(it.onConnecting(id, info.endpointName, now())) }
+            }
             if (slave != null) {
                 _state.update { it.copy(slaveMasterName = info.endpointName) }
                 archive?.setMasterName(info.endpointName)
@@ -283,7 +302,7 @@ object NearbyMesh {
                     }
                 }
                 slave?.let { s ->
-                    if (ok) { masterEndpoint = id; s.onConnected(); client?.stopDiscovery(); send(id, s.hello()); send(id, MeshMsg.Sensors(_state.value.sensors))
+                    if (ok) { masterEndpoint = id; slaveDisconnectedNs = null; s.onConnected(); client?.stopDiscovery(); send(id, s.hello()); send(id, MeshMsg.Sensors(_state.value.sensors))
                         journal(id, "connexion : connecté") }
                     else { journal(id, "connexion refusée : ${r.status.statusMessage}"); _state.update { it.copy(slaveMasterName = null) } }
                 }
@@ -295,11 +314,13 @@ object NearbyMesh {
             synchronized(lock) {
                 master?.let { logs(it.onDisconnected(id, now())) }
                 slave?.let { s ->
+                    if (id != masterEndpoint) return@let
                     s.onDisconnected(); masterEndpoint = null
+                    slaveDisconnectedNs = now()
                     _state.update { it.copy(slaveMasterName = null) }
                     journal(id, "connexion : perdu")
                     // The capture keeps running locally (journaled); rediscover the master.
-                    client?.let { discover(it) }
+                    if (slaveVisitEnding != null) stop() else client?.let { discover(it) }
                 }
             }
             publish()
@@ -317,11 +338,31 @@ object NearbyMesh {
                             val (l, reply) = mm.onMessage(id, m, t)
                             logs(l); reply?.let { send(id, it) }
                             if (m is MeshMsg.Media) pendingMedia[m.payloadId] = m
+                            if (m is MeshMsg.VisitEnded) visitEnd?.takeIf { it.id == m.visitId }?.let { end ->
+                                if (end.pending.remove(id)) journal(id, "arrêt de la visite confirmé")
+                                if (end.pending.isEmpty()) end.acknowledged.complete(Unit)
+                            }
                         }
+                        if (id != masterEndpoint || slaveVisitEnding != null) return@synchronized
                         slave?.let { s ->
                             when (m) {
                                 is MeshMsg.StartCapture -> appCtx?.let { startRecording(it, m.captureId, id) }
-                                is MeshMsg.StopCapture -> stopRecording(id)
+                                is MeshMsg.StopCapture -> if (m.captureId == s.captureId) stopRecording(id)
+                                is MeshMsg.VisitEnd -> if (m.visitId == boundVisitId) {
+                                    slaveVisitEnding = m.visitId
+                                    journal("local", "ordre de fin de visite reçu (${m.visitId})")
+                                    stopSensors(appCtx)
+                                    stopGps(appCtx)
+                                    stopRecording(id)
+                                    s.finishCapture()
+                                    runCatching { archive?.flush() }
+                                    acknowledgeFinishedVisit(id)
+                                    val current = client
+                                    scope.launch {
+                                        delay(VISIT_STOP_MS)
+                                        synchronized(lock) { if (client === current && slaveVisitEnding == m.visitId) stop() }
+                                    }
+                                }
                                 is MeshMsg.SyncRound -> slaveRound(id, m)
                                 is MeshMsg.VisitBind -> {
                                     boundSiteId = m.siteId; boundVisitId = m.visitId
@@ -346,11 +387,15 @@ object NearbyMesh {
         }
 
         override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {
-            if (u.status != PayloadTransferUpdate.Status.SUCCESS && u.status != PayloadTransferUpdate.Status.FAILURE) return
+            if (u.status == PayloadTransferUpdate.Status.IN_PROGRESS) return
             synchronized(lock) {
+                if (outgoingRecordings.remove(u.payloadId)) {
+                    if (u.status != PayloadTransferUpdate.Status.SUCCESS) journal(id, "envoi interrompu : audio conservé sur cet appareil")
+                    acknowledgeFinishedVisit(id)
+                }
                 val p = pendingFiles.remove(u.payloadId) ?: return
                 val meta = pendingMedia.remove(u.payloadId)
-                if (u.status == PayloadTransferUpdate.Status.FAILURE) { journal(id, "média non reçu (${meta?.name ?: u.payloadId})"); return }
+                if (u.status != PayloadTransferUpdate.Status.SUCCESS) { journal(id, "média non reçu (${meta?.name ?: u.payloadId})"); return }
                 val target = File(dir, "media/" + safeName("${id}_${meta?.name ?: "media_${u.payloadId}"}")).apply { parentFile?.mkdirs() }
                 runCatching {
                     val f = p.asFile() ?: return
@@ -412,6 +457,13 @@ object NearbyMesh {
                 is MeshMsg.Ping -> MeshMsg.Pong(m.seq, m.tMasterTxNs, t, t)
                 is MeshMsg.StartCapture -> MeshMsg.Status(Capture.CAPTURING, t, sim.timeBaseId)
                 is MeshMsg.StopCapture -> MeshMsg.Status(Capture.STOPPED, t, sim.timeBaseId)
+                is MeshMsg.VisitEnd -> {
+                    visitEnd?.let { end ->
+                        end.pending.remove(id)
+                        if (end.pending.isEmpty()) end.acknowledged.complete(Unit)
+                    }
+                    return
+                }
                 is MeshMsg.SyncRound -> MeshMsg.SyncResult(m.roundId, sim.hex, emptyList(), sim.timeBaseId)
                 else -> null
             } ?: return
@@ -577,10 +629,43 @@ object NearbyMesh {
 
     fun startCapture() = synchronized(lock) {
         val m = master ?: return
+        if (visitEnd != null) return
         val capId = Ids.new("cap")
         journal("local", "captures démarrées ($capId)")
         m.start(capId, now()).forEach { (id, msg) -> send(id, msg) }
         publish()
+    }
+
+    /** End only the visit owned by this master. Keep the link briefly for final media and acknowledgements. */
+    fun finishVisit(visitId: String): Job? = synchronized(lock) {
+        val m = master ?: return null
+        if (boundVisitId != visitId) return null
+        visitEnd?.let { return it.job }
+        val pending = m.peers.values.filter { it.transport }.map { it.endpointId }.toMutableSet()
+        val acknowledged = CompletableDeferred<Unit>()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val confirmed = withTimeoutOrNull(VISIT_STOP_MS) { acknowledged.await() } != null
+            synchronized(lock) {
+                if (visitEnd?.id == visitId) {
+                    if (!confirmed) journal("local", "fin de visite sans confirmation de ${pending.size} appareil(s)")
+                    stop()
+                }
+            }
+        }
+        visitEnd = VisitEnd(visitId, pending, acknowledged, job)
+        client?.stopAdvertising()
+        journal("local", "fin de visite : ordre d'arrêt à ${pending.size} appareil(s)")
+        // The capture stop still reaches peers running an earlier build.
+        m.stop(now()).forEach { (id, msg) -> send(id, msg) }
+        pending.toList().forEach { send(it, MeshMsg.VisitEnd(visitId)) }
+        if (pending.isEmpty()) acknowledged.complete(Unit)
+        publish()
+        job.start()
+        job
+    }
+
+    fun finishSite(siteId: String): Job? = synchronized(lock) {
+        boundVisitId?.takeIf { boundSiteId == siteId }?.let(::finishVisit)
     }
 
     fun stopCapture() = synchronized(lock) {
@@ -602,6 +687,9 @@ object NearbyMesh {
             runCatching { archive?.close() }
             archive = null
             clockSent.clear()
+            visitEnd?.job?.cancel(); visitEnd = null
+            slaveVisitEnding = null; slaveDisconnectedNs = null
+            preparingRecordings = 0; outgoingRecordings.clear(); pendingMedia.clear(); pendingFiles.clear()
             recorder?.let { r -> recorder = null; r.stop(); journal("local", "interruption : capture locale arrêtée avec la synchro (${r.file.name} gardé sur l'appareil)") }
             loop?.cancel(); loop = null
             val c = client
@@ -634,11 +722,38 @@ object NearbyMesh {
         r.stop()
         val f = r.file
         if (!f.exists() || f.length() <= 44) { journal("local", "aucun audio enregistré"); return }
-        val payload = Payload.fromFile(f)
         val s = slave ?: return
-        send(masterId, MeshMsg.Media(payload.id, f.name, r.tStartNs, r.tEndNs, f.length(), sha256(f), s.timeBaseId))
-        client?.sendPayload(masterId, payload)
-        journal("local", "média envoyé : ${f.name} (${f.length()} o)")
+        val c = client ?: return
+        preparingRecordings++
+        scope.launch(Dispatchers.IO) {
+            val data = runCatching { Payload.fromFile(f) to sha256(f) }
+            synchronized(lock) {
+                if (slave !== s || client !== c) return@synchronized
+                preparingRecordings--
+                data.onSuccess { (payload, hash) ->
+                    send(masterId, MeshMsg.Media(payload.id, f.name, r.tStartNs, r.tEndNs, f.length(), hash, s.timeBaseId))
+                    outgoingRecordings += payload.id
+                    c.sendPayload(masterId, payload).addOnFailureListener {
+                        synchronized(lock) {
+                            if (outgoingRecordings.remove(payload.id)) {
+                                journal(masterId, "envoi impossible : audio conservé sur cet appareil")
+                                acknowledgeFinishedVisit(masterId)
+                            }
+                        }
+                    }
+                    journal("local", "envoi du média : ${f.name} (${f.length()} o)")
+                }.onFailure {
+                    journal("local", "audio conservé sur cet appareil : préparation de l’envoi impossible")
+                    acknowledgeFinishedVisit(masterId)
+                }
+            }
+        }
+    }
+
+    private fun acknowledgeFinishedVisit(masterId: String) {
+        if (preparingRecordings == 0 && outgoingRecordings.isEmpty()) {
+            slaveVisitEnding?.let { send(masterId, MeshMsg.VisitEnded(it)) }
+        }
     }
 
     private fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->

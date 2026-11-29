@@ -64,6 +64,7 @@ private fun aimState(tracking: TrackingState, aim: AimResult?): Pair<Color, Stri
 fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) {
     val st by c.state.collectAsState()
     val aim by c.ar.aim.collectAsState()
+    val surface by c.ar.aimSurface.collectAsState()
     val (color, _) = aimState(st.tracking, aim)
     Text("+", Modifier.align(Alignment.Center), fontSize = 36.sp, color = color, style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 4f)))
     LaunchedEffect(st.aimCue) {
@@ -76,8 +77,10 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
         st.tracking != TrackingState.TRACKING -> "Suivi perdu · Stabilisez" to false
         aimCue != null -> aimCue.text to aimCue.complete
         aim == AimResult.Grazing -> "Visée rasante · Inclinez" to false
+        source == Aim.SRC_CEILING_ESTIMATED -> "Plafond estimé · Revisez" to false
         source == null || Aim.isEstimate(source) -> "Visée incomplète · Revisez" to false
-        source == Aim.SRC_DEPTH -> "Profondeur mesurée" to true
+        source == "AR_CEILING" -> "Plafond détecté" to true
+        source == Aim.SRC_DEPTH -> (if (surface == "PLAFOND") "Plafond · profondeur" else "Profondeur mesurée") to true
         else -> "Visée OK" to true
     }
     Text(cue.first, modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp, vertical = 6.dp)

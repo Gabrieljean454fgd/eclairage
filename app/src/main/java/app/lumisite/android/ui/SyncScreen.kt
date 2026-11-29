@@ -46,11 +46,10 @@ fun SyncScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val st by NearbyMesh.state.collectAsState()
     var wanted by remember { mutableStateOf<SyncRole2?>(null) }
-    val perms = remember { nearbyPermissions() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { wanted?.let { NearbyMesh.start(ctx, it) } }
     fun begin(role: SyncRole2) {
         wanted = role
-        if (nearbyPermissionsGranted(ctx)) NearbyMesh.start(ctx, role) else launcher.launch(perms)
+        if (nearbyPermissionsGranted(ctx)) NearbyMesh.start(ctx, role) else launcher.launch(nearbyPermissions(ctx))
     }
     var userStoppedCapture by remember { mutableStateOf(false) }
     // Retour terrain 22/11 : la capture démarre par défaut dès que le maître tourne ; l'utilisateur peut l'arrêter.

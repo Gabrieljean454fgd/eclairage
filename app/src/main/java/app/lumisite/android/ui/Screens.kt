@@ -1,6 +1,8 @@
 package app.lumisite.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +40,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.lumisite.android.data.Ids
-import app.lumisite.android.data.LastKnownPosition
+import app.lumisite.android.data.SitePosition
 import app.lumisite.android.data.OsmClient
 import app.lumisite.android.data.Repository
 import app.lumisite.android.data.RecentZone
@@ -63,6 +65,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import app.lumisite.core.compute.SurveyPositions
 import app.lumisite.core.geo.LatLon
 import app.lumisite.core.geo.LocalTangentPlane
@@ -99,8 +103,10 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     var exportMsg by remember { mutableStateOf<String?>(null) }
     fun exportProject(s: Site) {
         exporting = s.id; exportMsg = null
+        val endingSynchro = NearbyMesh.finishSite(s.id)
         scope.launch {
             try {
+                endingSynchro?.join()
                 val zip = withContext(Dispatchers.IO) { repo.exportProject(s) }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     withContext(Dispatchers.IO) { repo.publishToDownloads(zip) }
@@ -159,15 +165,25 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
     var recentAddresses by remember { mutableStateOf(repo.recentAddresses()) }
     var addressFocused by remember { mutableStateOf(false) }
     var nameTouched by remember { mutableStateOf(false) }
-    val nearPos = remember { LastKnownPosition.get(ctx) }
+    var positionAllowed by remember { mutableStateOf(SitePosition.granted(ctx)) }
+    val locationPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        positionAllowed = SitePosition.granted(ctx)
+    }
+    var fix by remember { mutableStateOf<SitePosition.Fix?>(null) }
+    var lookingForPosition by remember { mutableStateOf(false) }
+    val nearPos = fix?.point
+    var nearbyCity by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onCancel)
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var lastSearched by remember { mutableStateOf("") }
+    var explicitSearch by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var chosenAddress by remember { mutableStateOf<String?>(null) }
+    var addressHint by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<Geocoding.Place>>(emptyList()) }
     var latText by remember { mutableStateOf("") }
     var lonText by remember { mutableStateOf("") }
+    var coordinatesTouched by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf<LatLon?>(null) }
     var originSource by remember { mutableStateOf("") }
     var center by remember { mutableStateOf(LatLon(46.6, 2.4)) }
@@ -210,17 +226,46 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
     }
     fun setRect(b: BBox) { selRect = null; setRects(listOf(b)) }
 
-    fun doSearch() {
+    LaunchedEffect(Unit) {
+        if (!positionAllowed) locationPermissions.launch(SitePosition.permissions.toTypedArray())
+    }
+    LaunchedEffect(positionAllowed) {
+        if (!positionAllowed) return@LaunchedEffect
+        lookingForPosition = true
+        withTimeoutOrNull(12_000) {
+            SitePosition.fixes(ctx).collect { next ->
+                val previous = fix
+                if (previous == null || (previous.accuracyM > 100f && next.accuracyM <= 100f)) fix = next
+                if (origin == null && !coordinatesTouched && next.accuracyM <= 250f) {
+                    setOrigin(next.point, "LOCALISATION APPROXIMATIVE")
+                    zoom = if (next.accuracyM < 35f) 18.0 else 16.0
+                    missingOrigin = false
+                }
+            }
+        }
+        lookingForPosition = false
+    }
+
+    LaunchedEffect(query, nearPos, nearbyCity, explicitSearch, chosenAddress) {
+        results = emptyList()
+        addressHint = null
         val q = query.trim()
-        if (busy || q.length < 3 || q == lastSearched) return
-        lastSearched = q; busy = true; status = null
-        scope.launch {
-            try { results = withContext(Dispatchers.IO) { OsmClient.search(q, nearPos) }; if (results.isEmpty()) status = "Aucun résultat." }
-            catch (e: Exception) { status = "Recherche impossible (réseau ?) : ${e.message}. Utilisez des coordonnées ou la carte." }
-            finally { busy = false }
+        if (q.length < 3 || q == chosenAddress) return@LaunchedEffect
+        val requested = explicitSearch?.first == q
+        if (!requested) delay(850)
+        if (nearPos == null && Geocoding.needsStreetName(q)) {
+            addressHint = "Précisez le nom de la rue et la commune."
+            return@LaunchedEffect
+        }
+        try {
+            results = withContext(Dispatchers.IO) { OsmClient.search(q, nearPos, nearbyCity, allowFallback = requested) }
+            if (results.isEmpty()) addressHint = if (Geocoding.needsStreetName(q)) "Précisez le nom de la rue."
+                else if (requested) "Aucune adresse trouvée." else null
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            addressHint = "Recherche indisponible. Saisissez les coordonnées ou touchez la carte."
         }
     }
-    LaunchedEffect(query) { delay(1_000); doSearch() }
 
     val unavailable = "Le serveur de contours est indisponible. Le site est utilisable sans contours."
 
@@ -280,12 +325,17 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
         if (!busy && fetched == null && !tooLarge) fetch(split = false)
     }
 
-    // Nom du site = nom du lieu (géocodage inverse) tant que l'utilisateur n'a pas saisi lui-même.
-    LaunchedEffect(origin) {
-        val o = origin ?: return@LaunchedEffect
-        if (nameTouched || name.isNotBlank()) return@LaunchedEffect
-        val place = withContext(Dispatchers.IO) { runCatching { OsmClient.reverse(o) }.getOrNull() } ?: return@LaunchedEffect
-        if (!nameTouched && name.isBlank()) name = placeName(place.name)
+    LaunchedEffect(nearPos) {
+        val p = nearPos ?: return@LaunchedEffect
+        val place = withContext(Dispatchers.IO) { runCatching { OsmClient.reverse(p) }.getOrNull() } ?: return@LaunchedEffect
+        nearbyCity = place.city
+        if (!nameTouched && (origin == null || originSource == "LOCALISATION APPROXIMATIVE")) name = place.siteName
+    }
+    LaunchedEffect(origin, originSource) {
+        val p = origin ?: return@LaunchedEffect
+        if (nameTouched || originSource !in setOf("MAP_TAP", "COORDINATES", "BBOX_CENTER")) return@LaunchedEffect
+        val place = withContext(Dispatchers.IO) { runCatching { OsmClient.reverse(p) }.getOrNull() } ?: return@LaunchedEffect
+        if (origin == p && !nameTouched) name = place.siteName
     }
 
     val mapView: @Composable (Modifier) -> Unit = { m ->
@@ -347,19 +397,26 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
             HorizontalDivider()
             Text("1. Rechercher (IGN, puis Nominatim), saisir des coordonnées ou toucher la carte", style = MaterialTheme.typography.labelLarge)
             OutlinedTextField(
-                query, { query = it }, label = { Text("Adresse / lieu") },
+                query, { query = it; chosenAddress = null; explicitSearch = null }, label = { Text("Adresse / lieu") },
                 modifier = Modifier.testTag("nouveau_site_adresse_lieu").fillMaxWidth().onFocusChanged { addressFocused = it.isFocused },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = {
                     val q = query.trim()
                     if (q.length >= 3) recentAddresses = repo.addRecentAddress(q, null, null)
-                    lastSearched = ""; doSearch()
+                    chosenAddress = null
+                    explicitSearch = q to ((explicitSearch?.second ?: 0) + 1)
                 }),
             )
             // Build 199 + retour 22/11 : récentes proposées dès le clic dans le champ (même vide), hors réseau.
             val qNorm = AddressHistory.normalize(query)
             val recentSugg = AddressHistory.suggest(recentAddresses, query, nearPos?.lat, nearPos?.lon)
                 .filter { AddressHistory.normalize(it.text) != qNorm }
+                .filter { a ->
+                    if (!Geocoding.needsStreetName(query)) true else {
+                        val p = nearPos; val la = a.lat; val lo = a.lon
+                        p != null && la != null && lo != null && AddressHistory.distanceM(p.lat, p.lon, la, lo) <= 30_000
+                    }
+                }
             if ((addressFocused || query.isNotBlank()) && recentSugg.isNotEmpty()) {
                 Text("Adresses récentes", style = MaterialTheme.typography.labelMedium)
                 recentSugg.forEachIndexed { i, a ->
@@ -369,9 +426,10 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
                         val la = a.lat; val lo = a.lon
                         if (la != null && lo != null) {
                             setOrigin(LatLon(la, lo), "ADRESSE RECENTE"); zoom = 19.0; missingOrigin = false
-                            if (name.isBlank() && !nameTouched) name = placeName(a.text)
+                            if (!nameTouched) name = placeName(a.text)
+                            chosenAddress = a.text.trim()
                             results = emptyList()
-                        } else { lastSearched = ""; doSearch() }
+                        } else { explicitSearch = a.text.trim() to ((explicitSearch?.second ?: 0) + 1) }
                     }.padding(6.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -379,20 +437,26 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
                 Text("${r.name} (${r.source})", Modifier.fillMaxWidth().clickable {
                     setOrigin(LatLon(r.lat, r.lon), "${r.source} ${r.ref ?: ""}".trim()); zoom = 19.0; missingOrigin = false
                     recentAddresses = repo.addRecentAddress(r.name, r.lat, r.lon)
-                    if (name.isBlank() && !nameTouched) name = placeName(r.name); results = emptyList()
+                    if (!nameTouched) name = r.siteName
+                    chosenAddress = r.name.trim(); query = r.name; results = emptyList()
                 }.padding(6.dp), style = MaterialTheme.typography.bodySmall)
             }
+            addressHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row {
-                OutlinedTextField(latText, { latText = it }, label = { Text("Latitude (WGS84)") }, isError = missingOrigin, modifier = Modifier.testTag("nouveau_site_latitude_wgs84").weight(1f))
+                OutlinedTextField(latText, { latText = it; coordinatesTouched = true }, label = { Text("Latitude (WGS84)") }, isError = missingOrigin, modifier = Modifier.testTag("nouveau_site_latitude_wgs84").weight(1f))
                 Spacer(Modifier.width(8.dp))
-                OutlinedTextField(lonText, { lonText = it }, label = { Text("Longitude") }, isError = missingOrigin, modifier = Modifier.testTag("nouveau_site_longitude").weight(1f))
+                OutlinedTextField(lonText, { lonText = it; coordinatesTouched = true }, label = { Text("Longitude") }, isError = missingOrigin, modifier = Modifier.testTag("nouveau_site_longitude").weight(1f))
             }
             OutlinedButton(onClick = {
                 focusManager.clearFocus() // otherwise the focused field is brought back into view whenever the form grows (OSM results)
                 val la = latText.replace(',', '.').toDoubleOrNull(); val lo = lonText.replace(',', '.').toDoubleOrNull()
                 if (la == null || lo == null || la !in -90.0..90.0 || lo !in -180.0..180.0) status = "Coordonnées invalides." else { setOrigin(LatLon(la, lo), "COORDINATES"); zoom = 18.0; missingOrigin = false }
             }, modifier = Modifier.testTag("nouveau_site_utiliser_ces_coordonnees")) { Text("Utiliser ces coordonnées") }
-            Text(origin?.let { "Origine : %.7f, %.7f (%s)".format(it.lat, it.lon, originSource) } ?: "Origine non définie", style = MaterialTheme.typography.bodySmall,
+            Text(origin?.let { "Origine : %.7f, %.7f (%s)".format(it.lat, it.lon, originSource) } ?: when {
+                lookingForPosition -> "Recherche de la position…"
+                !positionAllowed -> "Localisation non autorisée · utilisez l’adresse ou la carte."
+                else -> "Position indisponible · utilisez l’adresse ou la carte."
+            }, style = MaterialTheme.typography.bodySmall,
                 color = if (missingOrigin) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             HorizontalDivider()
             Text("2. Rectangle du site (conservé même sans OSM)", style = MaterialTheme.typography.labelLarge)

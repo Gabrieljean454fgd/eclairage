@@ -321,23 +321,28 @@ class ArTracker(
         val q = listOf(p.qx().toDouble(), p.qy().toDouble(), p.qz().toDouble(), p.qw().toDouble())
         // build 199 (point 6): aimed support from the camera elevation — ARCore pose quaternion (Tilt.fromArQuaternion,
         // same convention as SupportFromTilt.elevationFromForward), sensor rotation matrix as fallback. Hysteresis inside classify.
-        val elev = runCatching { app.lumisite.core.position.Tilt.fromArQuaternion(q.toDoubleArray()) }.getOrNull() ?: sensorTiltDeg?.invoke()
-        val support = elev?.let { SupportFromTilt.classify(it, lastSupport) } ?: lastSupport ?: SupportFromTilt.Support.MUR
-        lastSupport = support
-        if (aimSurface.value != support.name) aimSurface.value = support.name
-        val only = SupportFromTilt.planeSource(support)
+        val origin = V3(p.tx().toDouble(), p.ty().toDouble(), p.tz().toDouble())
+        val dir = Aim.forward(q)
+        val elev = SupportFromTilt.elevationFromForward(dir) ?: sensorTiltDeg?.invoke()
+        val tiltSupport = elev?.let { SupportFromTilt.classify(it, lastSupport) } ?: lastSupport ?: SupportFromTilt.Support.MUR
         // build 199 (point 2e): PlaneFilter drops detection dust (< 0,25 m²) and furniture (horizontal planes
         // 0,3–2,0 m above the lowest one = the floor) so a table no longer beats the floor in SOL aim.
-        val ap = PlaneFilter.forAim(descs, cameraY).map { d ->
+        val candidates = PlaneFilter.forAim(descs, cameraY).map { d ->
             val pl = d.payload; val n = pl.centerPose.yAxis
             Aim.Plane(d.point, V3(n[0].toDouble(), n[1].toDouble(), n[2].toDouble()), d.source) { p ->
                 pl.isPoseInPolygon(Pose.makeTranslation(p.x.toFloat(), p.y.toFloat(), p.z.toFloat()))
             }
-        }.filter { it.source == only }
+        }
+        // Near a wall/ceiling corner, the ray can already hit a ceiling while its angle still qualifies as a wall.
+        val cornerHit = if (tiltSupport == SupportFromTilt.Support.MUR && elev != null && elev >= 15.0)
+            Aim.resolve(origin, dir, candidates.filter { it.source in listOf("AR_WALL", "AR_CEILING") }, null, true, fallbacks = false) as? AimResult.Hit
+        else null
+        val support = if (cornerHit?.source == "AR_CEILING") SupportFromTilt.Support.PLAFOND else tiltSupport
+        lastSupport = support
+        if (aimSurface.value != support.name) aimSurface.value = support.name
+        val ap = candidates.filter { it.source == SupportFromTilt.planeSource(support) }
         // 2f: visée PLAFOND — plafond virtuel à « sol + hauteur sous plafond » quand la hauteur est connue
         // (sol détecté, sinon l'estimation 1,4 m sous l'appareil ; la source du point reste AR_CEILING_ESTIMATED).
-        val origin = V3(p.tx().toDouble(), p.ty().toDouble(), p.tz().toDouble())
-        val dir = Aim.forward(q)
         // Build 262 : sol / plafond appris par la profondeur (moyenne glissante) avant les valeurs supposées 1,4 m / 2,5 m.
         val floorLevel = detectedFloor ?: depthFloorY ?: (origin.y - Aim.DEFAULT_CAMERA_HEIGHT_M)
         val virtualCeilingY = if (support == SupportFromTilt.Support.PLAFOND)
@@ -356,7 +361,9 @@ class ArTracker(
         // Build 259 (retour terrain 24/11) : ARCore met longtemps à trouver le sol et ne détecte jamais le plafond ; tant qu'aucun plan
         // ne répond (visée = simple estimation), on mesure la distance au réticule avec la Depth API au lieu de supposer 1,4 m / 2,5 m.
         val needDepth = result == AimResult.ToComplete || (result is AimResult.Hit && Aim.isEstimate(result.source))
-        if (needDepth) depthAimPoint(frame, origin, dir)?.let { p ->
+        if (needDepth) depthAimPoint(frame, origin, dir)?.takeIf { p ->
+            support != SupportFromTilt.Support.PLAFOND || Aim.plausibleCeilingDepth(p.y, cameraY, floorLevel, ceilingHeightM)
+        }?.let { p ->
             result = AimResult.Hit(p, Aim.SRC_DEPTH)
             when (support) {
                 SupportFromTilt.Support.SOL -> depthFloorY = smoothY(depthFloorY, p.y)

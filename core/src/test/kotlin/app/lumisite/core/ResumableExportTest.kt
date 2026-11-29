@@ -13,6 +13,8 @@ import app.lumisite.core.model.ReferencePoint
 import app.lumisite.core.model.SessionStarted
 import app.lumisite.core.model.SurveyEvent
 import app.lumisite.core.model.TrackingState
+import app.lumisite.core.sync.SynchroArchive
+import app.lumisite.core.sync.SynchroHeader
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -40,6 +42,19 @@ class ResumableExportTest {
             more(j)
         }
         return dir
+    }
+
+    @Test fun anotherVisitSynchroIsNeverIncludedInTheExport() {
+        val dir = session()
+        val header = SynchroHeader(role = SynchroHeader.ROLE_MAITRE, startedUtcMs = 1, deviceName = "Xiaomi", deviceId = "xiaomi",
+            siteId = Fixtures.site.id, visitId = Fixtures.header.id)
+        SynchroArchive.create(File(dir, "synchro/current"), header).use { it.markStopped() }
+        SynchroArchive.create(File(dir, "synchro/old"), header.copy(visitId = "previous-visit")).use { it.markStopped() }
+        val result = ResumableExport.run(Fixtures.site, dir, Files.createTempDirectory("exp").toFile(), "test", 1_700_000_000_000)
+        ZipFile(result.zip).use { zip ->
+            assertTrue(zip.getEntry("synchro/current/synchro_header.json") != null)
+            assertEquals(null, zip.getEntry("synchro/old/synchro_header.json"))
+        }
     }
 
     @Test fun interruptedExportResumesWithoutRewritingVerifiedEntries() {

@@ -42,6 +42,8 @@ sealed interface MeshMsg {
     @Serializable @SerialName("media") data class Media(val payloadId: Long, val name: String, val tStartNs: Long, val tEndNs: Long, val bytes: Long, val sha256: String, val timeBaseId: String) : MeshMsg
     /** Master → slaves: the site and visit (session) this capture belongs to. */
     @Serializable @SerialName("visit_bind") data class VisitBind(val siteId: String, val visitId: String, val siteName: String? = null) : MeshMsg
+    @Serializable @SerialName("visit_end") data class VisitEnd(val visitId: String) : MeshMsg
+    @Serializable @SerialName("visit_ended") data class VisitEnded(val visitId: String) : MeshMsg
     /** Master → slave: clock offset (slave − master) once alignment is known. */
     @Serializable @SerialName("clock_info") data class ClockInfo(val offsetNs: Long, val uncertaintyNs: Long, val timeBaseId: String? = null) : MeshMsg
 
@@ -306,6 +308,8 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
     fun onConnected() { masterConnected = true }
     fun onDisconnected() { masterConnected = false }
 
+    fun finishCapture() { capture = Capture.STOPPED; captureId = null }
+
     /** Returns the reply to send (pong / status), or null. [tRxNs] = reception time, [now] gives the send time. */
     /** The master is « perdu » for the slave when no ping arrived for [MasterMesh.LOST_AFTER_NS]: reconnect. */
     fun masterSilent(tNs: Long): Boolean = masterConnected && lastPingNs > 0 && tNs - lastPingNs > MasterMesh.LOST_AFTER_NS
@@ -313,7 +317,7 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
     fun onMessage(m: MeshMsg, tRxNs: Long, now: () -> Long): MeshMsg? = when (m) {
         is MeshMsg.Ping -> { lastPingNs = tRxNs; MeshMsg.Pong(m.seq, m.tMasterTxNs, tRxNs, now()) }
         is MeshMsg.StartCapture -> { capture = Capture.CAPTURING; captureId = m.captureId; MeshMsg.Status(capture, now(), timeBaseId) }
-        is MeshMsg.StopCapture -> { capture = Capture.STOPPED; MeshMsg.Status(capture, now(), timeBaseId) }
+        is MeshMsg.StopCapture -> if (m.captureId == captureId) { finishCapture(); MeshMsg.Status(capture, now(), timeBaseId) } else null
         else -> null
     }
 }

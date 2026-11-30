@@ -52,8 +52,9 @@ object ArPlanes {
     fun floorY(planes: List<Info>, cameraY: Double? = null, previousFloorY: Double? = null): Double? =
         planes.filter {
             it.kind == Kind.FLOOR && it.area >= MIN_AREA_M2 && (cameraY == null || cameraY - it.center.y >= MIN_FLOOR_BELOW_CAMERA_M ||
-                // Once accepted, the floor stays the floor when the phone is lowered (kneeling, aiming down).
-                (previousFloorY != null && abs(it.center.y - previousFloorY) <= FLOOR_TOLERANCE_M))
+                // Once accepted, the floor stays the floor when the phone is lowered (kneeling, aiming down); a plane found lower
+                // than an accepted one is the real floor under a low table, never furniture.
+                (previousFloorY != null && it.center.y <= previousFloorY + FLOOR_TOLERANCE_M))
         }.minOfOrNull { it.center.y }
 
     /** Horizontal planes 0.3–2.0 m above the floor: tables, desks, shelves. */

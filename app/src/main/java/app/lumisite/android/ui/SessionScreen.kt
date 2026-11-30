@@ -351,8 +351,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         // is open the frame stays full width but is cropped to 2:1, so the panel and the map keep room.
         // v176g § 2b/§ 3: same camera height in Aucun / Calibrer / Relevé / Recaler / Synchro (no jump when a tab opens);
         // Annoter / Export (and the full-screen map) collapse it to a 96 dp band, the GL view staying composed.
-        // 2.5:1 in every tab: the Relevé / Calibrer panel keeps room for the 2nd row of families above the action bar.
-        val camAspect = 2.5f
+        // 2.8:1 in every tab: the Relevé / Calibrer panel keeps room for the 2nd row of families above the action bar.
+        val camAspect = 2.8f
         val collapsed = fullMap || mode == Mode.DRAW || mode == Mode.EXPORT
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!arReady && simulatedArHeader) {
@@ -494,7 +494,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { statusRow() }
                 statusBlock(Modifier)
                 // v176g § 3: Annoter / Export keep ≥ 50 % of the screen for the map with the panel open (camera band of 96 dp).
-                val panelW = if (short) 0.75f else if (mode == Mode.NONE) 0.4f else if (mode == Mode.DRAW || mode == Mode.EXPORT) 0.25f else 0.62f
+                val panelW = if (short) 0.75f else if (mode == Mode.NONE) 0.4f else if (mode == Mode.DRAW || mode == Mode.EXPORT) 0.25f else 0.64f
                 // One call site for the map whatever fullMap, so toggling it keeps the map view (position and zoom).
                 map(Modifier.fillMaxWidth().weight(if (fullMap) 1f else 1f - panelW))
                 if (!fullMap) panel(Modifier.weight(panelW).padding(horizontal = 8.dp, vertical = 4.dp))

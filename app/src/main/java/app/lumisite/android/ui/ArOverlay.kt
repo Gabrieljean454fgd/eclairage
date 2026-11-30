@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
@@ -79,8 +80,19 @@ fun ArControls(c: SessionController) {
         // v176g § 2b: plane counters sampled at 2 Hz, fixed-width text; § 2a: surface deduced from the tilt (no chips).
         var shown by remember { mutableStateOf(counts) }
         androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { shown = c.ar.planeCounts.value; kotlinx.coroutines.delay(500) } }
-        Text("Plans : sol %2d · murs %2d · plafond %2d".format(shown.first, shown.second, shown.third), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_plans"))
+        val planOn by c.ar.planOn.collectAsState()
+        val scene by c.ar.planScene.collectAsState()
+        val planText = remember(planOn, scene, floorY, st.events.size) { app.lumisite.core.compute.ArSiteOverlay.status(scene, c.isCalibrated(), floorY != null, planOn) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Plans : sol %2d · murs %2d · plafond %2d".format(shown.first, shown.second, shown.third), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_plans"))
+            // v176i « Plan » switch, compact (28 dp) so the line keeps the height of a text line.
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
+                androidx.compose.material3.FilterChip(selected = planOn, onClick = { c.ar.planOn.value = !planOn },
+                    label = { Text(if (planOn) "Plan : affiché" else "Plan : masqué", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.height(28.dp).testTag("session_ar_plan"))
+            }
+        }
         // v176g § 2f: ceiling height of the site (virtual ceiling when no ceiling plane is detected, AR_CEILING_ESTIMATED).
         // Same line as the auto aim, « Modifier » in the command row: the block stays short so the panel and the map keep their room.
         var editH by remember { mutableStateOf(false) }
@@ -105,8 +117,8 @@ fun ArControls(c: SessionController) {
             OutlinedButton({
                 val p = (aim as? AimResult.Hit)?.takeIf { it.source != "ESTIMATED" && it.source != "AR_FLOOR_ESTIMATE" }?.point
                 if (p == null) measure = "Mesure : visez une cible"
-                else if (a == null) { a = p; measure = "Point A posé, visez B" }
-                else { measure = "A–B : %.2f m".format(a!!.distanceTo(p)); a = null }
+                else if (a == null) { a = p; c.ar.measureA = p; c.ar.measureB = null; measure = "Point A posé, visez B" }
+                else { measure = "A–B : %.2f m".format(a!!.distanceTo(p)); c.ar.measureB = p; a = null }
             }, contentPadding = pad, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
             androidx.compose.material3.TextButton({ editH = !editH; hText = h?.let { "%.2f".format(java.util.Locale.FRANCE, it) } ?: "" }, contentPadding = pad,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("session_ar_hauteur_modifier")) { Text(if (editH) "Fermer" else "Hauteur", maxLines = 1) }
@@ -119,6 +131,12 @@ fun ArControls(c: SessionController) {
             OutlinedButton({ c.measureCeilingHeight()?.let { hText = "%.2f".format(java.util.Locale.FRANCE, it) } },
                 enabled = floorY != null, modifier = Modifier.heightIn(min = 48.dp).testTag("session_ar_hauteur_mesurer")) { Text("Mesurer (angle mur/plafond)") }
         }
-        measure?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+        // v176i: plan layer from the site data (other visits' luminaires and repères, site outline) on the detected floor.
+        // Status on the measure line: the AR block stays as short as in v176g (Relevé families above the action bar).
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            measure?.let { Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.testTag("session_ar_mesure_resultat")) }
+            Text(planText, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).testTag("session_ar_plan_etat"))
+        }
     }
 }

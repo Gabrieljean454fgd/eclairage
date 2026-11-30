@@ -114,6 +114,7 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
     val counts by c.ar.planeCounts.collectAsState()
     val stats by c.ar.planeStats.collectAsState()
     val contours by c.ar.contoursOn.collectAsState()
+    val contourFloorReady by c.ar.contourFloorReady.collectAsState()
     val arCoreEdges by c.ar.arCoreEdgesOn.collectAsState()
     val surface by c.ar.aimSurface.collectAsState()
     val torch by c.ar.torchOn.collectAsState()
@@ -126,6 +127,10 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val calLabel = remember(st.events.size) { c.calibrationLabel() }
         Text("$hint · $calLabel", style = MaterialTheme.typography.labelSmall, color = color, modifier = Modifier.testTag("session_ar_visee"))
+        if (contours && c.isCalibrated() && st.tracking == TrackingState.TRACKING && c.ar.siteContours.isNotEmpty()) {
+            Text(if (contourFloorReady) "Bâti OSM cyan · zone de travail rose · zones du relevé bleues" else "Contours · visez le sol",
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_contours_sol"))
+        }
         // build 199 (point 5): fixed-width counters (monospace) so the line does not move while planes are found.
         Text("Plans : sol ${counts.first} · murs ${counts.second} · plafond ${counts.third}",
             style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.testTag("session_ar_plans"))

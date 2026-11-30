@@ -322,6 +322,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     trajectory = st.trajectory, uncorrected = emptyList(),
                     lines = relocLines + relocPreview + shapeLines(c, shapes, draw.selected), points = surveyPts + shapePoints(c, shapes, draw) + controlPts + prevReperePts, picked = picked,
                     follow = if (follow) currentLl else null,
+                    rects = c.site.rects.ifEmpty { listOfNotNull(c.site.bbox) },
                     selectedFeatureRefs = c.site.selectedBuildingOsmRefs.toSet(),
                     preview = draw.preview().map { c.ltp.toLatLon(it) }, arrows = arrows,
                 ),

@@ -1,0 +1,35 @@
+name: iOS captation (esclave)
+
+# App iPhone / iPad « LumiSite Capteur » : compilée sans signature, installée ensuite avec Sideloadly ou AltStore
+# (identifiant Apple personnel, pas de Mac). Ne touche pas à la CI Android (branches etape-*).
+on:
+  push:
+    branches: ['ios/**']
+    paths: ['ios/**', '.github/workflows/ios-captation.yml']
+  workflow_dispatch: {}
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Compilation (sans signature)
+        run: |
+          cd ios
+          xcodebuild -project LumiSiteCapteur.xcodeproj -scheme LumiSiteCapteur -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/Build/Products/Release-iphoneos/LumiSiteCapteur.app
+      - name: Paquet .ipa
+        run: |
+          cd ios
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/LumiSiteCapteur.app Payload/
+          zip -qry "LumiSiteCapteur-${GITHUB_SHA::7}-non-signe.ipa" Payload
+          shasum -a 256 LumiSiteCapteur-*.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ios/LumiSiteCapteur-*.ipa

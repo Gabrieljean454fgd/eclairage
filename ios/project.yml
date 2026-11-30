@@ -1,0 +1,34 @@
+name: LumiSiteCapteur
+options:
+  bundleIdPrefix: app.lumisite
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  LumiSiteCapteur:
+    type: application
+    platform: iOS
+    sources: [LumiSiteCapteur]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lumisite.capteur
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "LumiSite Capteur"
+        INFOPLIST_KEY_NSMotionUsageDescription: "Enregistrer les capteurs de mouvement de la visite (format LumiSite D9)."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Enregistrer la position GNSS de la visite."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Enregistrer l'audio pour recaler les horloges par les tops de synchro (chirps)."
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+    info:
+      path: LumiSiteCapteur/Info.plist
+      properties:
+        UIBackgroundModes: [audio, location]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true

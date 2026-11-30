@@ -182,15 +182,22 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     /** v176g § 2c: resumed session with the calibration restored → one anchor per active control point and per luminaire, from the plan. */
+    /** Height of the plan in the session frame: detected floor, else camera height minus the default holding height. */
+    private fun planFloorY(): Double? = ar.floorY.value ?: latestPose?.p?.get(1)?.minus(app.lumisite.core.compute.Aim.DEFAULT_CAMERA_HEIGHT_M)
+
+    /** v176i: anchor at a plan position (map-placed or moved record), through the current calibration; nothing without one. */
+    private fun anchorLuminaireFromPlan(id: String, kind: String, at: Enu?) {
+        val tr = activeSegment()?.transform ?: return
+        if (at == null || _state.value.events.none { it is TimeBaseAdded }) return
+        val y = planFloorY() ?: return
+        styleLuminaire(id, kind)
+        ar.ensureAnchor(id, app.lumisite.core.compute.ArSiteOverlay.toSession(at, tr, y), app.lumisite.android.capture.ArTracker.AnchorKind.LUMINAIRE)
+    }
+
     private fun recreateAnchors(tr: Similarity2D) {
         if (_state.value.events.none { it is TimeBaseAdded }) return
-        val y = ar.floorY.value ?: (latestPose?.p?.get(1)?.minus(app.lumisite.core.compute.Aim.DEFAULT_CAMERA_HEIGHT_M) ?: return)
-        fun toSession(e: Enu): app.lumisite.core.compute.V3 {
-            val dx = (e.e - tr.tx) / tr.scale; val dy = (e.n - tr.ty) / tr.scale
-            val c = kotlin.math.cos(-tr.rotationRad); val s = kotlin.math.sin(-tr.rotationRad)
-            val lx = c * dx - s * dy; val ly = s * dx + c * dy
-            return app.lumisite.core.compute.V3(lx, y, -ly)
-        }
+        val y = planFloorY() ?: return
+        fun toSession(e: Enu) = app.lumisite.core.compute.ArSiteOverlay.toSession(e, tr, y)
         var n = 0
         activeControlEvents().forEach { e -> e.observation.reference.site?.let { ar.ensureAnchor(e.id, toSession(it), app.lumisite.android.capture.ArTracker.AnchorKind.FLAG); n++ } }
         SurveyPositions.resolveAll(_state.value.events).forEach { r -> r.site?.let { styleLuminaire(r.event.id, r.event.kind); ar.ensureAnchor(r.event.id, toSession(it), app.lumisite.android.capture.ArTracker.AnchorKind.LUMINAIRE); n++ } }
@@ -878,6 +885,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             DiagLog.i("POSITION", "AR_CEILING_ESTIMATED : relevé ${e.id} au plafond virtuel (sol + " + "%.2f".format(java.util.Locale.ROOT, ar.ceilingHeightM ?: 0.0) + " m), qualité estimée")
         if (manual == null && hit != null && pose != null)
             ar.requestAnchor(e.id, pose.copy(p = listOf(hit.point.x, hit.point.y, hit.point.z), q = listOf(0.0, 0.0, 0.0, 1.0)), app.lumisite.android.capture.ArTracker.AnchorKind.LUMINAIRE).also { styleLuminaire(e.id, e.kind) }
+        if (manual != null) anchorLuminaireFromPlan(e.id, e.kind, manual.site)
         if (manual == null && pose != null) {
             val at = hit?.point?.let { listOf(it.x, it.y, it.z) } ?: pose.p
             val c = Vec2(at[0], -at[2])
@@ -915,6 +923,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         )
         record(e, when { attach != null -> "Pièce jointe ajoutée."; delete -> "Relevé supprimé."; moved -> "Relevé déplacé."; else -> "Relevé modifié." })
         undoStack.addLast(e.id)
+        // v176i: the AR mark follows the record — removed, moved to the new plan position, or kept with the new family's symbol.
+        when {
+            delete -> ar.dropAnchor(old.id)
+            moved -> { ar.dropAnchor(old.id); anchorLuminaireFromPlan(e.id, e.kind, pos) }
+            else -> { ar.rekeyAnchor(old.id, e.id); styleLuminaire(e.id, e.kind) }
+        }
         return e.id
     }
 
@@ -969,7 +983,16 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             }
             is SurveyEvent -> {
                 val prev = done.supersedes?.let { p -> ev.firstOrNull { it.id == p } as? SurveyEvent }
-                record((prev ?: done).copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head, deleted = if (prev == null) true else prev.deleted), "Annulé.")
+                val n = (prev ?: done).copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head, deleted = if (prev == null) true else prev.deleted)
+                val was = SurveyPositions.resolveAll(ev).firstOrNull { it.event.id == head }?.site
+                record(n, "Annulé.")
+                val now = SurveyPositions.resolveAll(_state.value.events).firstOrNull { it.event.id == n.id }?.site
+                // v176i: the AR mark follows the restored record — removed, kept (same position, restored symbol) or re-placed.
+                when {
+                    n.deleted == true -> ar.dropAnchor(head)
+                    now == was -> { ar.rekeyAnchor(head, n.id); styleLuminaire(n.id, n.kind) }
+                    else -> { ar.dropAnchor(head); anchorLuminaireFromPlan(n.id, n.kind, now) }
+                }
             }
             else -> fail("Rien à annuler.")
         }

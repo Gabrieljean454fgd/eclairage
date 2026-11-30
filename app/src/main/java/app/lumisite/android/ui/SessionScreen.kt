@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -258,7 +260,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     var fullMap by rememberSaveable { mutableStateOf(false) }
     var mapShare by remember { mutableStateOf(0f) }
     val map: @Composable (Modifier) -> Unit = { m ->
-        Box(m.testTag("session_carte")
+        Box(m.clipToBounds().testTag("session_carte")
             .onGloballyPositioned { mapShare = it.size.height.toFloat() / maxOf(1, it.findRootCoordinates().size.height) }
             .semantics { contentDescription = "Carte ${(mapShare * 100).toInt()} % de l'écran" }) {
             OsmMap(
@@ -296,7 +298,12 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             )
             // Right column, bottom up, no overlap: the scale (« largeur visible ») stays bottom-left, the legend top-left under half
             // the width so it never covers Session > carte > « Fond ». Touch targets ≥ 48 dp.
-            Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // « Carte plein écran » heads this column: top-right is « Fond », bottom-left the scale / cadastre attribution.
+            // On a short map the column overflows upwards (clipped by the map) instead of squeezing « Centrer / Suivre » at the bottom.
+            Column(Modifier.align(Alignment.BottomEnd).wrapContentHeight(Alignment.Bottom, unbounded = true).padding(end = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = { fullMap = !fullMap }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_carte_plein_ecran")) {
+                    Text(if (fullMap) "Quitter plein écran" else "Carte plein écran")
+                }
                 OutlinedButton(onClick = { picked = mapCenter }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_point_a_la_croix")) {
                     Text("Point à la croix")
                 }
@@ -313,9 +320,6 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     Text(it, Modifier.background(Color(0xE6FFF3C4)).padding(6.dp).testTag("session_annoter_polygone_aide"),
                         color = Color.Black, style = MaterialTheme.typography.bodyMedium)
                 }
-            }
-            OutlinedButton(onClick = { fullMap = !fullMap }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_carte_plein_ecran")) {
-                Text(if (fullMap) "Quitter plein écran" else "Carte plein écran")
             }
         }
     }
@@ -347,7 +351,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         // is open the frame stays full width but is cropped to 2:1, so the panel and the map keep room.
         // v176g § 2b/§ 3: same camera height in Aucun / Calibrer / Relevé / Recaler / Synchro (no jump when a tab opens);
         // Annoter / Export (and the full-screen map) collapse it to a 96 dp band, the GL view staying composed.
-        val camAspect = 16f / 9f
+        // 2.8:1 in every tab: the Relevé / Calibrer panel keeps room for the 2nd row of families above the action bar.
+        val camAspect = 2.8f
         val collapsed = fullMap || mode == Mode.DRAW || mode == Mode.EXPORT
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!arReady && simulatedArHeader) {
@@ -489,7 +494,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { statusRow() }
                 statusBlock(Modifier)
                 // v176g § 3: Annoter / Export keep ≥ 50 % of the screen for the map with the panel open (camera band of 96 dp).
-                val panelW = if (short) 0.75f else if (mode == Mode.NONE) 0.4f else if (mode == Mode.DRAW || mode == Mode.EXPORT) 0.25f else 0.55f
+                val panelW = if (short) 0.75f else if (mode == Mode.NONE) 0.4f else if (mode == Mode.DRAW || mode == Mode.EXPORT) 0.25f else 0.64f
                 // One call site for the map whatever fullMap, so toggling it keeps the map view (position and zoom).
                 map(Modifier.fillMaxWidth().weight(if (fullMap) 1f else 1f - panelW))
                 if (!fullMap) panel(Modifier.weight(panelW).padding(horizontal = 8.dp, vertical = 4.dp))

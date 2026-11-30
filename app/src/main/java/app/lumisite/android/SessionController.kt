@@ -728,6 +728,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     // ---- Cibles imprimées : enregistrement et recalage automatique (retour terrain du 30/11) ----
 
     private val targetFixNs = HashMap<String, Long>()
+    private val movedLogNs = HashMap<String, Long>()
 
     /** Cibles enregistrées : points de calibrage pris sur une cible (aimSource « TARGET:Cxx ») → position plan (le plus récent). */
     fun registeredTargets(): Map<String, Enu> {
@@ -756,6 +757,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val lastFix = targetFixNs[t.id] ?: 0L
         if (now - lastFix < 15_000_000_000L) return
         val lostSince = st.events.any { it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > lastFix }
+        if (dev > app.lumisite.core.compute.Targets.MOVED_THRESHOLD_M) {
+            // Cible réutilisée ailleurs (ou calibrage faux) : on ne recale pas dessus ; la recalibrer l'enregistre à sa nouvelle place.
+            if (now - (movedLogNs[t.id] ?: 0L) > 10_000_000_000L) {
+                movedLogNs[t.id] = now
+                DiagLog.i("CIBLE", "cible ${t.id} à %.1f m de sa place enregistrée : déplacée ? pas de recalage automatique".format(java.util.Locale.FRANCE, dev))
+                _state.update { it.copy(message = "Cible ${t.id} déplacée ? (%.1f m de sa place enregistrée) : Calibrer pour l'enregistrer ici.".format(java.util.Locale.FRANCE, dev)) }
+            }
+            return
+        }
         if (dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M && !lostSince) return
         val pose = trackedPose() ?: return
         activeControlEvents().filter { it.kind == "RELOCALIZATION" && app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }

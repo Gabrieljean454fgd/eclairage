@@ -11,6 +11,8 @@ object Targets {
     const val AIM_SOURCE_PREFIX = "TARGET:"
     /** Écart (m) entre la position prédite d'une cible enregistrée et sa position plan au-delà duquel on recale. */
     const val RECAL_THRESHOLD_M = 0.25
+    /** Au-delà (m), la cible a été déplacée (réutilisée dans un autre espace) : pas de recalage automatique, à recalibrer. */
+    const val MOVED_THRESHOLD_M = 3.0
     /** Dispersion (m) maximale des dernières détections pour qu'une cible soit « stable ». */
     const val STABLE_SPREAD_M = 0.05
     const val STABLE_MIN_SIGHTINGS = 3

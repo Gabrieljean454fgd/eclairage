@@ -624,7 +624,12 @@ private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String
             previous.forEach { r -> OutlinedButton({ pick(r.e.observation.reference.site) }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_calibrer_repere_" + r.n)) { Text("Repère ${r.n}") } }
         }
         if (rows.size >= 2) OutlinedButton({
-            ref("Contrôle 3e repère")?.let { p -> c.controlCheck(p)?.let { d ->
+            ref("Contrôle 3e repère")?.let { p ->
+                // The check must use a landmark that is not in the fit, else a small error proves nothing.
+                if (rows.any { r -> r.e.observation.reference.site.let { s -> kotlin.math.hypot(s.e - p.site.e, s.n - p.site.n) < 0.5 } }) {
+                    check = "Contrôle refusé : choisissez un 3e repère, différent des repères de calage."; return@let
+                }
+                c.controlCheck(p)?.let { d ->
                 check = "Contrôle sur le 3e repère : écart %.2f m".format(java.util.Locale.FRANCE, d) + if (d < 0.5) " (< 0,5 m) : recalage accepté." else " (≥ 0,5 m) : recalez sur 2 autres repères."
             } }
         }, modifier = Modifier.testTag("session_calibrer_controle_3e_repere")) { Text("Contrôler sur le 3e repère") }

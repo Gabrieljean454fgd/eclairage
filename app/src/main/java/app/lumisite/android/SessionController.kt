@@ -193,6 +193,16 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val y = planFloorY() ?: return
         styleLuminaire(id, kind)
         ar.ensureAnchor(id, app.lumisite.core.compute.ArSiteOverlay.toSession(at, tr, y), app.lumisite.android.capture.ArTracker.AnchorKind.LUMINAIRE)
+        mapAnchored += id
+    }
+
+    /** Luminaires anchored from their plan position (not aimed in AR): they follow each new calibration / recalage. */
+    private val mapAnchored: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun rekeyLuminaire(from: String, to: String) { ar.rekeyAnchor(from, to); if (mapAnchored.remove(from)) mapAnchored += to }
+
+    private fun reanchorMapLuminaires() = SurveyPositions.resolveAll(_state.value.events).filter { it.event.id in mapAnchored }.forEach { r ->
+        ar.dropAnchor(r.event.id); mapAnchored -= r.event.id; anchorLuminaireFromPlan(r.event.id, r.event.kind, r.site)
     }
 
     private fun recreateAnchors(tr: Similarity2D) {
@@ -812,6 +822,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             trigger?.observation?.pose?.let { markCalibration(it, "Calibrage, point ${evs.count { e -> e.kind == "CALIBRATION" }}") }
         }
         runCatching { recreateAnchors(tr) }
+        runCatching { reanchorMapLuminaires() }
         refreshPlanOverlay()
         DiagLog.i("POSITION", "Transformation recalculée : $summary rot=" + "%.2f".format(java.util.Locale.ROOT, Math.toDegrees(tr.rotationRad)) + "° t=(" + "%.2f, %.2f".format(java.util.Locale.ROOT, tr.tx, tr.ty) + ")")
     }
@@ -928,7 +939,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         when {
             delete -> ar.dropAnchor(old.id)
             moved -> { ar.dropAnchor(old.id); anchorLuminaireFromPlan(e.id, e.kind, pos) }
-            else -> { ar.rekeyAnchor(old.id, e.id); styleLuminaire(e.id, e.kind) }
+            else -> { rekeyLuminaire(old.id, e.id); styleLuminaire(e.id, e.kind) }
         }
         return e.id
     }
@@ -944,7 +955,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val now = SurveyPositions.resolveAll(_state.value.events).firstOrNull { it.event.id == n.id }?.site
         when {
             n.deleted == true -> ar.dropAnchor(head)
-            now == was -> { ar.rekeyAnchor(head, n.id); styleLuminaire(n.id, n.kind) }
+            now == was -> { rekeyLuminaire(head, n.id); styleLuminaire(n.id, n.kind) }
             else -> { ar.dropAnchor(head); anchorLuminaireFromPlan(n.id, n.kind, now) }
         }
     }

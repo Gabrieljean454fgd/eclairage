@@ -109,4 +109,10 @@ class ArPlanesTest {
         assertEquals(null, ArPlanes.floorY(listOf(table), cameraY = -0.2, previousFloorY = -1.4))
         assertEquals(emptyList(), ArPlanes.floorCandidates(listOf(table), null))
     }
+
+    @Test
+    fun lowerFloorReplacesAcceptedTable() {
+        // A low table was accepted first; a crouched scan (0.8 m above the floor) then finds the real floor: the floor wins.
+        assertEquals(-1.4, ArPlanes.floorY(listOf(table, floor), cameraY = -0.6, previousFloorY = -0.65)!!, 1e-9)
+    }
 }

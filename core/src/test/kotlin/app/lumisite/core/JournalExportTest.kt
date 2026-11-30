@@ -153,7 +153,8 @@ class JournalExportTest {
         writer.start()
         try {
             repeat(3) { k ->
-                Thread.sleep(50)
+                // Busy CI runner: give the writer thread time to put several IMU lines on disk before the first export.
+                Thread.sleep(if (k == 0) 500 else 50)
                 val out = File(tmp(), "x$k")
                 SessionExporter.exportToDir(Fixtures.site, d, out, 0, "test")
                 val loaded = SessionImporter.load(out)

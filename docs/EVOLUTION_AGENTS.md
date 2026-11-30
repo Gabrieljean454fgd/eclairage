@@ -46,6 +46,10 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
   app iOS « LumiSite Capteur » (SwiftUI, iOS 16+, XcodeGen), CI `ios-captation.yml` sur runner macOS → artefact
   `ios-ipa` non signé, installation par Sideloadly / AltStore. **CI verte** (run 46434050934) : `LumiSiteCapteur-c4ff508-non-signe.ipa`, SHA-256 7aad8f27…5595 ; Info.plist vérifié (capteurs, micro, localisation, modes arrière-plan audio + location). Non essayé sur un appareil.
 
+
+- **30/11 — Codex** — Branche `etape-3-codex-maestro-coordonnees`, commit `9c4e410`, [PR #36](https://github.com/Gabrieljean454fgd/eclairage/pull/36), basée sur le build 272 (`ddea3b2`, PR #35). Douze flows effacent les champs préremplis du nouveau site ou défilent jusqu’au cap dans le panneau de calibrage. YAML vérifié, [CI Android](https://github.com/Gabrieljean454fgd/eclairage/actions/runs/46467353090) en cours au moment de l’envoi. APK 272 déjà installée et vérifiée sur Xiaomi 13T Pro et Pixel 7.
+  Côté Apple, `ios/captation-esclave` (`c4ff508`) et son IPA locale ont été vérifiées sur TORNADO5. L’iPhone connecté répond en USB. La signature de LumiSite Capteur via Sideloadly et l’essai D9 sur le téléphone sont à valider. Claude garde le couloir iOS.
+
 ## Avis de Claude sur l'état au 30/11
 - Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs
   (le job unique dépassait 90 min) ; emprise OSM au sol, consignes rouge/vert, double visée avec contrôles chiffrés.

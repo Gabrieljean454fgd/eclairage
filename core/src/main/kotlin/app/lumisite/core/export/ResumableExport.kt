@@ -1,5 +1,6 @@
 package app.lumisite.core.export
 
+import app.lumisite.core.model.ImuSample
 import app.lumisite.core.model.Attachment
 import kotlinx.serialization.json.JsonNull
 import app.lumisite.core.compute.CorrectedPoint
@@ -88,7 +89,7 @@ object ResumableExport {
 
     private val rawStreams = listOf(
         Triple(Streams.POSES, "raw/poses.ndjson", "PoseSample"),
-        Triple(Streams.IMU, "raw/imu.ndjson", "ImuSample"),
+        Triple(Streams.IMU, ImuCsv.PATH, "ImuSample"),
         Triple(Streams.GPS, "raw/gps.ndjson", "GpsFix"),
         Triple(Streams.GPS_STATUS, "raw/gps_status.ndjson", "GpsStatusSample"),
         Triple(Streams.EVENTS, "raw/events.ndjson", "SessionEvent"),
@@ -198,18 +199,30 @@ object ResumableExport {
                     entry(target, "raw", type) { out ->
                         var ok = 0; val bad = ArrayList<Int>(); var n = 0
                         val ser = serializerOf(type)
+                        // v176f F2: IMU written as CSV + gzip (same samples, ~10× smaller); the zip entry itself stays stored.
+                        val gz = if (target == ImuCsv.PATH) java.util.zip.GZIPOutputStream(object : java.io.FilterOutputStream(out) {
+                            override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+                            override fun close() {}
+                        }, 64 * 1024).also { it.write((ImuCsv.HEADER + "\n").toByteArray()) } else null
                         for (f in rawFiles.getValue(stream)) {
                             var pending = 0L
                             limited(openInput(current(f)), if (f.name.endsWith(".part")) snapLen.getValue(f) else Long.MAX_VALUE).bufferedReader().useLines { seq -> seq.forEach { line ->
                                 if (line.isEmpty()) return@forEach
                                 n++
-                                val b = (line + "\n").toByteArray(); out.write(b)
-                                if (runCatching { LumiJson.decodeFromString(ser, line) }.isSuccess) ok++ else bad += n
-                                pending += b.size
+                                if (gz != null) {
+                                    val s = runCatching { LumiJson.decodeFromString(ImuSample.serializer(), line) }.getOrNull()
+                                    if (s != null) { gz.write((ImuCsv.line(s) + "\n").toByteArray()); ok++ } else bad += n
+                                    pending += line.length + 1
+                                } else {
+                                    val b = (line + "\n").toByteArray(); out.write(b)
+                                    if (runCatching { LumiJson.decodeFromString(ser, line) }.isSuccess) ok++ else bad += n
+                                    pending += b.size
+                                }
                                 if (pending > (1 shl 20)) { done += pending; pending = 0; progress(Progress(Step.ASSEMBLAGE, "Capteurs ${i + 1}/$nStreams", done, total)) }
                             } }
                             done += pending
                         }
+                        gz?.finish()
                         ok to bad
                     }
                 }
@@ -469,8 +482,14 @@ object Releves {
           Manifeste : site, session, appareil, bases de temps, tous les événements, liste des fichiers avec leur nombre
           d'enregistrements, leur taille et leur empreinte SHA-256.
         raw/*.ndjson, raw/captation.jsonl
-          Journaux bruts des capteurs, une ligne JSON par mesure (NDJSON), tels qu'enregistrés : poses AR, IMU, GNSS,
+          Journaux bruts des capteurs, une ligne JSON par mesure (NDJSON), tels qu'enregistrés : poses AR, GNSS,
           état GNSS, événements, et trames au format docs/FORMAT_ECHANGE_CAPTATION.md (t_mono_ns, seq, type, valeurs).
+        raw/imu.csv.gz
+          IMU (accéléromètre, gyroscope, magnétomètre…) en CSV compressé gzip, une ligne par mesure :
+          t_mono_ns,utc_ms,time_base_id,sensor_ns,sensor_type,sensor_name,accuracy,v0…v5. Mêmes mesures que le journal.
+        Repères
+          Les repères de calibrage et de recalage sont dans releves.geojson (properties.kind = "control_point",
+          name = libellé, sigma_xy_m = résidu du calage en mètres, quality = bon / moyen / insuffisant).
           Les horodatages t_mono_ns / monotonicNs suivent l'horloge monotone de l'appareil ; les changements de base de
           temps (redémarrage, reprise) et les interruptions sont des événements explicites, jamais comblés.
         derived/trajectory_site.ndjson, derived/survey_points.ndjson

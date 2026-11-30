@@ -64,4 +64,16 @@ object SyncDisplay {
 
     /** Accueil chip while the master role runs. */
     fun homeChip(connected: Int): String = "Sync maître active · $connected esclave(s)"
+
+    /**
+     * v176f: clock precision line of the Sync menu. [uncertaintiesNs] = one entry per connected slave, null while its clock is
+     * not aligned yet (nothing is invented: no value is shown as 0).
+     */
+    fun precisionText(uncertaintiesNs: List<Long?>): String {
+        if (uncertaintiesNs.isEmpty()) return "Précision horloge : aucun esclave connecté"
+        val ok = uncertaintiesNs.filterNotNull()
+        if (ok.isEmpty()) return "Précision horloge : ${uncertaintiesNs.size} esclave(s), pas encore aligné(s), décalage inconnu"
+        return "Précision horloge : ${ok.size}/${uncertaintiesNs.size} esclave(s) aligné(s), incertitude max ± " +
+            "%.1f ms".format(java.util.Locale.FRANCE, ok.max() / 1e6)
+    }
 }

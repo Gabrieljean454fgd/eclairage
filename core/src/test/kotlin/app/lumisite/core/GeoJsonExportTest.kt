@@ -121,12 +121,14 @@ class GeoJsonExportTest {
         assertTrue(m.files.any { it.path == "sessions/dev-1/sess-1.geojsonl" })
         assertTrue(m.files.none { it.path.endsWith(".dxf") })
         assertEquals(emptyList(), ExportPackage.verify(root))
-        val raw = File(root, "raw/dev-1/sess-1.zip")
+        val raw = File(root, "raw/dev-1/sess-1")
+        assertTrue(File(raw, "raw/imu.csv.gz").isFile); assertTrue(File(root, "raw/dev-1").listFiles()!!.none { it.name.endsWith(".zip") })
         assertTrue(SessionImporter.load(raw).problems.isEmpty())
         File(root, "sessions/dev-1/sess-1.geojsonl").appendText("\n")
         assertEquals(listOf("modifié : sessions/dev-1/sess-1.geojsonl"), ExportPackage.verify(root))
         val zip = File(out, "p.zip"); ExportPackage.zipStored(root, zip)
-        ZipFile(zip).use { z -> assertTrue(z.getEntry("LumiSite_site-1/manifest.json") != null); assertTrue(z.entries().toList().all { it.method == java.util.zip.ZipEntry.STORED }) }
+        ZipFile(zip).use { z -> assertTrue(z.getEntry("LumiSite_site-1/manifest.json") != null); assertEquals(java.util.zip.ZipEntry.STORED, z.getEntry("LumiSite_site-1/raw/dev-1/sess-1/raw/imu.csv.gz").method)
+            assertEquals(java.util.zip.ZipEntry.DEFLATED, z.getEntry("LumiSite_site-1/manifest.json").method) }
     }
 
     @Test fun linesValidateAgainstPublishedSchema() {

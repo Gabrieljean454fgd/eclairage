@@ -1,0 +1,13 @@
+# v176f : Session > Export produit un seul ZIP (dossier raw/<appareil>/<session>/, IMU en raw/imu.csv.gz, repères control_point
+# dans le GeoJSON) — structure vérifiée par les tests JVM GeoJsonExportTest / SegmentFormatsTest ; ici, un seul fichier .zip annoncé.
+appId: app.lumisite.android
+name: v176f export ZIP unique
+---
+- runFlow: scenario1_1_creer_releve.yaml
+- tapOn: { id: "session_export" }
+- tapOn: { id: "session_export_exporter_la_session" }
+- extendedWaitUntil:
+    visible: { id: "session_export_resultat" }
+    timeout: 120000
+- assertVisible: { id: "session_export_resultat", text: "Exporté dans .*\\.zip" }
+- assertNotVisible: { id: "session_export_erreur" }

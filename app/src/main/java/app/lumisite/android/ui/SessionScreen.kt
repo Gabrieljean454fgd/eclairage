@@ -255,6 +255,9 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         listOf(MapLine(c.ltp.toLatLon(st.currentSite!!.copy(u = 0.0)), picked!!, android.graphics.Color.rgb(255, 140, 0), "Décalage à corriger")) else emptyList()
     val controlPts = (c.controlRows("CALIBRATION").map { it to "Calibrage" } + c.controlRows("RELOCALIZATION").map { it to "Recalage" }).map { (r, k) ->
         MapPoint(c.ltp.toLatLon(r.e.observation.reference.site.copy(u = 0.0)), "$k ${r.n} (${r.status})", if (k == "Calibrage") android.graphics.Color.rgb(255, 140, 0) else android.graphics.Color.rgb(128, 0, 200), "cp:" + r.e.id, symbol = "DRAPEAU")
+    } + c.previousControlRows().map { r ->
+        // v176f: repères of earlier visits, grey « à confirmer » until « Recaler sur 2 repères » confirms the new frame.
+        MapPoint(c.ltp.toLatLon(r.e.observation.reference.site.copy(u = 0.0)), "Repère ${r.n} (à confirmer)", android.graphics.Color.GRAY, null, symbol = "DRAPEAU")
     }
     // v176g § 3: full-screen map (camera clipped but still composed, panel hidden, action bar kept) from every tab.
     var fullMap by rememberSaveable { mutableStateOf(false) }
@@ -430,7 +433,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             val pickedTxt = picked?.let { val e = c.ltp.toEnu(it); "Point choisi : E %.2f, N %.2f m".format(e.e, e.n) } ?: "Touchez la carte pour choisir le point de référence."
             when (mode) {
                 Mode.CALIBRATE -> {
-                    CalibratePanel(c, pickedTxt, ::refPoint)
+                    CalibratePanel(c, pickedTxt, ::refPoint) { e -> picked = c.ltp.toLatLon(e.copy(u = 0.0)) }
                     st.calibMark?.let { k -> Text("Repère posé sur le plan (orange) — ${k.label} : téléphone en E %.2f, N %.2f m".format(k.site.e, k.site.n) +
                         (k.headingDeg?.let { " ; caméra vers %.0f° (depuis le nord)".format(it) } ?: ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_calibrer_repere")) }
                 }
@@ -589,8 +592,9 @@ private fun ControlTable(c: SessionController, rows: List<ControlRow>, prefix: S
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String) -> ReferencePoint?) {
+private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String) -> ReferencePoint?, pick: (Enu) -> Unit) {
     var heading by remember { mutableStateOf("") }
     c.state.collectAsState().value
     val rows = c.controlRows("CALIBRATION")
@@ -609,6 +613,28 @@ private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String
     }
     Button(onClick = validate, modifier = Modifier.testTag("session_calibrer_valider_la_calibration")) { Text("Valider le point ${rows.size + 1}") }
     ForceOverride(c, "CALIBRATION", "session_calibrer")
+    // v176f reprise: « Recaler sur 2 repères » of the earlier visits (2 sightings give the new transform, a 3rd one checks it).
+    val previous = c.previousControlRows()
+    var check by remember { mutableStateOf<String?>(null) }
+    if (previous.isNotEmpty()) {
+        Text("Recaler sur 2 repères", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("session_calibrer_recaler_2_reperes"))
+        Text("Repères des visites précédentes (à confirmer) : choisissez-en un, placez-vous dessus, « Valider » ; puis un 2e. " +
+            "Un 3e repère sert de contrôle : écart attendu < 0,5 m. Le GPS ne sert qu'à l'extérieur.", style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            previous.forEach { r -> OutlinedButton({ pick(r.e.observation.reference.site) }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_calibrer_repere_" + r.n)) { Text("Repère ${r.n}") } }
+        }
+        if (rows.size >= 2) OutlinedButton({
+            ref("Contrôle 3e repère")?.let { p ->
+                // The check must use a landmark that is not in the fit, else a small error proves nothing.
+                if (c.usedInFit(p.site)) {
+                    check = "Contrôle refusé : choisissez un 3e repère, différent des repères de calage."; return@let
+                }
+                c.controlCheck(p)?.let { d ->
+                check = "Contrôle sur le 3e repère : écart %.2f m".format(java.util.Locale.FRANCE, d) + if (d < 0.5) " (< 0,5 m) : recalage accepté." else " (≥ 0,5 m) : recalez sur 2 autres repères."
+            } }
+        }, modifier = Modifier.testTag("session_calibrer_controle_3e_repere")) { Text("Contrôler sur le 3e repère") }
+        check?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("session_calibrer_controle_resultat")) }
+    }
     if (rows.size >= 2) OutlinedButton({ ref("Contrôle")?.let { c.controlCheck(it) } }, modifier = Modifier.testTag("session_calibrer_controler_ici")) { Text("Contrôler ici (hors calcul)") }
     ControlTable(c, rows, "session_calibrer", c.previousControlRows(), onNext = validate)
     Text("Conseil : au moins 3 points, idéalement 4 à 6 aux extrémités du bâtiment, jamais alignés, + 1 point de contrôle.",
@@ -802,6 +828,7 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
     if (mesh.running) {
         SyncBanner(mesh)
         Text("Rôle : " + if (masterOn) "Saisie (maître)" else "Captation-synchro (esclave)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("session_synchro_role"))
+        SyncLocalState(mesh, "session_synchro")
         mesh.peers.forEach { p -> Text("${p.name} · ${p.link.label} · " + if (p.clock == app.lumisite.core.sync.Clock.ALIGNED) app.lumisite.core.sync.SyncDisplay.alignmentText(p.offsetNs, p.uncertaintyNs) else p.clock.label, style = MaterialTheme.typography.bodySmall) }
     } else {
         Text("Synchro maître non lancée (même fonction que Accueil > Sync).", style = MaterialTheme.typography.bodySmall)

@@ -11,7 +11,7 @@ on:
 jobs:
   ipa:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: XcodeGen
@@ -21,7 +21,7 @@ jobs:
           cd ios
           xcodebuild -project LumiSiteCapteur.xcodeproj -scheme LumiSiteCapteur -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -skipPackagePluginValidation -skipMacroValidation build 2>&1 | grep -E "error:|warning: .*(LumiSite|isolated)|BUILD (SUCCEEDED|FAILED)" | head -60
           test -d build/Build/Products/Release-iphoneos/LumiSiteCapteur.app
       - name: Paquet .ipa
         run: |

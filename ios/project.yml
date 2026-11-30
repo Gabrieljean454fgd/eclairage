@@ -9,11 +9,18 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  NearbyConnections:
+    url: https://github.com/google/nearby
+    branch: main
 targets:
   LumiSiteCapteur:
     type: application
     platform: iOS
     sources: [LumiSiteCapteur]
+    dependencies:
+      - package: NearbyConnections
+        product: NearbyConnections
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lumisite.capteur
@@ -22,6 +29,9 @@ targets:
         INFOPLIST_KEY_NSMotionUsageDescription: "Enregistrer les capteurs de mouvement de la visite (format LumiSite D9)."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Enregistrer la position GNSS de la visite."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Enregistrer l'audio pour recaler les horloges par les tops de synchro (chirps)."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Suivre la position de l'appareil avec ARKit (caméra et LiDAR) pendant la visite."
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Se connecter au téléphone maître LumiSite (Nearby Connections)."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Se connecter au téléphone maître LumiSite sur le réseau Wi-Fi local."
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIFileSharingEnabled: YES
@@ -29,6 +39,7 @@ targets:
     info:
       path: LumiSiteCapteur/Info.plist
       properties:
-        UIBackgroundModes: [audio, location]
+        UIBackgroundModes: [audio, location, bluetooth-central]
+        NSBonjourServices: [_6484204b097c._tcp]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

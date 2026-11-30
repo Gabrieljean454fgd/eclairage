@@ -970,7 +970,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             is app.lumisite.core.model.ZoneEvent -> src.copy(id = Ids.new("zon"), t = stamps.now(), supersedes = head).also { record(it, "Refait.") }.id
             is SurveyEvent -> {
                 val was = SurveyPositions.resolveAll(ev).firstOrNull { it.event.id == head }?.site
-                val n = src.copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head)
+                val n = src.copy(id = Ids.new("srv"), t = stamps.now(), poseT = src.poseT ?: src.t, supersedes = head)
                 record(n, "Refait.")
                 followAnchor(head, n, was)
                 n.id
@@ -1035,7 +1035,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             }
             is SurveyEvent -> {
                 val prev = done.supersedes?.let { p -> ev.firstOrNull { it.id == p } as? SurveyEvent }
-                val n = (prev ?: done).copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head, deleted = if (prev == null) true else prev.deleted)
+                // poseT kept: the restored record resolves through the calibration of its original pose, not of the undo time.
+                val n = (prev ?: done).let { o -> o.copy(id = Ids.new("srv"), t = stamps.now(), poseT = o.poseT ?: o.t, supersedes = head, deleted = if (prev == null) true else prev.deleted) }
                 val was = SurveyPositions.resolveAll(ev).firstOrNull { it.event.id == head }?.site
                 record(n, "Annulé.")
                 followAnchor(head, n, was)

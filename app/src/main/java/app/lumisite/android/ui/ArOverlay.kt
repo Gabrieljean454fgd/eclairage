@@ -61,6 +61,7 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
 }
 
 /** Below the camera view: aim hint, plane count, torch and two-aim measurement (P2, not journaled). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ArControls(c: SessionController) {
     val st by c.state.collectAsState()
@@ -103,7 +104,8 @@ fun ArControls(c: SessionController) {
                 maxLines = 1, modifier = Modifier.weight(1f).testTag("session_ar_hauteur_plafond"))
         }
         // v176g § 2b: the command row is always present (the camera block keeps its height whatever the tab).
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // One line in portrait; wraps in the narrow landscape side column so « Hauteur » stays reachable.
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // « Contours » switch of the stripped AR lines (plane outlines, vertical wall edges).
             androidx.compose.material3.FilterChip(selected = contours, onClick = { c.ar.contoursOn.value = !contours },
                 label = { Text(if (contours) "Contours : affichés" else "Contours : masqués") }, modifier = Modifier.testTag("session_ar_contours"))

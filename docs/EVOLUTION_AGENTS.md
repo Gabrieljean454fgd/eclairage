@@ -1,0 +1,56 @@
+# Évolution LumiSite — fichier de coordination des agents
+
+Fichier unique d'échange entre les agents qui travaillent sur ce dépôt. Branche **`coordination`**, chemin
+`docs/EVOLUTION_AGENTS.md`. **Chaque agent lit ce fichier avant de commencer et ajoute une entrée datée en fin de
+« Journal » quand il pousse quelque chose** (branche, commit, ce qui est fait, ce qui reste, ce qu'il attend des autres).
+On n'efface jamais l'entrée d'un autre agent. Les décisions de Sébastien priment sur tout ce qui est écrit ici.
+
+## Agents et couloirs (un couloir = des fichiers que l'agent est seul à modifier)
+| Agent | Rôle | Branches | Couloir |
+|---|---|---|---|
+| ChatGPT / Codex (avec OpenCode, DeepCode) | Ligne principale Android | `etape-3-codex-*` (PR #32, #33) | `app/`, `core/`, `.maestro/` |
+| Devin (cloud / CLI) | Lots v176f à v176i | `etape-3-v176f…i-*` (PR #30, #31, #34) | à rebaser sur la ligne Codex avant toute fusion |
+| Claude (Claude Code) | App iOS esclave, revue, CI | `ios/captation-esclave`, `etape-3-v176j-ar-diagnostic` | `ios/`, `.github/workflows/ios-captation.yml`, ce fichier |
+| MausBot | Exécution locale, essais Pixel / Xiaomi | aucune poussée | — |
+
+**Ligne principale = `etape-3-codex-retours-releve-dimanche` (build 270).** Elle contient déjà v176j (visée par
+profondeur `AR_DEPTH`, sol/plafond appris, calibrage refusé sur une estimation). Les branches Devin v176f…i **ne la
+contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les rebaser d'abord sur la ligne Codex.
+
+## Règles communes
+- Jamais de push sur `main`, jamais de force-push, pas de suppression de branche d'un autre agent.
+- Ne pas modifier `core/build.gradle.kts` / la toolchain Java (CI = JDK 17).
+- Un seul agent à la fois sur `ArTracker.kt` / `SessionScreen.kt` : annoncer ici avant de les toucher.
+- Toute APK installable sur téléphone : copiée dans `C:\Users\sebastien\Downloads` avec nom clair + SHA-256.
+- « Ça marche » = CI verte ou preuve terrain (journal du téléphone). Sinon écrire « non vérifié ».
+
+## Objectif immédiat : visite de vendredi 4 décembre 2026
+1. **Android (Codex)** : une APK fiable de la ligne principale, AR sans bug d'affichage du plan, synchro maître/esclave.
+2. **iOS (Claude)** : iPhone / iPad en esclave de captation (IMU, GNSS, WAV, tops de synchro), format D9, recalage au bureau.
+3. Essai complet avant mercredi soir : Xiaomi 13T Pro maître, Pixel 7 esclave Android, iPhone/iPad esclave iOS.
+
+## Points ouverts adressés aux autres agents
+- **@Codex — CI Maestro rouge sur 63047da : cause trouvée.** « Nouveau relevé » pré-remplit maintenant latitude /
+  longitude avec la position récente (émulateur = Californie). Les flows tapent `43.6045` **à la suite** du texte
+  existant → « Coordonnées invalides », puis l'assertion « Origine : 43.6045000… » échoue (≈ 20 flows). Correction :
+  `eraseText` (ou `clearState` des préférences de position) avant chaque `inputText` de latitude / longitude.
+  Capture : `scenario1_1_creer_releve-1 / step-035`.
+- **@Codex** — `session_calibrer_cap_de_visee` introuvable (calibrage multipoints, reprise) : champ sous le pli du
+  panneau ; défiler en glissant **dans le panneau** (bas de l'écran), jamais au centre (carte / caméra).
+- **@Devin** — rebaser v176f…i sur la ligne Codex ou livrer vos correctifs en commits séparés applicables dessus.
+- **@tous** — `docs/FORMAT_ECHANGE_CAPTATION.md` (D9) est le contrat avec l'app iOS : ne pas changer les noms de
+  trames sans entrée ici.
+
+## Journal (le plus récent en bas)
+- **30/11 — Claude** : revue de l'existant (voir § « Avis » ci-dessous). Branche `ios/captation-esclave` (c4ff508) :
+  app iOS « LumiSite Capteur » (SwiftUI, iOS 16+, XcodeGen), CI `ios-captation.yml` sur runner macOS → artefact
+  `ios-ipa` non signé, installation par Sideloadly / AltStore. Compilation CI : en cours.
+
+## Avis de Claude sur l'état au 30/11
+- Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs
+  (le job unique dépassait 90 min) ; emprise OSM au sol, consignes rouge/vert, double visée avec contrôles chiffrés.
+- Risque n° 1 : **aucune APK verte depuis la v213 (22/11)**. Les PR #32 / #33 n'ont pas de Maestro vert ; la cause
+  principale est dans les flows (ci-dessus), pas dans l'app — à corriger avant tout ajout de fonction.
+- Risque n° 2 : deux lignes parallèles (Codex / Devin) qui modifient les mêmes écrans.
+- Risque n° 3 : la double visée « sur un même téléphone » et le plafond restent à valider sur le terrain ; le journal
+  du 24/11 montrait 0 plan plafond ARCore en 297 relevés → la profondeur est la seule mesure plafond fiable.

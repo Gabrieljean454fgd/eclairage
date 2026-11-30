@@ -15,6 +15,7 @@ name: "Session calibrage multipoints"
     timeout: 90000
 - tapOn: { id: "accueil_nouveau_releve" }
 - tapOn: { id: "nouveau_site_nom_du_site" }
+- eraseText: 100
 - inputText: "Maestro calibrage"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -25,6 +26,7 @@ name: "Session calibrage multipoints"
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_latitude_wgs84" }
+- eraseText: 24
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -35,6 +37,7 @@ name: "Session calibrage multipoints"
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_longitude" }
+- eraseText: 24
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -58,6 +61,11 @@ name: "Session calibrage multipoints"
 - tapOn: { id: "session_calibrer" }
 # 9cd8e6f : la croix n'existe plus hors calibrage ; toucher le centre de la carte place le même point.
 - tapOn: { id: "session_carte" }
+- repeat:
+    while: { notVisible: { id: "session_calibrer_cap_de_visee" } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard

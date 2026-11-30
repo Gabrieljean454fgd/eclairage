@@ -27,6 +27,7 @@ name: "Scénario 2 — Un petit relevé sans blocage"
       - swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_latitude_wgs84" }
+- eraseText: 24
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -37,6 +38,7 @@ name: "Scénario 2 — Un petit relevé sans blocage"
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_longitude" }
+- eraseText: 24
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.

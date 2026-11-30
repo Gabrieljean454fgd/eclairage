@@ -5,6 +5,11 @@ name: "Calibrer deux points"
 - tapOn: { id: "session_calibrer" }
 # 9cd8e6f : la croix n'existe plus hors calibrage ; toucher le centre de la carte place le même point.
 - tapOn: { id: "session_carte" }
+- repeat:
+    while: { notVisible: { id: "session_calibrer_cap_de_visee" } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard

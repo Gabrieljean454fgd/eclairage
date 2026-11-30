@@ -99,6 +99,9 @@ class ArTracker(
     @Volatile var onAnchors: ((Map<String, Pair<List<Double>, List<Double>>>) -> Unit)? = null
     fun requestAnchor(id: String, pose: PoseSample, kind: AnchorKind = AnchorKind.GROUP) { anchorAdds += Triple(id, pose, kind) }
     fun dropAnchor(id: String) { anchorDrops += id }
+    /** v176i: a superseding record (edit) keeps the ARCore anchor of the record it replaces, under its own id. */
+    private val anchorRekeys = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, String>>()
+    fun rekeyAnchor(from: String, to: String) { anchorRekeys += from to to }
     /** v176g § 2c: anchor recreated from the plan (resumed session, calibration restored); ignored if [id] already has one. */
     private val anchorEnsure = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, V3, AnchorKind>>()
     fun ensureAnchor(id: String, at: V3, kind: AnchorKind) { anchorEnsure += Triple(id, at, kind) }
@@ -128,7 +131,12 @@ class ArTracker(
                 anchorKinds[id] = kind
             }.onFailure { setError("ancre $id : ${it.message}") }
         }
-        while (true) { val id = anchorDrops.poll() ?: break; anchorKinds.remove(id); anchors.remove(id)?.let { a -> runCatching { a.detach() } } }
+        while (true) {
+            val (from, to) = anchorRekeys.poll() ?: break
+            anchors.remove(from)?.let { a -> anchors[to] = a; anchorKinds.remove(from)?.let { anchorKinds[to] = it } }
+            anchorStyle.remove(from)?.let { anchorStyle.putIfAbsent(to, it) }
+        }
+        while (true) { val id = anchorDrops.poll() ?: break; anchorStyle.remove(id); anchorKinds.remove(id); anchors.remove(id)?.let { a -> runCatching { a.detach() } } }
         if (anchors.isEmpty() || nowMs - lastAnchorReportMs < 1_000) return
         lastAnchorReportMs = nowMs
         val out = anchors.filterValues { it.trackingState == com.google.ar.core.TrackingState.TRACKING }.mapValues { (_, a) ->
@@ -246,7 +254,7 @@ class ArTracker(
             planes = s.getAllTrackables(Plane::class.java).filter { it.subsumedBy == null }
             planeInfos = planes.filter { it.trackingState == com.google.ar.core.TrackingState.TRACKING }.mapNotNull { pl -> runCatching { pl to info(pl) }.getOrNull() }
             roomEdges = app.lumisite.core.compute.ArPlanes.roomEdges(planeInfos.map { it.second })
-            val fy = app.lumisite.core.compute.ArPlanes.floorY(planeInfos.map { it.second })
+            val fy = app.lumisite.core.compute.ArPlanes.floorY(planeInfos.map { it.second }, cam.pose.ty().toDouble())
             if (floorY.value != fy) floorY.value = fy
         }
         val planes = planes.filter { it.trackingState == com.google.ar.core.TrackingState.TRACKING }

@@ -36,6 +36,13 @@ class ArPlanesTest {
         assertEquals(-1.4, ArPlanes.floorY(listOf(table, floor, tiny))!!, 1e-9) // tiny (< 0.25 m²) ignored even if lower
     }
 
+    @Test fun tableAloneIsNotTheFloor() {
+        // Camera at y = 0: the table top 0.65 m below is not floor; once the floor (1.4 m below) is seen, it is chosen.
+        assertEquals(null, ArPlanes.floorY(listOf(table), cameraY = 0.0))
+        assertEquals(-1.4, ArPlanes.floorY(listOf(table, floor), cameraY = 0.0)!!, 1e-9)
+        assertEquals(-0.65, ArPlanes.floorY(listOf(table), cameraY = 0.5)!!, 1e-9) // camera 1.15 m above: plausible floor
+    }
+
     @Test fun furnitureIgnoredForFloorAim() {
         assertTrue(ArPlanes.isFurniture(table, -1.4))
         val cand = ArPlanes.floorCandidates(listOf(table, floor, tiny))

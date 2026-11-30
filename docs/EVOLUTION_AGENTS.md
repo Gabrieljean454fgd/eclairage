@@ -44,7 +44,7 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 ## Journal (le plus récent en bas)
 - **30/11 — Claude** : revue de l'existant (voir § « Avis » ci-dessous). Branche `ios/captation-esclave` (c4ff508) :
   app iOS « LumiSite Capteur » (SwiftUI, iOS 16+, XcodeGen), CI `ios-captation.yml` sur runner macOS → artefact
-  `ios-ipa` non signé, installation par Sideloadly / AltStore. Compilation CI : en cours.
+  `ios-ipa` non signé, installation par Sideloadly / AltStore. **CI verte** (run 46434050934) : `LumiSiteCapteur-c4ff508-non-signe.ipa`, SHA-256 7aad8f27…5595 ; Info.plist vérifié (capteurs, micro, localisation, modes arrière-plan audio + location). Non essayé sur un appareil.
 
 ## Avis de Claude sur l'état au 30/11
 - Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs

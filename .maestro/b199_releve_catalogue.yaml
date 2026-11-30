@@ -94,9 +94,12 @@ name: "b199 releve catalogue"
 - tapOn: { id: "session_annoter_place" }
 - repeat:
     while: { notVisible: { id: "session_releve_recent_LS_ECLAIRAGE_DOWNLIGHT" } }
-    times: 6
+    times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,60%", duration: 600 }
+      # v176g § 3 : en Annoter la carte garde la moitié de l'écran, le panneau (à défiler) est sous la carte.
+      - swipe: { start: "50%,84%", end: "50%,77%", duration: 600 }
+# Marge : une puce encore coupée en bas du panneau est « visible » pour Maestro mais ne reçoit pas l'appui.
+- swipe: { start: "50%,84%", end: "50%,80%", duration: 600 }
 - tapOn: { id: "session_releve_recent_LS_ECLAIRAGE_DOWNLIGHT" }
 - tapOn: { id: "session_carte", point: "35%,40%" }
 - back

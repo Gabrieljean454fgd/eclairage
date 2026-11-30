@@ -97,8 +97,10 @@ object NearbyMesh {
         val runDir: String? = null,
         /** v176h: site / visit / master tied to the run (from the master's SiteContext). */
         val tiedTo: String? = null,
-        /** v176h: GPS state of this phone (slave), with the last fix accuracy. */
+        /** v176h: GPS state of this phone (slave), with the last fix accuracy. v176f: also on the master. */
         val gps: String? = null,
+        /** v176f: depth sensor (LiDAR / ToF) of this phone, both roles. */
+        val depth: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -180,6 +182,9 @@ object NearbyMesh {
                 .addOnSuccessListener { radio("Recherche d'esclaves (annonce active)") }
                 .addOnFailureListener { radio("Annonce impossible : ${it.message}") }
             simulatedSlaveName(ctx)?.let { simulate(it) }
+            // v176f: the master's Sync menu also shows its GPS and depth sensor state (gps.csv kept in its run folder).
+            startGps(ctx)
+            _state.update { it.copy(depth = depthState(ctx)) }
             loop = scope.launch {
                 while (isActive) {
                     synchronized(lock) {
@@ -200,6 +205,7 @@ object NearbyMesh {
             meta = meta?.copy(timeBaseId = slave?.timeBaseId); saveMeta()
             startSensors(ctx)
             startGps(ctx)
+            _state.update { it.copy(depth = depthState(ctx)) }
             discover(c)
             loop = scope.launch {
                 while (isActive) {
@@ -509,6 +515,15 @@ object NearbyMesh {
         _state.update { it.copy(gps = txt) }
         journal("local", txt)
     }
+
+    /** Depth camera (LiDAR / ToF, Camera2 DEPTH_OUTPUT capability) of this phone; frames are not recorded. */
+    private fun depthState(ctx: Context): String = runCatching {
+        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        cm.cameraIdList.firstOrNull { id -> cm.getCameraCharacteristics(id).get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT) == true }
+            ?.let { "Profondeur (LiDAR/ToF) : capteur présent (caméra $it), images non enregistrées" }
+            ?: "Profondeur (LiDAR/ToF) : aucun capteur de profondeur"
+    }.getOrDefault("Profondeur (LiDAR/ToF) : état inconnu")
 
     private fun stopGps() {
         gpsListener?.let { l -> runCatching { (appCtx?.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager)?.removeUpdates(l) } }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Done
@@ -79,8 +80,8 @@ import kotlin.math.hypot
 
 /** Annotation toolbar (fiche F). Material icons (Apache-2.0) + French word; no Xodo/PDFTron resource is used. */
 enum class Tool(val icon: ImageVector, val label: String) {
-    MOVE(ToolIcons.Move, "Se déplacer"),
-    PLACE(Icons.Default.Place, "Poser"),
+    MOVE(ToolIcons.Move, "Carte libre"),
+    PLACE(Icons.Default.Place, "Poser un symbole"),
     SHAPE(ToolIcons.Rectangle, "Forme"),
     LINE(ToolIcons.Line, "Ligne"),
     POLYGON(ToolIcons.Polygon, "Polygone"),
@@ -215,9 +216,13 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
     val shapes = Shapes.current(events)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Tool.entries.forEach { t -> ToolButton(t.label, t.icon, d.tool == t, "session_annoter_" + t.name.lowercase()) { d.request(t) } }
-        ToolButton("Annuler la dernière action", Icons.Default.Refresh, false, "session_annoter_annuler") { d.pts.clear(); c.undo() }
+        ToolButton("Annuler", Icons.Default.Refresh, false, "session_annoter_annuler") { d.pts.clear(); c.undo() }
+        ToolButton("Refaire", Icons.AutoMirrored.Filled.ArrowForward, false, "session_annoter_refaire") { d.pts.clear(); c.redo() }
     }
-    Text("Outil : ${d.tool.label}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("session_annoter_outil_actif"))
+    // v176f: creation and edition are told apart (an edit appends a new version; nothing is erased).
+    val editing = d.selected != null || selectedSurvey != null
+    Text(if (editing) "Édition de l'objet sélectionné (nouvelle version, Annuler / Refaire)" else "Création : ${d.tool.label}",
+        style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("session_annoter_outil_actif"))
     d.pendingSwitch?.let { t ->
         AlertDialog(
             onDismissRequest = { d.pendingSwitch = null },
@@ -231,13 +236,13 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
         OutlinedTextField(d.comment, { d.comment = it }, label = { Text("Commentaire (facultatif)") }, modifier = Modifier.testTag("session_annoter_commentaire_facultatif"))
     }
     when (d.tool) {
-        Tool.MOVE -> Text("Se déplacer : faites glisser la carte, les taps ne posent rien.", style = MaterialTheme.typography.bodySmall)
+        Tool.MOVE -> Text("Carte libre : faites glisser la carte, les appuis ne posent ni ne sélectionnent rien.", style = MaterialTheme.typography.bodySmall)
         Tool.PLACE -> {
             val ctx = LocalContext.current
             d.autoPhoto = AutoPhoto.enabled(ctx)
             val pid = d.photoFor
             if (pid != null) androidx.compose.runtime.key(pid) { PhotoPrompt(c, pid) { d.photoFor = null } }
-            else { Text("Poser : choisissez un type, puis touchez la carte.", style = MaterialTheme.typography.bodySmall); FamilyQuickGrid(c, d.family) { d.family = it } }
+            else { Text("Poser un symbole : choisissez un type du catalogue, puis touchez la carte à l'emplacement du luminaire (photo ensuite si activée).", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_annoter_poser_aide")); FamilyQuickGrid(c, d.family) { d.family = it } }
         }
         Tool.SHAPE -> {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

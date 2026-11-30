@@ -1,0 +1,22 @@
+# v176f § 6 : Accueil > Sync (maître) affiche l'état profondeur (LiDAR/ToF), la précision d'horloge et le GPS de ce téléphone,
+# sans masquer le bandeau de connexion ni le ping. Le contenu réel (LiDAR, fix GPS) dépend du téléphone : ici, présence des lignes.
+appId: app.lumisite.android
+name: v176f synchro etat profondeur precision GPS
+---
+- launchApp:
+    clearState: true
+    permissions: { all: allow }
+- extendedWaitUntil:
+    visible: { id: "accueil_synchro" }
+    timeout: 90000
+- tapOn: { id: "accueil_synchro" }
+- tapOn: { id: "synchro_mode_maitre" }
+- tapOn: { text: "(?i)autoriser|allow|while using the app|lors de l'utilisation", optional: true }
+- extendedWaitUntil:
+    visible: { id: "synchro_mode_actif" }
+    timeout: 15000
+- assertVisible: { id: "synchro_bandeau_connexion" }
+- assertVisible: { id: "synchro_etat_profondeur", text: "Profondeur \\(LiDAR/ToF\\) : .*" }
+- assertVisible: { id: "synchro_etat_precision", text: "Précision horloge : .*" }
+- assertVisible: { id: "synchro_etat_gps", text: "GPS : .*" }
+- takeScreenshot: maestro-out/captures/v176f_synchro_etat

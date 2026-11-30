@@ -118,6 +118,7 @@ fun SyncScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("synchro_mode_actif"))
             Text("Ce téléphone : ${st.selfName}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_nom_ce_telephone"))
             SyncBanner(st)
+            SyncLocalState(st, "synchro")
             if (st.role == SyncRole2.SAISIE_MAITRE) MasterPanel(st) else SlavePanel(st)
             if (!st.foreground) Text("Service de premier plan refusé : la synchro peut être coupée écran éteint (voir le journal).",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_service_refuse"))
@@ -252,4 +253,15 @@ fun SyncSaved(st: NearbyMesh.UiState) {
         }
     }, modifier = Modifier.testTag("synchro_exporter")) { Text(if (busy) "Export en cours…" else "Exporter la synchro (ZIP)") }
     result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("synchro_export_resultat")) }
+}
+
+/** v176f: LiDAR / depth, clock precision and GPS of this phone, under the banner (the ping stays in the device cards). */
+@Composable
+fun SyncLocalState(st: NearbyMesh.UiState, prefix: String) {
+    val master = st.role == SyncRole2.SAISIE_MAITRE
+    Text(st.depth ?: "Profondeur (LiDAR/ToF) : non détectée", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(prefix + "_etat_profondeur"))
+    Text(if (master) SyncDisplay.precisionText(st.peers.filter { it.link == Link.CONNECTED }.map { p -> p.uncertaintyNs.takeIf { p.clock == Clock.ALIGNED } })
+         else "Précision horloge : calculée par le maître (top acoustique, pings)" + if (st.slaveLastPingNs > 0) "" else " · aucun ping reçu",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(prefix + "_etat_precision"))
+    Text(st.gps ?: "GPS : non suivi", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag(prefix + "_etat_gps"))
 }

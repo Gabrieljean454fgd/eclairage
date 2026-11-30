@@ -878,7 +878,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             dxf = null, // DS1/DS2: no DWG hint in the app, the office maps the LS_* code (catalog/correspondance_dwg.json)
             aimSession = if (manual == null) hit?.point?.let { listOf(it.x, it.y, it.z) } else null,
         )
-        undoStack.addLast(e.id)
+        pushUndo(e.id)
         lastSurveyId = e.id
         record(e, "Relevé « ${fam.label} » enregistré (${if (manual != null) "position manuelle" else "position AR"}).")
         if (source == app.lumisite.core.compute.ArPlanes.CEILING_ESTIMATED)
@@ -922,7 +922,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             attachments = if (attach != null) old.attachments.filterNot { it.file == replacePath } + attach else old.attachments,
         )
         record(e, when { attach != null -> "Pièce jointe ajoutée."; delete -> "Relevé supprimé."; moved -> "Relevé déplacé."; else -> "Relevé modifié." })
-        undoStack.addLast(e.id)
+        pushUndo(e.id)
         // v176i: the AR mark follows the record — removed, moved to the new plan position, or kept with the new family's symbol.
         when {
             delete -> ar.dropAnchor(old.id)
@@ -933,6 +933,40 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     private val undoStack = ArrayDeque<String>()
+    /** v176f « Refaire »: (record appended by « Annuler », version it replaced). Cleared by any new action. */
+    private val redoStack = ArrayDeque<Pair<String, String>>()
+
+    private fun pushUndo(id: String) { undoStack.addLast(id); redoStack.clear() }
+
+    /** v176i: the AR mark follows a restored survey version — removed, kept (same position, new symbol) or re-placed. */
+    private fun followAnchor(head: String, n: SurveyEvent, was: Enu?) {
+        val now = SurveyPositions.resolveAll(_state.value.events).firstOrNull { it.event.id == n.id }?.site
+        when {
+            n.deleted == true -> ar.dropAnchor(head)
+            now == was -> { ar.rekeyAnchor(head, n.id); styleLuminaire(n.id, n.kind) }
+            else -> { ar.dropAnchor(head); anchorLuminaireFromPlan(n.id, n.kind, now) }
+        }
+    }
+
+    /** v176f: re-applies the last undone action by appending the version « Annuler » replaced (append-only). */
+    fun redo() {
+        val (restoring, undone) = redoStack.removeLastOrNull() ?: return fail("Rien à refaire.")
+        val ev = _state.value.events
+        val head = Shapes.head(ev, restoring)
+        val id = when (val src = ev.firstOrNull { it.id == undone }) {
+            is ShapeEvent -> src.copy(id = Ids.new("shp"), t = stamps.now(), supersedes = head).also { record(it, "Refait.") }.id
+            is app.lumisite.core.model.ZoneEvent -> src.copy(id = Ids.new("zon"), t = stamps.now(), supersedes = head).also { record(it, "Refait.") }.id
+            is SurveyEvent -> {
+                val was = SurveyPositions.resolveAll(ev).firstOrNull { it.event.id == head }?.site
+                val n = src.copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head)
+                record(n, "Refait.")
+                followAnchor(head, n, was)
+                n.id
+            }
+            else -> return fail("Rien à refaire.")
+        }
+        undoStack.addLast(id)
+    }
 
     fun currentShapes(): List<ShapeEvent> = Shapes.current(_state.value.events)
 
@@ -945,7 +979,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         val e = ShapeEvent(Ids.new("shp"), stamps.now(), kind, geometryType, points, radiusM, label, comment, annotationType, style,
             zoneKind = if (kind == "zone") "ARCHITECTURAL" else null, source = if (kind == "zone") "MANUAL_MAP" else null)
-        record(e, "${if (kind == "annotation") annotationType ?: "Annotation" else "Forme"} enregistrée."); undoStack.addLast(e.id)
+        record(e, "${if (kind == "annotation") annotationType ?: "Annotation" else "Forme"} enregistrée."); pushUndo(e.id)
         return e.id
     }
 
@@ -955,14 +989,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val e = change(old).copy(id = Ids.new("shp"), t = stamps.now(), supersedes = old.id, deleted = if (delete) true else null)
         val bad = if (e.kind == "zone" && !delete) app.lumisite.core.survey.Zones.problem(e.points, e.holes.orEmpty()) else null
         if (bad != null) { fail("Modification refusée : $bad."); return null }
-        record(e, if (delete) "Forme supprimée." else "Forme modifiée."); undoStack.addLast(e.id)
+        record(e, if (delete) "Forme supprimée." else "Forme modifiée."); pushUndo(e.id)
         return e.id
     }
 
     fun duplicateShape(id: String): String? {
         val old = currentShapes().firstOrNull { it.id == id } ?: return null
         val e = Shapes.translate(old, 0.5, -0.5).copy(id = Ids.new("shp"), t = stamps.now(), supersedes = null, deleted = null)
-        record(e, "Forme dupliquée."); undoStack.addLast(e.id)
+        record(e, "Forme dupliquée."); pushUndo(e.id)
         return e.id
     }
 
@@ -971,6 +1005,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val id = undoStack.removeLastOrNull() ?: return fail("Rien à annuler.")
         val ev = _state.value.events
         val head = Shapes.head(ev, id)
+        undoTo(id, ev, head)
+        _state.value.events.drop(ev.size).lastOrNull { e -> head == when (e) { is SurveyEvent -> e.supersedes; is ShapeEvent -> e.supersedes; is app.lumisite.core.model.ZoneEvent -> e.supersedes; else -> null } }
+            ?.let { redoStack.addLast(it.id to head) }
+    }
+
+    private fun undoTo(id: String, ev: List<SessionEvent>, head: String) {
         when (val done = ev.firstOrNull { it.id == id }) {
             is ShapeEvent -> {
                 val prev = done.supersedes?.let { p -> ev.firstOrNull { it.id == p } as? ShapeEvent }
@@ -986,13 +1026,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                 val n = (prev ?: done).copy(id = Ids.new("srv"), t = stamps.now(), supersedes = head, deleted = if (prev == null) true else prev.deleted)
                 val was = SurveyPositions.resolveAll(ev).firstOrNull { it.event.id == head }?.site
                 record(n, "Annulé.")
-                val now = SurveyPositions.resolveAll(_state.value.events).firstOrNull { it.event.id == n.id }?.site
-                // v176i: the AR mark follows the restored record — removed, kept (same position, restored symbol) or re-placed.
-                when {
-                    n.deleted == true -> ar.dropAnchor(head)
-                    now == was -> { ar.rekeyAnchor(head, n.id); styleLuminaire(n.id, n.kind) }
-                    else -> { ar.dropAnchor(head); anchorLuminaireFromPlan(n.id, n.kind, now) }
-                }
+                followAnchor(head, n, was)
             }
             else -> fail("Rien à annuler.")
         }

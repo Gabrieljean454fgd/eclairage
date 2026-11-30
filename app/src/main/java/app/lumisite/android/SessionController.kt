@@ -702,7 +702,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val aimed = target?.let { pose.copy(p = listOf(it.center.x, it.center.y, it.center.z)) }
             ?: floorHit?.point?.let { pose.copy(p = listOf(it.x, it.y, it.z)) }
         val aimSrc = target?.let { app.lumisite.core.compute.Targets.aimSource(it.id) } ?: floorHit?.source
-        if (target != null) DiagLog.i("CIBLE", "point ${'$'}kind pris sur la cible ${'$'}{target.id} (centre du QR) → plan (%.2f, %.2f)".format(java.util.Locale.ROOT, ref.site.e, ref.site.n))
+        // 30/11 : le repère porte le numéro de la cible (« Cible C07 ») dans le tableau de calibrage et le journal.
+        val refUsed = target?.let { ref.copy(label = "Cible ${it.id}") } ?: ref
+        if (target != null) DiagLog.i("CIBLE", "point $kind pris sur la cible ${target.id} (centre du QR) → plan (%.2f, %.2f)".format(java.util.Locale.ROOT, ref.site.e, ref.site.n))
         // Paquet v6: same map point reused, or contradictory pair (phone ~still, map points far apart), refused before recording.
         val active = activeControlEvents()
         val cand = ControlPoint("nouveau", stamps.now().monotonicNs, PoseGeometry.plane(aimed ?: pose), Vec2(ref.site.e, ref.site.n), reloc)
@@ -712,15 +714,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         ControlPointCheck.refusal(active.mapNotNull(::toControlPoint), cand, label)?.let { r ->
             DiagLog.i("POSITION", "Point refusé : ${r.message}")
-            _state.update { it.copy(forcible = if (r.overridable) ForcibleControlPoint(kind, ref, headingDeg, headingSource, headingCorrectionDeg, note, r, pose, aimed, aimSrc) else null) }
+            _state.update { it.copy(forcible = if (r.overridable) ForcibleControlPoint(kind, refUsed, headingDeg, headingSource, headingCorrectionDeg, note, r, pose, aimed, aimSrc) else null) }
             return fail(if (r.overridable) r.message + " Après une perte de suivi ARCore, « Recaler quand même » est possible." else r.message)
         }
         _state.update { it.copy(forcible = null) }
-        val e = ControlPointEvent(Ids.new("cp"), stamps.now(), kind, LocalObservation(pose, ref), headingDeg, headingSource,
+        val e = ControlPointEvent(Ids.new("cp"), stamps.now(), kind, LocalObservation(pose, refUsed), headingDeg, headingSource,
             aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
         record(e)
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
-        resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${'$'}{it.id}" }).joinToString(" · ").ifBlank { null })
+        resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }).joinToString(" · ").ifBlank { null })
     }
 
     // ---- Cibles imprimées : enregistrement et recalage automatique (retour terrain du 30/11) ----
@@ -760,16 +762,16 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
         val before = activeSegment()
         val aimed = pose.copy(p = listOf(t.center.x, t.center.y, t.center.z))
-        val ref = ReferencePoint("Cible ${'$'}{t.id} (auto)", site, source = "TARGET")
+        val ref = ReferencePoint("Cible ${t.id} (auto)", site, source = "TARGET")
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), "RELOCALIZATION", LocalObservation(pose, ref), null, null,
-            forcedCause = "cible ${'$'}{t.id} revue", aimSession = aimed.p, aimSource = app.lumisite.core.compute.Targets.aimSource(t.id), independentControl = false)
+            forcedCause = "cible ${t.id} revue", aimSession = aimed.p, aimSource = app.lumisite.core.compute.Targets.aimSource(t.id), independentControl = false)
         targetFixNs[t.id] = now
         val why = if (lostSince) "après une perte de suivi" else "écart %.2f m".format(java.util.Locale.FRANCE, dev)
-        DiagLog.i("CIBLE", "recalage automatique sur la cible ${'$'}{t.id} (${'$'}why)")
+        DiagLog.i("CIBLE", "recalage automatique sur la cible ${t.id} ($why)")
         record(e)
         ar.requestAnchor(e.id, aimed, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
-        resolve(e, before, null, "recalage automatique sur la cible ${'$'}{t.id}")
-        _state.update { it.copy(message = "Recalage automatique sur la cible ${'$'}{t.id} (${'$'}why).") }
+        resolve(e, before, null, "recalage automatique sur la cible ${t.id}")
+        _state.update { it.copy(message = "Recalage automatique sur la cible ${t.id} ($why).") }
     }
 
     /**

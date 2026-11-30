@@ -8,6 +8,7 @@ import app.lumisite.core.geo.Similarity2D
 import app.lumisite.core.model.ControlPointEvent
 import app.lumisite.core.model.SessionEvent
 import app.lumisite.core.model.Site
+import app.lumisite.core.osm.OsmSelection
 import app.lumisite.core.session.ControlPointPolicy
 import app.lumisite.core.survey.Zones
 import kotlinx.serialization.json.contentOrNull
@@ -17,6 +18,8 @@ import java.util.Locale
 /** Ancres AR (drapeaux, luminaires) et contours du lieu, tous recalés par la calibration, toutes visites confondues. */
 object ArSiteOverlays {
     enum class Kind { FLAG, LUMINAIRE }
+    enum class ContourKind { BUILDING, WORK_AREA, SURVEY_ZONE }
+    data class Contour(val kind: ContourKind, val points: List<V3>)
 
     data class VisitEvents(val visitId: String, val events: List<SessionEvent>)
 
@@ -60,49 +63,44 @@ object ArSiteOverlays {
     }
 
     /**
-     * Contours du lieu dans le repère de session, à [floorY] : bâtiment OSM sélectionné, rectangles du site,
-     * et zones du relevé (toutes visites). Chaque polyligne est fermée (premier point répété à la fin si besoin).
+     * Contours dans le plan horizontal de la session. Le rendu applique le niveau de sol mesuré à chaque image,
+     * indépendamment de la date du dernier calibrage. Chaque polyligne est fermée.
      */
     fun siteContours(
-        site: Site, transform: Similarity2D, floorY: Double, ltp: LocalTangentPlane,
+        site: Site, transform: Similarity2D, ltp: LocalTangentPlane,
         visits: List<VisitEvents> = emptyList(),
-    ): List<List<V3>> {
-        val rings = ArrayList<List<V3>>()
-        val selected = buildSet {
-            site.selectedBuildingOsmRef?.let { add(it) }
-            addAll(site.selectedBuildingOsmRefs)
-        }
-        if (selected.isNotEmpty()) site.osm?.features.orEmpty().filter { it.ref in selected }.forEach { f ->
-            f.outers.ifEmpty { listOf(f.geometry) }.filter { it.size >= 3 }.forEach { outer ->
-                rings += ring(outer, ltp, transform, floorY)
+    ): List<Contour> = buildList {
+        for (feature in OsmSelection.selectedBuildings(site)) {
+            for (polygon in OsmSelection.polygons(feature)) {
+                add(Contour(ContourKind.BUILDING, ring(polygon.outer, ltp, transform)))
+                polygon.holes.forEach { add(Contour(ContourKind.BUILDING, ring(it, ltp, transform))) }
             }
-            f.holes.forEach { if (it.size >= 3) rings += ring(it, ltp, transform, floorY) }
         }
-        val rects = site.rects.ifEmpty { listOfNotNull(site.bbox) }
-        rects.forEach { rings += box(it, ltp, transform, floorY) }
+        site.rects.ifEmpty { listOfNotNull(site.bbox) }.forEach { add(Contour(ContourKind.WORK_AREA, box(it, ltp, transform))) }
         for (v in visits) {
             Zones.current(v.events).forEach { z ->
-                if (z.points.size >= 3) rings += enuRing(z.points, transform, floorY)
-                z.holes.orEmpty().forEach { if (it.size >= 3) rings += enuRing(it, transform, floorY) }
+                if (z.points.size >= 3) add(Contour(ContourKind.SURVEY_ZONE, enuRing(z.points, transform)))
+                z.holes.orEmpty().filter { it.size >= 3 }.forEach { add(Contour(ContourKind.SURVEY_ZONE, enuRing(it, transform))) }
             }
         }
-        return rings.filter { it.size >= 2 }
     }
 
-    private fun ring(latLon: List<app.lumisite.core.geo.LatLon>, ltp: LocalTangentPlane, tr: Similarity2D, floorY: Double): List<V3> {
-        val pts = latLon.map { ll ->
-            val enu = ltp.toEnu(ll)
-            Aim.toSession(enu.copy(u = 0.0), tr).copy(y = floorY)
-        }
-        return closed(pts)
-    }
+    /** Maximum horizontal change at the actual drawn contours, in metres in the site frame. */
+    fun contourShift(contours: List<Contour>, before: Similarity2D, after: Similarity2D): Double =
+        contours.asSequence().flatMap { it.points.asSequence() }.maxOfOrNull { p ->
+            val local = app.lumisite.core.geo.Vec2(p.x, -p.z)
+            (after.apply(local) - before.apply(local)).norm()
+        } ?: 0.0
 
-    private fun enuRing(points: List<app.lumisite.core.geo.Enu>, tr: Similarity2D, floorY: Double): List<V3> =
-        closed(points.map { Aim.toSession(it.copy(u = 0.0), tr).copy(y = floorY) })
+    private fun ring(latLon: List<LatLon>, ltp: LocalTangentPlane, tr: Similarity2D): List<V3> =
+        enuRing(latLon.map(ltp::toEnu), tr)
 
-    private fun box(b: BBox, ltp: LocalTangentPlane, tr: Similarity2D, floorY: Double): List<V3> = ring(
+    private fun enuRing(points: List<app.lumisite.core.geo.Enu>, tr: Similarity2D): List<V3> =
+        closed(points.map { Aim.toSession(it.copy(u = 0.0), tr) })
+
+    private fun box(b: BBox, ltp: LocalTangentPlane, tr: Similarity2D): List<V3> = ring(
         listOf(LatLon(b.south, b.west), LatLon(b.south, b.east), LatLon(b.north, b.east), LatLon(b.north, b.west)),
-        ltp, tr, floorY,
+        ltp, tr,
     )
 
     private fun closed(pts: List<V3>): List<V3> =

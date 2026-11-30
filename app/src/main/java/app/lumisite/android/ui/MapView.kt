@@ -284,15 +284,15 @@ fun OsmMap(
             content.features.forEach { f ->
                 if (f.geometry.size >= 3 && f.category in setOf("building", "indoor")) {
                     val sel = f.ref == content.selectedFeatureRef || f.ref in content.selectedFeatureRefs
-                    add(Polygon(mv).apply {
-                        points = f.geometry.map(::gp)
-                        holes = f.holes.map { r -> r.map(::gp) }
+                    app.lumisite.core.osm.OsmSelection.polygons(f).forEach { polygon -> add(Polygon(mv).apply {
+                        points = polygon.outer.map(::gp)
+                        holes = polygon.holes.map { r -> r.map(::gp) }
                         fillPaint.color = if (sel) Color.argb(90, 255, 160, 0) else Color.argb(40, 60, 90, 200)
                         outlinePaint.color = if (sel) Color.rgb(230, 120, 0) else Color.rgb(60, 90, 200)
                         outlinePaint.strokeWidth = if (sel) 5f else 2f
                         title = f.tags["name"] ?: f.ref
                         setOnClickListener { _, _, _ -> val cb = featureCb.value; cb?.invoke(f); cb != null }
-                    })
+                    }) }
                 } else if (f.geometry.size >= 2 && f.category == "path") {
                     add(Polyline(mv).apply { setPoints(f.geometry.map(::gp)); outlinePaint.color = Color.argb(120, 120, 120, 120); outlinePaint.strokeWidth = 2f })
                 } else if (f.geometry.size == 1) {
@@ -301,11 +301,6 @@ fun OsmMap(
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         icon = dot(mv, if (f.category == "street_lamp") Color.rgb(250, 200, 0) else Color.rgb(120, 120, 120), 14)
                     })
-                }
-            }
-            content.features.forEach { f ->
-                if (f.category == "building") f.outers.forEach { r ->
-                    add(Polygon(mv).apply { points = r.map(::gp); fillPaint.color = Color.argb(40, 60, 90, 200); outlinePaint.color = Color.rgb(60, 90, 200); outlinePaint.strokeWidth = 2f })
                 }
             }
         } }

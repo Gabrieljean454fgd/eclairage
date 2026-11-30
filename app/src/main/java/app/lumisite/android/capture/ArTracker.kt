@@ -23,6 +23,7 @@ import app.lumisite.core.compute.Aim
 import app.lumisite.core.compute.AimResult
 import app.lumisite.core.compute.ArGeometry
 import app.lumisite.core.compute.ArMeasure
+import app.lumisite.core.compute.ArSiteOverlays
 import app.lumisite.core.compute.ArSymbols
 import app.lumisite.core.catalog.LsCatalog
 import app.lumisite.core.compute.ArPlaneDiagnose
@@ -103,7 +104,9 @@ class ArTracker(
     /** build 199 (point 2d) : polygones ARCore bruts en blanc, Réglages > Diagnostic. */
     val rawPolygonsOn = MutableStateFlow(false)
     @Volatile var catalog: LsCatalog? = null
-    @Volatile var siteContours: List<List<V3>> = emptyList()
+    @Volatile var siteContours: List<ArSiteOverlays.Contour> = emptyList()
+    val contourFloorReady = MutableStateFlow(false)
+    private var lastContourFloorY: Double? = null
     private val luminaireMeta = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, String?>>()
     fun setLuminaireMeta(id: String, symbolId: String?, shortLabel: String?) { luminaireMeta[id] = symbolId to shortLabel }
     val measureA = MutableStateFlow<V3?>(null)
@@ -305,6 +308,7 @@ class ArTracker(
         // Sol = plan le plus bas dans la bande 1,2–1,6 m sous l'appareil ; une table plus haute n'est pas le sol.
         val detectedFloor = PlaneFilter.detectedFloorLevel(descs, cameraY)
         floorY = detectedFloor
+        if (detectedFloor != null) lastContourFloorY = detectedFloor
         val nFloor = descs.count { PlaneFilter.roleOf(it, detectedFloor, cameraY) == PlaneFilter.Role.FLOOR }
         val counts = Triple(nFloor, trackingPlanes.count { it.type == Plane.Type.VERTICAL },
             trackingPlanes.count { it.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING })
@@ -493,6 +497,8 @@ class ArTracker(
         } else null
         runCatching { updateAim(s, frame, state, reason) }.onFailure { aim.value = AimResult.NoTarget }
         runCatching { updateAnchors(s, nowMs) }
+        val contourFloorY = if (state == TrackingState.TRACKING) lastContourFloorY ?: depthFloorY else null
+        contourFloorReady.value = contourFloorY != null
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
         // PAUSED/degraded; only STOPPED removes them. Plane outlines are only drawn while TRACKING (they would freeze too).
         if (state == TrackingState.STOPPED) {
@@ -508,7 +514,7 @@ class ArTracker(
                     .map { (id, a) -> Mark(id, anchorKinds.getValue(id), V3(a.pose.tx().toDouble(), a.pose.ty().toDouble(), a.pose.tz().toDouble()),
                         live && a.trackingState == com.google.ar.core.TrackingState.TRACKING) },
                 rawPolygonsOn.value,
-                if (contoursOn.value && live) siteContours else emptyList(),
+                if (contoursOn.value && contourFloorY != null) siteContours else emptyList(), contourFloorY,
                 measureA.value, measureB.value,
                 catalog, luminaireMeta, forward,
             )
@@ -611,10 +617,10 @@ private class LineRenderer {
         aPos = GLES20.glGetAttribLocation(program, "a_Pos"); uMvp = GLES20.glGetUniformLocation(program, "u_Mvp"); uColor = GLES20.glGetUniformLocation(program, "u_Color")
     }
 
-    private fun lines(mode: Int, pts: List<V3>, r: Float, g: Float, b: Float) {
+    private fun lines(mode: Int, pts: List<V3>, r: Float, g: Float, b: Float, planeY: Double? = null) {
         if (pts.size < 2) return
         val buf = ByteBuffer.allocateDirect(pts.size * 12).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        pts.forEach { buf.put(it.x.toFloat()); buf.put(it.y.toFloat()); buf.put(it.z.toFloat()) }
+        pts.forEach { buf.put(it.x.toFloat()); buf.put((planeY ?: it.y).toFloat()); buf.put(it.z.toFloat()) }
         buf.position(0)
         GLES20.glUniform4f(uColor, r, g, b, 1f)
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 0, buf)
@@ -636,7 +642,7 @@ private class LineRenderer {
     fun draw(
         cam: com.google.ar.core.Camera, widthPx: Int, heightPx: Int,
         planes: List<Plane>, marks: List<ArTracker.Mark>, rawPolygons: Boolean,
-        siteRings: List<List<V3>>, measureA: V3?, measureB: V3?,
+        siteRings: List<ArSiteOverlays.Contour>, contourFloorY: Double?, measureA: V3?, measureB: V3?,
         catalog: LsCatalog?, luminaireMeta: Map<String, Pair<String?, String?>>, forward: V3,
     ): List<ArTracker.ScreenLabel> {
         val labels = ArrayList<ArTracker.ScreenLabel>()
@@ -671,9 +677,13 @@ private class LineRenderer {
             lines(GLES20.GL_LINE_LOOP, world, 1f, 1f, 1f)
             if (t == Plane.Type.VERTICAL) segments(ArGeometry.verticalEdges(world), 1f, 1f, 1f)
         }
-        // Contours du site / bâtiment / zones, recalés (cyan).
         for (ring in siteRings) {
-            if (ring.size >= 2) lines(GLES20.GL_LINE_STRIP, ring, 0.2f, 0.95f, 0.95f)
+            val (r, g, b) = when (ring.kind) {
+                ArSiteOverlays.ContourKind.BUILDING -> Triple(0.2f, 0.95f, 0.95f)
+                ArSiteOverlays.ContourKind.WORK_AREA -> Triple(0.95f, 0.5f, 0.95f)
+                ArSiteOverlays.ContourKind.SURVEY_ZONE -> Triple(0.35f, 0.8f, 1f)
+            }
+            lines(GLES20.GL_LINE_STRIP, ring.points, r, g, b, planeY = contourFloorY)
         }
         val (right, up) = ArSymbols.billboardAxes(forward)
         for (mark in marks) {

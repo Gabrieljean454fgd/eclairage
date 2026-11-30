@@ -587,8 +587,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (seg == null) {
             ar.siteContours = emptyList()
         } else runCatching {
-            ar.siteContours = ArSiteOverlays.siteContours(site, seg.transform, overlayFloorY(), ltp, visitEvents())
-        }.onFailure { DiagLog.e("ARCORE", "Projection des contours du site", it) }
+            ar.siteContours = ArSiteOverlays.siteContours(site, seg.transform, ltp, visitEvents())
+        }.onFailure {
+            ar.siteContours = emptyList()
+            DiagLog.e("ARCORE", "Projection des contours du site", it)
+        }
     }
 
     private fun restoreAnchors(seg: TrajectoryCorrector.Segment) {
@@ -634,7 +637,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     private fun observationNow(e: ControlPointEvent): LocalObservation = e.observation.copy(pose = anchorPoses[e.id] ?: e.observation.pose)
 
-    /** GL thread, at most once per second: anchor poses moved by ARCore → transform solved again if the live position moves > 10 cm. */
+    /** Refit after an anchor update when the position or a projected contour moves by more than 10 cm. */
     private fun onAnchors(m: Map<String, Pair<List<Double>, List<Double>>>) = mainHandler.post {
         if (closed) return@post
         var moved = false
@@ -651,8 +654,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val sol = CalibrationSolver.solve(pts, stamps.now().monotonicNs, seg.transform.rotationRad, solverSettings) ?: return@post
         val here = trackedPose()?.let { PoseGeometry.plane(it) } ?: return@post
         val shift = (sol.transform.apply(here) - seg.transform.apply(here)).norm()
-        DiagLog.i("POSITION", "Ancres ARCore mises à jour : décalage de la position courante " + "%.2f".format(java.util.Locale.ROOT, shift) + " m")
-        if (shift > 0.10) resolve(null, seg, note = "ancres ARCore")
+        val contourShift = ArSiteOverlays.contourShift(ar.siteContours, seg.transform, sol.transform)
+        DiagLog.i("POSITION", "Ancres ARCore mises à jour : position %.2f m · contours %.2f m".format(java.util.Locale.ROOT, shift, contourShift))
+        if (maxOf(shift, contourShift) > 0.10) resolve(null, seg, note = "ancres ARCore")
     }
 
     private fun toControlPoint(e: ControlPointEvent): ControlPoint? {
@@ -1266,8 +1270,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     /** Calibration label shown on the camera image: residual (m) and measured scale of the last calibration. */
     fun calibrationLabel(): String {
-        val cal = _state.value.events.filterIsInstance<CalibrationEvent>().lastOrNull() ?: return "Non calibré"
-        return "Calibré · résidu %.2f m%s".format(cal.residualM ?: 0.0, cal.measuredScale?.let { " · échelle %.3f".format(it) } ?: "")
+        val seg = activeSegment() ?: return "Non calibré"
+        val cal = _state.value.events.filterIsInstance<CalibrationEvent>().lastOrNull { it.id == seg.eventId }
+        val residual = _state.value.controlSolution?.rmsM ?: cal?.residualM
+        val label = if (residual != null && residual > CalibrationQuality.ALERT_M) "Recalage conseillé" else "Calibré"
+        return label + (residual?.let { " · écart %.2f m".format(it) } ?: "") + (cal?.measuredScale?.let { " · échelle %.3f".format(it) } ?: "")
     }
 
     fun syncEvents() = _state.value.events.filterIsInstance<SyncEvent>()

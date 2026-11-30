@@ -177,22 +177,29 @@ class ArDonneesTest {
             selectedBuildingOsmRef = feat.ref, selectedBuildingOsmRefs = listOf(feat.ref),
             bbox = box, rects = listOf(box),
         )
-        val floorY = 0.20
         assertEquals(BBox(origin.lat, origin.lon, origin.lat + 0.0002, origin.lon + 0.0002),
             app.lumisite.core.osm.OsmSelection.workBounds(site))
         assertEquals(box, app.lumisite.core.osm.OsmSelection.workBounds(
             site.copy(selectedBuildingOsmRef = null, selectedBuildingOsmRefs = emptyList())))
-        val rings = ArSiteOverlays.siteContours(site, Similarity2D.IDENTITY, floorY, ltp)
+        val transform = Similarity2D(1.02, 0.48, 12.0, -8.0)
+        val rings = ArSiteOverlays.siteContours(site, transform, ltp)
         assertTrue(rings.size >= 2, "bâtiment + rectangle attendus : ${rings.size}")
-        rings.forEach { ring ->
-            assertTrue(ring.size >= 4)
-            assertTrue(ring.first().distanceTo(ring.last()) < 1e-6, "anneau non fermé")
-            ring.forEach { p -> assertEquals(floorY, p.y, 1e-9) }
+        assertEquals(listOf(ArSiteOverlays.ContourKind.BUILDING, ArSiteOverlays.ContourKind.WORK_AREA), rings.map { it.kind })
+        rings.forEach { contour ->
+            assertTrue(contour.points.size >= 4)
+            assertTrue(contour.points.first().distanceTo(contour.points.last()) < 1e-6, "anneau non fermé")
         }
-        assertEquals(building.size + 1, rings.first().size)
+        assertEquals(building.size + 1, rings.first().points.size)
+        building.zip(rings.first().points).forEach { (coordinate, point) ->
+            val map = ltp.toEnu(coordinate)
+            val measured = Aim.toSite(point, transform)
+            assertEquals(map.e, measured.e, 1e-6)
+            assertEquals(map.n, measured.n, 1e-6)
+        }
+        assertTrue(ArSiteOverlays.contourShift(rings, transform, transform.copy(rotationRad = 0.50)) > 0.10)
         val zone = ZoneEvent("z1", Fixtures.stamp(1), listOf(Enu(0.0, 0.0, 0.0), Enu(2.0, 0.0, 0.0), Enu(2.0, 3.0, 0.0), Enu(0.0, 3.0, 0.0)))
         val withZone = ArSiteOverlays.siteContours(
-            site, Similarity2D.IDENTITY, floorY, ltp,
+            site, transform, ltp,
             listOf(ArSiteOverlays.VisitEvents("ses_a", listOf(zone))),
         )
         assertTrue(withZone.size > rings.size, "la zone du relevé doit s'ajouter aux contours du site")

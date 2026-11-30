@@ -505,7 +505,7 @@ object NearbyMesh {
         val l = android.location.LocationListener { loc ->
             val acc = if (loc.hasAccuracy()) loc.accuracy else null
             runCatching { synchronized(this) { out?.write("${loc.elapsedRealtimeNanos},${loc.time},${loc.provider},${loc.latitude},${loc.longitude},${acc ?: ""},${if (loc.hasAltitude()) loc.altitude else ""}," +
-                "${if (Build.VERSION.SDK_INT >= 26 && loc.hasVerticalAccuracy()) loc.verticalAccuracyMeters else ""}\n") } }
+                "${if (Build.VERSION.SDK_INT >= 26 && loc.hasVerticalAccuracy()) loc.verticalAccuracyMeters else ""}\n"); out?.flush() } }
             _state.update { it.copy(gps = "GPS : position reçue (${loc.provider}" + (acc?.let { a -> ", ± %.0f m".format(Locale.FRANCE, a) } ?: "") + ")") }
         }
         gpsListener = l

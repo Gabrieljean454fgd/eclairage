@@ -4,6 +4,8 @@ import app.lumisite.core.model.ControlPointEvent
 import app.lumisite.core.model.ControlPointRemoved
 import app.lumisite.core.model.SessionEvent
 import app.lumisite.core.model.TimeBaseAdded
+import app.lumisite.core.model.TrackingState
+import app.lumisite.core.model.TrackingStateChanged
 
 /**
  * Fenêtre « courante » des points de contrôle (Session > Calibrer / Recaler), règle pure sur le journal
@@ -13,15 +15,33 @@ import app.lumisite.core.model.TimeBaseAdded
  * le journal garde les deux événements.
  */
 object ControlPointPolicy {
-    /** Événements du repère AR courant : tout ce qui suit le dernier [TimeBaseAdded]. */
-    fun currentWindow(events: List<SessionEvent>): List<SessionEvent> =
-        events.subList(events.indexOfLast { it is TimeBaseAdded } + 1, events.size)
-
-    /** Événements des repères AR précédents ; vide tant que la session n'a jamais été reprise. */
-    fun previousWindow(events: List<SessionEvent>): List<SessionEvent> {
-        val split = events.indexOfLast { it is TimeBaseAdded }
-        return if (split < 0) emptyList() else events.subList(0, split)
+    /**
+     * Début de la fenêtre courante : après le dernier [TimeBaseAdded] (reprise) et, retour terrain du 30/11, après la dernière
+     * perte de suivi ARCore ([TrackingState.LOST]) suivie d'au moins [MIN_POINTS_AFTER_LOSS] points encore valides.
+     * À la reprise du suivi, ARCore peut recaler son repère (≈ 40° le 30/11) : mélanger les points d'avant et d'après donnait
+     * un résidu de 5,73 m. Tant que moins de 2 points ont été repris, l'ancien calibrage reste utilisé.
+     */
+    private fun windowStart(events: List<SessionEvent>): Int {
+        val resume = events.indexOfLast { it is TimeBaseAdded } + 1
+        val removed = events.filterIsInstance<ControlPointRemoved>().mapTo(HashSet()) { it.pointId }
+        for (i in events.indices.reversed()) {
+            if (i < resume) break
+            val e = events[i]
+            if (e is TrackingStateChanged && e.state == TrackingState.LOST) {
+                val after = events.subList(i + 1, events.size).count { it is ControlPointEvent && it.id !in removed }
+                if (after >= MIN_POINTS_AFTER_LOSS) return i + 1
+            }
+        }
+        return resume
     }
+
+    const val MIN_POINTS_AFTER_LOSS = 2
+
+    /** Événements du repère AR courant (voir [windowStart]). */
+    fun currentWindow(events: List<SessionEvent>): List<SessionEvent> = events.subList(windowStart(events), events.size)
+
+    /** Événements des repères AR précédents (avant reprise ou avant une perte de suivi suivie de 2 points). */
+    fun previousWindow(events: List<SessionEvent>): List<SessionEvent> = events.subList(0, windowStart(events))
 
     /** Points encore valides dans [window] : un [ControlPointRemoved] de la même fenêtre annule son point. */
     private fun retained(window: List<SessionEvent>): List<ControlPointEvent> {

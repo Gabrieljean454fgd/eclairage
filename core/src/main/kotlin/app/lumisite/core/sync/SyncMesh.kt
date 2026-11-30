@@ -305,7 +305,8 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
 
     fun hello() = MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, timeBaseId)
 
-    fun onConnected() { masterConnected = true }
+    /** Reconnexion : l'heure du dernier ping d'avant la coupure ne compte plus (sinon « maître perdu » aussitôt, boucle du 30/11). */
+    fun onConnected() { masterConnected = true; lastPingNs = 0 }
     fun onDisconnected() { masterConnected = false }
 
     fun finishCapture() { capture = Capture.STOPPED; captureId = null }

@@ -72,10 +72,14 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
     }
     val source = (aim as? AimResult.Hit)?.source
     val aimCue = st.aimCue
+    val targets by c.ar.targets.collectAsState()
+    val target = targets.values.filter { android.os.SystemClock.elapsedRealtime() - it.seenMs <= 1_500 }.maxByOrNull { it.seenMs }
     val cue = when {
         st.tracking == TrackingState.INITIALIZING -> "Suivi en cours · Bougez lentement" to false
-        st.tracking != TrackingState.TRACKING -> "Suivi perdu · Stabilisez" to false
+        st.tracking != TrackingState.TRACKING -> "Suivi perdu · Revenez vers une cible ou un endroit déjà filmé" to false
         aimCue != null -> aimCue.text to aimCue.complete
+        target != null && target.id in c.registeredTargets().keys -> "Cible ${target.id} · recalage automatique" to true
+        target != null -> "Cible ${target.id} vue · Calibrer : touchez sa place sur le plan" to true
         aim == AimResult.Grazing -> "Visée rasante · Inclinez" to false
         source == Aim.SRC_CEILING_ESTIMATED -> "Plafond estimé · Revisez" to false
         source == null || Aim.isEstimate(source) -> "Visée incomplète · Revisez" to false

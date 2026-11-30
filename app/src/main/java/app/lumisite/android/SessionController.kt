@@ -415,6 +415,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             DiagLog.i("POSITION", "source=$src segment=${seg?.let { s -> tl.indexOfLast { it.eventId == s.eventId } + 1 } ?: 0}/${tl.size} evt=${seg?.eventId} " +
                 (seg?.transform?.let { t -> "rot=" + "%.2f".format(java.util.Locale.ROOT, Math.toDegrees(t.rotationRad)) + "° t=(" + "%.2f, %.2f".format(java.util.Locale.ROOT, t.tx, t.ty) + ") m " } ?: "") +
                 "plan_ar=(" + "%.2f, %.2f".format(java.util.Locale.ROOT, p.p[0], -p.p[2]) + ") m" + (cur?.let { " site=(" + "%.2f, %.2f".format(java.util.Locale.ROOT, it.e, it.n) + ") m" } ?: ""))
+            mainHandler.post { runCatching { autoTargetFix() }.onFailure { DiagLog.e("CIBLE", "recalage automatique impossible", it) } }
         }
         _state.update { st ->
             var traj = st.trajectory
@@ -688,15 +689,20 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         // v176c: the AR side of the point is where the reticle hits the floor, not the phone (1 m away on 15/11). Simulated poses
         // (debug/CI, no camera) keep the phone pose.
         val aimNow = ar.aim.value
+        // 30/11 : cible imprimée visible → le point AR est le centre du QR (centimétrique), et la cible est enregistrée.
+        val target = if (simThread == null) ar.visibleTarget() else null
         // Build 259 : un repère visé sur une ESTIMATION (sol supposé 1,4 m sous l'appareil) fausse l'échelle de 15–20 % (retour terrain
         // 24/11 : écart de 3–4,6 m sur 22 × 13 m) → seuls un plan de sol détecté ou une distance mesurée (profondeur, visée au sol) sont admis.
         val floorHit = (aimNow as? app.lumisite.core.compute.AimResult.Hit)?.takeIf { floorAimOk(it.source) }
-        if (simThread == null && aimNow != null && floorHit == null)
+        if (target == null && simThread == null && aimNow != null && floorHit == null)
             return fail(if ((aimNow as? app.lumisite.core.compute.AimResult.Hit)?.source?.let { app.lumisite.core.compute.Aim.isEstimate(it) } == true)
                 "${if (reloc) "Recalage" else "Calibrage"} : sol pas encore mesuré (estimation). Visez le sol et attendez que le réticule devienne vert ou bleu « profondeur »."
             else "${if (reloc) "Recalage" else "Calibrage"} : visez au sol, avec le réticule, le point touché sur la carte.")
         // Anchor at the aimed point with the camera rotation: the one-point heading (toControlPoint) reads the anchor's yaw.
-        val aimed = floorHit?.point?.let { pose.copy(p = listOf(it.x, it.y, it.z)) }
+        val aimed = target?.let { pose.copy(p = listOf(it.center.x, it.center.y, it.center.z)) }
+            ?: floorHit?.point?.let { pose.copy(p = listOf(it.x, it.y, it.z)) }
+        val aimSrc = target?.let { app.lumisite.core.compute.Targets.aimSource(it.id) } ?: floorHit?.source
+        if (target != null) DiagLog.i("CIBLE", "point ${'$'}kind pris sur la cible ${'$'}{target.id} (centre du QR) → plan (%.2f, %.2f)".format(java.util.Locale.ROOT, ref.site.e, ref.site.n))
         // Paquet v6: same map point reused, or contradictory pair (phone ~still, map points far apart), refused before recording.
         val active = activeControlEvents()
         val cand = ControlPoint("nouveau", stamps.now().monotonicNs, PoseGeometry.plane(aimed ?: pose), Vec2(ref.site.e, ref.site.n), reloc)
@@ -706,15 +712,64 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         ControlPointCheck.refusal(active.mapNotNull(::toControlPoint), cand, label)?.let { r ->
             DiagLog.i("POSITION", "Point refusé : ${r.message}")
-            _state.update { it.copy(forcible = if (r.overridable) ForcibleControlPoint(kind, ref, headingDeg, headingSource, headingCorrectionDeg, note, r, pose, aimed, floorHit?.source) else null) }
+            _state.update { it.copy(forcible = if (r.overridable) ForcibleControlPoint(kind, ref, headingDeg, headingSource, headingCorrectionDeg, note, r, pose, aimed, aimSrc) else null) }
             return fail(if (r.overridable) r.message + " Après une perte de suivi ARCore, « Recaler quand même » est possible." else r.message)
         }
         _state.update { it.copy(forcible = null) }
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), kind, LocalObservation(pose, ref), headingDeg, headingSource,
-            aimSession = aimed?.p, aimSource = floorHit?.source, independentControl = nextIsControl(kind, active))
+            aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
         record(e)
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
-        resolve(e, before, headingCorrectionDeg, note)
+        resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${'$'}{it.id}" }).joinToString(" · ").ifBlank { null })
+    }
+
+    // ---- Cibles imprimées : enregistrement et recalage automatique (retour terrain du 30/11) ----
+
+    private val targetFixNs = HashMap<String, Long>()
+
+    /** Cibles enregistrées : points de calibrage pris sur une cible (aimSource « TARGET:Cxx ») → position plan (le plus récent). */
+    fun registeredTargets(): Map<String, Enu> {
+        val ev = _state.value.events
+        val removed = ev.filterIsInstance<ControlPointRemoved>().mapTo(HashSet()) { it.pointId }
+        val out = LinkedHashMap<String, Enu>()
+        ev.filterIsInstance<ControlPointEvent>().filter { it.kind == "CALIBRATION" && it.id !in removed }
+            .forEach { e -> app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { out[it] = e.observation.reference.site } }
+        return out
+    }
+
+    /**
+     * Une cible enregistrée revue (stable) recale tout seul : après une perte de suivi, ou si sa position prédite s'écarte de plus de
+     * 25 cm de sa position plan. Un seul point automatique par cible dans la fenêtre courante (l'ancien est retiré), 15 s au moins
+     * entre deux recalages sur la même cible. Le point n'est pas soumis aux contrôles de contradiction : la cible fait foi.
+     */
+    private fun autoTargetFix() {
+        val st = _state.value
+        if (st.tracking != TrackingState.TRACKING || simThread != null) return
+        val seg = activeSegment() ?: return
+        val t = ar.visibleTarget(800) ?: return
+        val site = registeredTargets()[t.id] ?: return
+        val pred = app.lumisite.core.compute.Aim.toSite(t.center, seg.transform)
+        val dev = kotlin.math.hypot(pred.e - site.e, pred.n - site.n)
+        val now = stamps.now().monotonicNs
+        val lastFix = targetFixNs[t.id] ?: 0L
+        if (now - lastFix < 15_000_000_000L) return
+        val lostSince = st.events.any { it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > lastFix }
+        if (dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M && !lostSince) return
+        val pose = trackedPose() ?: return
+        activeControlEvents().filter { it.kind == "RELOCALIZATION" && app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }
+            .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
+        val before = activeSegment()
+        val aimed = pose.copy(p = listOf(t.center.x, t.center.y, t.center.z))
+        val ref = ReferencePoint("Cible ${'$'}{t.id} (auto)", site, source = "TARGET")
+        val e = ControlPointEvent(Ids.new("cp"), stamps.now(), "RELOCALIZATION", LocalObservation(pose, ref), null, null,
+            forcedCause = "cible ${'$'}{t.id} revue", aimSession = aimed.p, aimSource = app.lumisite.core.compute.Targets.aimSource(t.id), independentControl = false)
+        targetFixNs[t.id] = now
+        val why = if (lostSince) "après une perte de suivi" else "écart %.2f m".format(java.util.Locale.FRANCE, dev)
+        DiagLog.i("CIBLE", "recalage automatique sur la cible ${'$'}{t.id} (${'$'}why)")
+        record(e)
+        ar.requestAnchor(e.id, aimed, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
+        resolve(e, before, null, "recalage automatique sur la cible ${'$'}{t.id}")
+        _state.update { it.copy(message = "Recalage automatique sur la cible ${'$'}{t.id} (${'$'}why).") }
     }
 
     /**

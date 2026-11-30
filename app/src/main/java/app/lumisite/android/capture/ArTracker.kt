@@ -374,6 +374,69 @@ class ArTracker(
         aim.value = result
     }
 
+    // ---- Cibles imprimées (QR « LUMISITE-CIBLE:C07 »), demande terrain du 30/11 ----
+
+    /** Dernière détection stable d'une cible : centre et axe x du QR dans le repère de session ARCore. */
+    data class TargetSeen(val id: String, val center: V3, val xAxis: V3, val sizeM: Double, val seenMs: Long)
+
+    /** Cibles vues récemment (stables), par identifiant ; lues par SessionController (calibrage, recalage automatique). */
+    val targets = MutableStateFlow<Map<String, TargetSeen>>(emptyMap())
+    @Volatile var targetsEnabled = true
+    private var lastTargetScanMs = 0L
+    private var lastTargetLogMs = 0L
+    private val targetSamples = HashMap<String, ArrayDeque<V3>>()
+    private val qrReader = com.google.zxing.qrcode.QRCodeReader()
+    private val qrHints = mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true)
+
+    /** Cible visible maintenant (vue il y a moins de [maxAgeMs]) ; la plus récente s'il y en a plusieurs. */
+    fun visibleTarget(maxAgeMs: Long = 1_500): TargetSeen? {
+        val now = SystemClock.elapsedRealtime()
+        return targets.value.values.filter { now - it.seenMs <= maxAgeMs }.maxByOrNull { it.seenMs }
+    }
+
+    /** ≈ 2,5 Hz : QR lu dans l'image CPU (luminance, demi-résolution), ses 3 motifs de repérage projetés sur les plans / la profondeur. */
+    private fun detectTargets(frame: Frame, nowMs: Long) {
+        if (!targetsEnabled || nowMs - lastTargetScanMs < 400) return
+        lastTargetScanMs = nowMs
+        val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
+        val step = 2
+        val result = try {
+            val pl = img.planes[0]; val buf = pl.buffer; val rs = pl.rowStride; val ps = pl.pixelStride
+            val dw = img.width / step; val dh = img.height / step
+            val y = ByteArray(dw * dh)
+            for (j in 0 until dh) { val row = j * step * rs; for (i in 0 until dw) y[j * dw + i] = buf.get(row + i * step * ps) }
+            val src = com.google.zxing.PlanarYUVLuminanceSource(y, dw, dh, 0, 0, dw, dh, false)
+            runCatching { qrReader.decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(src)), qrHints) }.getOrNull()
+        } finally { runCatching { img.close() } }
+        qrReader.reset()
+        val r = result ?: return
+        val id = app.lumisite.core.compute.Targets.parse(r.text) ?: return
+        val pts = r.resultPoints ?: return
+        if (pts.size < 3) return
+        val world = pts.take(3).map { p -> hitAtImagePixel(frame, p.x * step, p.y * step) ?: return }
+        val pose = app.lumisite.core.compute.Targets.pose(world[0], world[1], world[2]) ?: return
+        val q = targetSamples.getOrPut(id) { ArrayDeque() }
+        q.addLast(pose.center); while (q.size > 6) q.removeFirst()
+        val center = app.lumisite.core.compute.Targets.stable(q.toList()) ?: return
+        targets.value = targets.value + (id to TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs))
+        if (nowMs - lastTargetLogMs > 3_000) {
+            lastTargetLogMs = nowMs
+            DiagLog.i("CIBLE", "cible $id vue : centre (%.2f, %.2f, %.2f) côté %.2f m".format(java.util.Locale.ROOT, center.x, center.y, center.z, pose.sizeM))
+        }
+    }
+
+    /** Pixel de l'image CPU → vue → hitTest ARCore (plan ou point de profondeur) ; null si rien n'est touché. */
+    private fun hitAtImagePixel(frame: Frame, x: Float, y: Float): V3? {
+        val out = FloatArray(2)
+        frame.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS, floatArrayOf(x, y), Coordinates2d.VIEW, out)
+        val hit = frame.hitTest(out[0], out[1]).firstOrNull { h ->
+            val t = h.trackable
+            (t is Plane && t.isPoseInPolygon(h.hitPose)) || t is com.google.ar.core.DepthPoint
+        } ?: return null
+        val p = hit.hitPose
+        return V3(p.tx().toDouble(), p.ty().toDouble(), p.tz().toDouble())
+    }
+
     /** Sol / plafond mesurés par la profondeur (repère de session ARCore), lissés ; null tant qu'aucune mesure. */
     @Volatile private var depthFloorY: Double? = null
     @Volatile private var depthCeilingY: Double? = null
@@ -492,6 +555,7 @@ class ArTracker(
             )
         } else null
         runCatching { updateAim(s, frame, state, reason) }.onFailure { aim.value = AimResult.NoTarget }
+        if (state == TrackingState.TRACKING) runCatching { detectTargets(frame, nowMs) }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
         // PAUSED/degraded; only STOPPED removes them. Plane outlines are only drawn while TRACKING (they would freeze too).

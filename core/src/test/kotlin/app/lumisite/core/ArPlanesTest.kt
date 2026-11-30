@@ -101,4 +101,12 @@ class ArPlanesTest {
         assertEquals(2.6, ArPlanes.ceilingHeight(1.2, -1.4)!!, 1e-9); assertNull(ArPlanes.ceilingHeight(-1.0, -1.4))
         assertEquals("estimée", PositionQuality.ESTIMATED.label)
     }
+
+    @Test
+    fun floorKeptWhenPhoneLowered() {
+        // Floor accepted from 1.4 m above; phone lowered to 0.5 m above it: still the floor, the table alone is still not.
+        assertEquals(-1.4, ArPlanes.floorY(listOf(table, floor), cameraY = -0.9, previousFloorY = -1.4)!!, 1e-9)
+        assertEquals(null, ArPlanes.floorY(listOf(table), cameraY = -0.2, previousFloorY = -1.4))
+        assertEquals(emptyList(), ArPlanes.floorCandidates(listOf(table), null))
+    }
 }

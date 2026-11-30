@@ -4,6 +4,7 @@ appId: app.lumisite.android
 ---
 - tapOn: { id: "accueil_nouveau_releve" }
 - tapOn: { id: "nouveau_site_nom_du_site" }
+- eraseText: 100
 - inputText: "Maestro bureau"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -14,6 +15,7 @@ appId: app.lumisite.android
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_latitude_wgs84" }
+- eraseText: 24
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -24,6 +26,7 @@ appId: app.lumisite.android
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_longitude" }
+- eraseText: 24
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.

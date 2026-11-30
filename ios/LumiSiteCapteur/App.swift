@@ -46,6 +46,12 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(engine.running ? .red : .blue)
                     Toggle("Pose ARKit (caméra + LiDAR)", isOn: $engine.arkitEnabled).disabled(engine.running)
+                    if engine.lidarSupported {
+                        Button(engine.lidarActive ? "Arrêter la séquence LiDAR" : "Démarrer une séquence LiDAR (sur la cible)") { engine.toggleLidarSequence() }
+                            .buttonStyle(.borderedProminent).tint(engine.lidarActive ? .red : .purple)
+                            .disabled(!engine.running || !engine.arkitEnabled)
+                        Text(engine.lidarText + " · tournez lentement sur vous-même, portée ≈ 5 m").font(.footnote)
+                    }
                     if !sync.stateText.contains("connecté au maître") {
                         Button("Top de synchro manuel (sans maître)") { engine.emitChirp() }
                             .buttonStyle(.bordered).disabled(!engine.running)

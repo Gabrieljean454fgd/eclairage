@@ -2,6 +2,7 @@ import ARKit
 import AVFoundation
 import CoreLocation
 import CoreMotion
+import Metal
 import Foundation
 import UIKit
 
@@ -293,6 +294,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         cfg.worldAlignment = .gravity
         cfg.planeDetection = [.horizontal, .vertical]
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) { cfg.sceneReconstruction = .mesh }
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { cfg.frameSemantics.insert(.sceneDepth) }
         let s = ARSession()
         s.delegate = self
         s.run(cfg)
@@ -300,7 +302,90 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         arkitText = "ARKit : démarrage…"
     }
 
+    // MARK: - Séquence LiDAR (à la demande, sur les cibles : pas de scan préalable)
+
+    /// Drapeau lu sur le fil ARKit (hors acteur principal).
+    final class LidarFlag: @unchecked Sendable { var on = false; var lastNs: Int64 = 0 }
+    let lidarFlag = LidarFlag()
+    let lidarSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    @Published var lidarActive = false
+    @Published var lidarText = "LiDAR : —"
+    private var lidarSeq = 0
+    private var lidarFrames = 0
+    static let lidarMaxSeconds: Double = 120
+
+    /// Démarre ou arrête une séquence : profondeur LiDAR 5 fois par seconde, puis export du maillage ARKit (OBJ) à l'arrêt.
+    func toggleLidarSequence() {
+        if lidarActive { stopLidarSequence(); return }
+        guard running, lidarSupported, arSession != nil else { return }
+        lidarSeq += 1; lidarFrames = 0
+        let seq = lidarSeq
+        lidarFlag.lastNs = 0; lidarFlag.on = true; lidarActive = true
+        lidarText = "LiDAR : séquence \(seq) en cours… tournez lentement"
+        writer?.write(type: "link.state", tMonoNs: MonoClock.nowNs(), v: ["note": "séquence LiDAR \(seq) : début", "transport": "LOCAL"])
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.lidarMaxSeconds * 1_000_000_000))
+            if self.lidarActive && self.lidarSeq == seq { self.stopLidarSequence() }
+        }
+    }
+
+    func stopLidarSequence() {
+        guard lidarActive else { return }
+        lidarFlag.on = false
+        lidarActive = false
+        let mesh = exportMesh()
+        lidarText = "LiDAR : séquence \(lidarSeq) · \(lidarFrames) images" + (mesh.map { " · maillage \($0)" } ?? "")
+        writer?.write(type: "link.state", tMonoNs: MonoClock.nowNs(), v: ["note": "séquence LiDAR \(lidarSeq) : fin, \(lidarFrames) images", "transport": "LOCAL"])
+    }
+
+    fileprivate func saveDepth(t: Int64, w: Int, h: Int, depth: Data, conf: Data?, intr: [Double], p: [Double], q: [Double]) {
+        guard let dir = sessionDir?.appendingPathComponent("lidar", isDirectory: true) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = "depth_s\(lidarSeq)_\(t)"
+        try? depth.write(to: dir.appendingPathComponent(name + ".f32"))
+        var v: [String: Any] = ["path": "lidar/\(name).f32", "width": w, "height": h, "format": "float32 LE, row-major, metres",
+                                "intrinsics": intr, "p": p, "q": q, "sequence": lidarSeq, "source": "ARKIT_SCENE_DEPTH"]
+        if let conf { try? conf.write(to: dir.appendingPathComponent(name + ".conf")); v["confidence_path"] = "lidar/\(name).conf" }
+        writer?.write(type: "lidar.depth", tMonoNs: t, v: v)
+        lidarFrames += 1
+    }
+
+    /// Maillage ARKit (ARMeshAnchor), repère monde ARKit (y vers le haut, m) → lidar/mesh_sN.obj ; texte « n triangles ».
+    private func exportMesh() -> String? {
+        guard let frame = arSession?.currentFrame, let dir = sessionDir?.appendingPathComponent("lidar", isDirectory: true) else { return nil }
+        let meshes = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+        guard !meshes.isEmpty else { return nil }
+        var lines = ["# LumiSite - maillage LiDAR ARKit, repere monde de la session (y vers le haut, metres)"]
+        var base = 1, tris = 0
+        for a in meshes {
+            let g = a.geometry, v = g.vertices, f = g.faces, T = a.transform
+            let vp = v.buffer.contents()
+            for i in 0..<v.count {
+                let ptr = vp.advanced(by: v.offset + v.stride * i).assumingMemoryBound(to: Float.self)
+                let w = T * SIMD4<Float>(ptr[0], ptr[1], ptr[2], 1)
+                lines.append("v \(w.x) \(w.y) \(w.z)")
+            }
+            let fp = f.buffer.contents(), n = f.indexCountPerPrimitive
+            for k in 0..<f.count {
+                var idx: [Int] = []
+                for j in 0..<n {
+                    let off = (k * n + j) * f.bytesPerIndex
+                    let raw = f.bytesPerIndex == 4 ? Int(fp.load(fromByteOffset: off, as: UInt32.self)) : Int(fp.load(fromByteOffset: off, as: UInt16.self))
+                    idx.append(raw + base)
+                }
+                if idx.count >= 3 { lines.append("f \(idx[0]) \(idx[1]) \(idx[2])"); tris += 1 }
+            }
+            base += v.count
+        }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = "mesh_s\(lidarSeq).obj"
+        guard (try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)) != nil else { return nil }
+        writer?.write(type: "scan.mesh", tMonoNs: MonoClock.nowNs(), v: ["path": "lidar/\(name)", "triangles": tris, "anchors": meshes.count, "sequence": lidarSeq, "source": "ARKIT"])
+        return "\(tris) triangles"
+    }
+
     private func stopExtraSensors() {
+        if lidarActive { stopLidarSequence() }
         altimeter.stopRelativeAltitudeUpdates()
         arSession?.pause(); arSession = nil
     }
@@ -317,6 +402,30 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         case .limited(let r): state = "PAUSED"; reason = "\(r)"
         }
         let planes = frame.anchors.filter { $0 is ARPlaneAnchor }.count
+        if lidarFlag.on, t - lidarFlag.lastNs >= 200_000_000, let sd = frame.sceneDepth {
+            lidarFlag.lastNs = t
+            let dm = sd.depthMap
+            CVPixelBufferLockBaseAddress(dm, .readOnly)
+            let w = CVPixelBufferGetWidth(dm), h = CVPixelBufferGetHeight(dm), bpr = CVPixelBufferGetBytesPerRow(dm)
+            var depth = Data(capacity: w * h * 4)
+            if let b = CVPixelBufferGetBaseAddress(dm) { for y in 0..<h { depth.append(Data(bytes: b.advanced(by: y * bpr), count: w * 4)) } }
+            CVPixelBufferUnlockBaseAddress(dm, .readOnly)
+            var conf: Data?
+            if let cm = sd.confidenceMap {
+                CVPixelBufferLockBaseAddress(cm, .readOnly)
+                let cw = CVPixelBufferGetWidth(cm), ch = CVPixelBufferGetHeight(cm), cb = CVPixelBufferGetBytesPerRow(cm)
+                var c = Data(capacity: cw * ch)
+                if let b = CVPixelBufferGetBaseAddress(cm) { for y in 0..<ch { c.append(Data(bytes: b.advanced(by: y * cb), count: cw)) } }
+                CVPixelBufferUnlockBaseAddress(cm, .readOnly)
+                conf = c
+            }
+            let K = frame.camera.intrinsics, res = frame.camera.imageResolution
+            let sx = Double(w) / Double(res.width), sy = Double(h) / Double(res.height)
+            let intr = [Double(K[0][0]) * sx, Double(K[1][1]) * sy, Double(K[2][0]) * sx, Double(K[2][1]) * sy]
+            let pp = [m.columns.3.x, m.columns.3.y, m.columns.3.z].map { Double($0) }
+            let qq = [q.imag.x, q.imag.y, q.imag.z, q.real].map { Double($0) }
+            Task { @MainActor in self.saveDepth(t: t, w: w, h: h, depth: depth, conf: conf, intr: intr, p: pp, q: qq) }
+        }
         Task { @MainActor in
             guard t - self.lastPoseNs >= 33_000_000 else { return } // ≈ 30 Hz
             self.lastPoseNs = t

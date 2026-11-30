@@ -178,7 +178,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (imuCount % 50 == 0L) _state.update { it.copy(imuCount = imuCount) }
     }
     private val gps = GpsRecorder(ctx, { stamps }, ::onGps, ::onGpsStatus)
-    val ar = ArTracker(ctx, { stamps }, ::onArFrame).also {
+    val ar: ArTracker = ArTracker(ctx, { stamps }, ::onArFrame).also {
         it.onAnchors = { m -> onAnchors(m) }; it.sensorTiltDeg = { sensors.cameraTiltDeg }; it.ceilingHeightM = site.ceilingHeightM
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
         it.catalog = CatalogStore.getLs(ctx)

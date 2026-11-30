@@ -188,7 +188,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** v176i: anchor at a plan position (map-placed or moved record), through the current calibration; nothing without one. */
     private fun anchorLuminaireFromPlan(id: String, kind: String, at: Enu?) {
         val tr = activeSegment()?.transform ?: return
-        if (at == null || _state.value.events.none { it is TimeBaseAdded }) return
+        // New session: the AR frame is the session frame; resumed session: TimeBaseAdded marks the new frame, same transform.
+        if (at == null) return
         val y = planFloorY() ?: return
         styleLuminaire(id, kind)
         ar.ensureAnchor(id, app.lumisite.core.compute.ArSiteOverlay.toSession(at, tr, y), app.lumisite.android.capture.ArTracker.AnchorKind.LUMINAIRE)

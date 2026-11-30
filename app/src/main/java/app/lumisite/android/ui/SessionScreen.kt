@@ -626,7 +626,7 @@ private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String
         if (rows.size >= 2) OutlinedButton({
             ref("Contrôle 3e repère")?.let { p ->
                 // The check must use a landmark that is not in the fit, else a small error proves nothing.
-                if (rows.any { r -> r.e.observation.reference.site.let { s -> kotlin.math.hypot(s.e - p.site.e, s.n - p.site.n) < 0.5 } }) {
+                if (c.usedInFit(p.site)) {
                     check = "Contrôle refusé : choisissez un 3e repère, différent des repères de calage."; return@let
                 }
                 c.controlCheck(p)?.let { d ->

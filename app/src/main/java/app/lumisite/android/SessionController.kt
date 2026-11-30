@@ -663,6 +663,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) }, forced = e.forcedCause != null)
     }
 
+    /** v176f: [site] is a landmark of the current fit (calibration or recalage, same map-point rule as at recording): a check there proves nothing. */
+    fun usedInFit(site: Enu): Boolean {
+        val active = activeControlEvents()
+        val rejected = _state.value.controlSolution?.rejected.orEmpty()
+        return active.filter { !isControlEvent(it, active) && it.id !in rejected }.any { e ->
+            e.observation.reference.site.let { s -> kotlin.math.hypot(s.e - site.e, s.n - site.n) < ControlPointCheck.MIN_MAP_SEPARATION_M }
+        }
+    }
+
     fun controlRows(kind: String): List<ControlRow> {
         val sol = _state.value.controlSolution
         val active = activeControlEvents()

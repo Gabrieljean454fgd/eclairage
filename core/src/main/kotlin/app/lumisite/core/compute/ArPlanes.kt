@@ -49,17 +49,20 @@ object ArPlanes {
      * Floor height: lowest horizontal upward plane of at least 0.25 m², and at least 1 m under the camera when [cameraY] is known
      * (a table top seen alone is never taken for the floor). Null if none.
      */
-    fun floorY(planes: List<Info>, cameraY: Double? = null): Double? = planes.filter {
-        it.kind == Kind.FLOOR && it.area >= MIN_AREA_M2 && (cameraY == null || cameraY - it.center.y >= MIN_FLOOR_BELOW_CAMERA_M)
-    }.minOfOrNull { it.center.y }
+    fun floorY(planes: List<Info>, cameraY: Double? = null, previousFloorY: Double? = null): Double? =
+        planes.filter {
+            it.kind == Kind.FLOOR && it.area >= MIN_AREA_M2 && (cameraY == null || cameraY - it.center.y >= MIN_FLOOR_BELOW_CAMERA_M ||
+                // Once accepted, the floor stays the floor when the phone is lowered (kneeling, aiming down).
+                (previousFloorY != null && abs(it.center.y - previousFloorY) <= FLOOR_TOLERANCE_M))
+        }.minOfOrNull { it.center.y }
 
     /** Horizontal planes 0.3–2.0 m above the floor: tables, desks, shelves. */
     fun isFurniture(p: Info, floorY: Double?): Boolean =
         p.kind == Kind.FLOOR && floorY != null && (p.center.y - floorY) in FURNITURE_MIN_M..FURNITURE_MAX_M
 
     /** Planes usable for a floor aim: the floor (± 10 cm), never furniture, never a plane under 0.25 m². */
-    fun floorCandidates(planes: List<Info>): List<Info> {
-        val fy = floorY(planes) ?: return emptyList()
+    fun floorCandidates(planes: List<Info>, floor: Double? = floorY(planes)): List<Info> {
+        val fy = floor ?: return emptyList()
         return planes.filter { it.kind == Kind.FLOOR && it.area >= MIN_AREA_M2 && abs(it.center.y - fy) <= FLOOR_TOLERANCE_M }
     }
 

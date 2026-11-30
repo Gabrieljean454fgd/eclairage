@@ -254,7 +254,7 @@ class ArTracker(
             planes = s.getAllTrackables(Plane::class.java).filter { it.subsumedBy == null }
             planeInfos = planes.filter { it.trackingState == com.google.ar.core.TrackingState.TRACKING }.mapNotNull { pl -> runCatching { pl to info(pl) }.getOrNull() }
             roomEdges = app.lumisite.core.compute.ArPlanes.roomEdges(planeInfos.map { it.second })
-            val fy = app.lumisite.core.compute.ArPlanes.floorY(planeInfos.map { it.second }, cam.pose.ty().toDouble())
+            val fy = app.lumisite.core.compute.ArPlanes.floorY(planeInfos.map { it.second }, cam.pose.ty().toDouble(), floorY.value)
             if (floorY.value != fy) floorY.value = fy
         }
         val planes = planes.filter { it.trackingState == com.google.ar.core.TrackingState.TRACKING }
@@ -269,7 +269,7 @@ class ArTracker(
         // Floor aim: the floor (± 10 cm, ≥ 0.25 m²), never furniture; walls aligned on the site walls when calibrated.
         val infos = planeInfos.filter { it.first.trackingState == com.google.ar.core.TrackingState.TRACKING }
         val keep = HashSet<Plane>()
-        keep += app.lumisite.core.compute.ArPlanes.floorCandidates(infos.map { it.second }).mapNotNull { i -> infos.firstOrNull { it.second === i }?.first }
+        keep += app.lumisite.core.compute.ArPlanes.floorCandidates(infos.map { it.second }, floorY.value).mapNotNull { i -> infos.firstOrNull { it.second === i }?.first }
         keep += app.lumisite.core.compute.ArPlanes.alignedWalls(infos.filter { it.second.kind == app.lumisite.core.compute.ArPlanes.Kind.WALL }.map { it.second }, siteWallDirsRad)
             .mapNotNull { i -> infos.firstOrNull { it.second === i }?.first }
         keep += infos.filter { it.second.kind == app.lumisite.core.compute.ArPlanes.Kind.CEILING }.map { it.first }

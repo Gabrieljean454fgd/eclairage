@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,22 @@ fun SettingsScreen(repo: Repository, onBack: () -> Unit, onReimported: () -> Uni
             Text(" Photo après pose (Session > Relevé et Annoter > Poser)")
         }
         HorizontalDivider()
+        // Journal before Stockage: « Partager le journal » stays on the first screen (Sync is below).
+        Text("Journal", style = MaterialTheme.typography.titleMedium)
+        Text("Journal de diagnostic tournant : ${DiagLog.publicDir}/ (copie) et dans l'appli. Il note l'écran actif, les erreurs caméra/ARCore, l'export, la synchro, la mémoire, les arrêts et reprises de flux.", style = MaterialTheme.typography.bodySmall)
+        Button(modifier = Modifier.testTag("reglages_journal_partager"), onClick = {
+            DiagLog.screen("Réglages > Journal > Partager le journal")
+            DiagLog.memory("partage du journal")
+            try {
+                val f = DiagLog.bundle(repo.exportsDir)
+                DiagLog.mirrorNow()
+                val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le journal").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Throwable) { err = "Partage du journal impossible : ${e.message ?: e}"; DiagLog.e("JOURNAL", "Partage", e) }
+        }) { Text("Partager le journal") }
+
+        HorizontalDivider()
         Text("Stockage", style = MaterialTheme.typography.titleMedium)
         Text("Copie visible (survit à la désinstallation) : ${PublicStore.displayPath(listOf("<site>", "<session>"))}/", modifier = Modifier.testTag("reglages_stockage_chemin"))
         Text("Écriture d'abord dans l'appli (${ctx.filesDir.path}/sessions), en segments ; chaque segment terminé est copié et vérifié par empreinte SHA-256.", style = MaterialTheme.typography.bodySmall)
@@ -100,19 +117,12 @@ fun SettingsScreen(repo: Repository, onBack: () -> Unit, onReimported: () -> Uni
         err?.let { Text(it, color = Color.Red) }
 
         HorizontalDivider()
-        Text("Journal", style = MaterialTheme.typography.titleMedium)
-        Text("Journal de diagnostic tournant : ${DiagLog.publicDir}/ (copie) et dans l'appli. Il note l'écran actif, les erreurs caméra/ARCore, l'export, la synchro, la mémoire, les arrêts et reprises de flux.", style = MaterialTheme.typography.bodySmall)
-        Button(modifier = Modifier.testTag("reglages_journal_partager"), onClick = {
-            DiagLog.screen("Réglages > Journal > Partager le journal")
-            DiagLog.memory("partage du journal")
-            try {
-                val f = DiagLog.bundle(repo.exportsDir)
-                DiagLog.mirrorNow()
-                val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le journal").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Throwable) { err = "Partage du journal impossible : ${e.message ?: e}"; DiagLog.e("JOURNAL", "Partage", e) }
-        }) { Text("Partager le journal") }
+        Text("Sync", style = MaterialTheme.typography.titleMedium)
+        var phoneName by remember { mutableStateOf(app.lumisite.android.sync.NearbyMesh.userName(ctx)) }
+        androidx.compose.material3.OutlinedTextField(phoneName, { phoneName = it.take(app.lumisite.core.sync.SyncDisplay.MAX_NAME); app.lumisite.android.sync.NearbyMesh.setUserName(ctx, phoneName) },
+            label = { Text("Nom de ce téléphone") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("reglages_nom_telephone"))
+        Text("Nom vu par les autres téléphones : ${app.lumisite.android.sync.NearbyMesh.deviceName(ctx)} (vide : nom système, sinon fabricant + modèle).",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("reglages_nom_telephone_apercu"))
 
         HorizontalDivider()
         Text("Capteurs", style = MaterialTheme.typography.titleMedium)

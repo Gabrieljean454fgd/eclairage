@@ -60,13 +60,15 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
 }
 
 /** Below the camera view: aim hint, plane count, torch and two-aim measurement (P2, not journaled). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun ArControls(c: SessionController, compact: Boolean = false) {
+fun ArControls(c: SessionController) {
     val st by c.state.collectAsState()
     val aim by c.ar.aim.collectAsState()
     val counts by c.ar.planeCounts.collectAsState()
     val contours by c.ar.contoursOn.collectAsState()
-    val surface by c.ar.aimSurface.collectAsState()
+    val support by c.ar.support.collectAsState()
+    val floorY by c.ar.floorY.collectAsState()
     val torch by c.ar.torchOn.collectAsState()
     var a by remember { mutableStateOf<V3?>(null) }
     var measure by remember { mutableStateOf<String?>(null) }
@@ -74,22 +76,30 @@ fun ArControls(c: SessionController, compact: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val calLabel = remember(st.events.size) { c.calibrationLabel() }
         Text("$hint · $calLabel", style = MaterialTheme.typography.labelSmall, color = color, modifier = Modifier.testTag("session_ar_visee"))
-        val surfaces = listOf(null to "Tous", "SOL" to "Sol", "MUR" to "Mur", "PLAFOND" to "Plafond")
-        Text("Plans : sol ${counts.first} · murs ${counts.second} · plafond ${counts.third} · visée : ${surfaces.first { it.first == surface }.second.lowercase()}",
+        // v176g § 2b: plane counters sampled at 2 Hz, fixed-width text; § 2a: surface deduced from the tilt (no chips).
+        var shown by remember { mutableStateOf(counts) }
+        androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { shown = c.ar.planeCounts.value; kotlinx.coroutines.delay(500) } }
+        Text("Plans : sol %2d · murs %2d · plafond %2d".format(shown.first, shown.second, shown.third), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_plans"))
-        // v176c: surface aimed at for the survey (Sol / Mur / Plafond, Tous = nearest plane).
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            surfaces.forEach { (k, l) ->
-                androidx.compose.material3.FilterChip(selected = surface == k, onClick = { c.ar.aimSurface.value = k }, label = { Text(l) },
-                    modifier = Modifier.testTag("session_ar_surface_" + (k?.lowercase() ?: "tous")))
-            }
+        // v176g § 2f: ceiling height of the site (virtual ceiling when no ceiling plane is detected, AR_CEILING_ESTIMATED).
+        // Same line as the auto aim, « Modifier » in the command row: the block stays short so the panel and the map keep their room.
+        var editH by remember { mutableStateOf(false) }
+        var hText by remember { mutableStateOf("") }
+        val h = c.ceilingHeight()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(app.lumisite.core.compute.SupportFromTilt.autoLine(support), style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_support_auto"))
+            Text("Hauteur sous plafond : " + (h?.let { "%.2f m".format(java.util.Locale.FRANCE, it) } ?: "non saisie"), style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, modifier = Modifier.weight(1f).testTag("session_ar_hauteur_plafond"))
         }
-        if (!compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // v176g § 2b: the command row is always present (the camera block keeps its height whatever the tab).
+        // One line in portrait; wraps in the narrow landscape side column so « Hauteur » stays reachable.
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // « Contours » switch of the stripped AR lines (plane outlines, vertical wall edges).
             androidx.compose.material3.FilterChip(selected = contours, onClick = { c.ar.contoursOn.value = !contours },
                 label = { Text(if (contours) "Contours : affichés" else "Contours : masqués") }, modifier = Modifier.testTag("session_ar_contours"))
             // Session > Torche (lamp icon) and Session > Mesure (ruler icon), 48 dp touch targets.
-            OutlinedButton({ c.ar.setTorch(!torch) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
+            val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+            OutlinedButton({ c.ar.setTorch(!torch) }, contentPadding = pad, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
                 Text(if (torch) "🔦●" else "🔦", fontSize = 16.sp)
             }
             OutlinedButton({
@@ -97,7 +107,17 @@ fun ArControls(c: SessionController, compact: Boolean = false) {
                 if (p == null) measure = "Mesure : visez une cible"
                 else if (a == null) { a = p; measure = "Point A posé, visez B" }
                 else { measure = "A–B : %.2f m".format(a!!.distanceTo(p)); a = null }
-            }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
+            }, contentPadding = pad, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
+            androidx.compose.material3.TextButton({ editH = !editH; hText = h?.let { "%.2f".format(java.util.Locale.FRANCE, it) } ?: "" }, contentPadding = pad,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("session_ar_hauteur_modifier")) { Text(if (editH) "Fermer" else "Hauteur", maxLines = 1) }
+        }
+        if (editH) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            androidx.compose.material3.OutlinedTextField(hText, { hText = it }, singleLine = true, label = { Text("m") }, modifier = Modifier.width(96.dp).testTag("session_ar_hauteur_saisie"),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+            OutlinedButton({ hText.replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.8..8.0 }?.let { c.setCeilingHeight(it, "saisie"); editH = false } },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("session_ar_hauteur_valider")) { Text("Valider") }
+            OutlinedButton({ c.measureCeilingHeight()?.let { hText = "%.2f".format(java.util.Locale.FRANCE, it) } },
+                enabled = floorY != null, modifier = Modifier.heightIn(min = 48.dp).testTag("session_ar_hauteur_mesurer")) { Text("Mesurer (angle mur/plafond)") }
         }
         measure?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
     }

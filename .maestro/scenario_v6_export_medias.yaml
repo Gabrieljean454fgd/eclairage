@@ -39,12 +39,16 @@ name: "Export medias photo wav sidecar"
     times: 8
     commands:
       - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+# Marge : une tuile encore coupée par la barre d'actions est « visible » pour Maestro mais ne reçoit pas l'appui.
+- swipe: { start: "50%,74%", end: "50%,68%", duration: 600 }
 - tapOn: { id: "session_releve_categorie_SON" }
 - repeat:
     while: { notVisible: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" } }
     times: 8
     commands:
       - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+# Marge : une tuile encore coupée par la barre d'actions est « visible » pour Maestro mais ne reçoit pas l'appui.
+- swipe: { start: "50%,74%", end: "50%,68%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" }
 - repeat:
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
@@ -91,7 +95,8 @@ name: "Export medias photo wav sidecar"
     while: { notVisible: { id: "session_export_medias" } }
     times: 10
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      # v176g § 3 : en Export la carte garde la moitié de l'écran, le panneau (à défiler) est sous la carte.
+      - swipe: { start: "50%,84%", end: "50%,77%", duration: 600 }
 - assertVisible: { id: "session_export_medias" }
 - assertVisible: "Médias : 1 photo\\(s\\), 1 fiche\\(s\\) JSON, 1 WAV ; GeoJSON : 1 photo\\(s\\) référencée\\(s\\)"
 - assertNotVisible: { id: "session_export_erreur" }

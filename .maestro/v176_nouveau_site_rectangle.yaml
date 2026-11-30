@@ -73,5 +73,8 @@ name: "v176a-bis Nouveau site rectangles"
 - assertNotVisible: { id: "nouveau_site_rectangle_selection" }
 - scrollUntilVisible: { element: { id: "nouveau_site_creer" } }
 - tapOn: { id: "nouveau_site_creer" }
-- assertVisible: { id: "site_titre", text: "Maestro rectangles" }
+# La création du site (contours OSM du rectangle) peut prendre quelques secondes sur l'émulateur CI.
+- extendedWaitUntil:
+    visible: { id: "site_titre", text: "Maestro rectangles" }
+    timeout: 20000
 - takeScreenshot: maestro-out/captures/v176_rectangle_site

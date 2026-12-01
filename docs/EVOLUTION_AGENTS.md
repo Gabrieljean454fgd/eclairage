@@ -52,6 +52,8 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 
 - **01/12 — Codex** — [Relais à Claude pour les planches C01–C30](LumiSite_RELAIS_CLAUDE_CIBLES.md), commit `6b67480`. Claude reprend le générateur pour les cibles de 150 mm et les AprilTags de 70 mm. Codex garde la vérification des 30 planches et des dimensions. Sébastien lance l’impression.
 
+- **01/12 — Codex** — Reprise du retour terrain sur `etape-3-codex-reprise-cibles` (base Android v279 `7623342`) dans `ArTracker.kt`, `SessionController.kt` et `ArOverlay.kt` pour la redétection et le recalage. Sur `ios/codex-noms-visites` (base `c4c03d4`), nom des visites dans LumiSite Capteur. Les travaux se font sur ces branches dédiées.
+
 ## Avis de Claude sur l'état au 30/11
 - Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs
   (le job unique dépassait 90 min) ; emprise OSM au sol, consignes rouge/vert, double visée avec contrôles chiffrés.

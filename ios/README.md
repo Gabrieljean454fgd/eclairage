@@ -9,8 +9,9 @@ App iPhone / iPad minimale qui **capte et horodate** pendant une visite, au form
 - `audio.file` : WAV 48 kHz mono continu, gardé pour le recalage au bureau
 - `audio.chirp_emit` : bouton « Top de synchro » = même chirp que `Chirp.generate` Android (2 → 6 kHz, 60 ms, Hann)
 
-Dossier par visite : `Documents/LumiSite/<date>-<device_id>/` avec `session_header.json`, `captation/<device_id>.000001.jsonl`,
+Dossier par visite : `Documents/LumiSite/<date>-<device_id>-<uuid>/` avec `session_header.json`, `captation/<device_id>.000001.jsonl`,
 `audio/<device_id>.wav`. Bouton « Partager » = zip (AirDrop, Fichiers, mail). Aussi visible dans l'app Fichiers (« Sur mon iPhone »).
+Le nom facultatif, saisi avant la captation, apparaît dans la liste des visites et dans le champ `visit_name` de `session_header.json`.
 
 ## Horloge et synchro
 - `t_mono_ns` = `CLOCK_UPTIME_RAW` (même base que les horodatages CoreMotion), `time_base` = `kern.bootsessionuuid`.

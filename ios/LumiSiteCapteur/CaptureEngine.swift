@@ -6,6 +6,16 @@ import Metal
 import Foundation
 import UIKit
 
+struct RecordedVisit: Identifiable {
+    let url: URL
+    let name: String?
+    var id: URL { url }
+}
+
+private struct VisitHeader: Decodable {
+    let visit_name: String?
+}
+
 /// Captation esclave : IMU (100 Hz), attitude, GNSS et audio WAV 48 kHz en continu, écrits au format D9.
 /// Les horloges sont recalées au bureau par les chirps (le WAV est toujours gardé, `audio.file`).
 @MainActor
@@ -16,7 +26,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var gnssText = "GNSS : —"
     @Published var chirps = 0
     @Published var lastError: String?
-    @Published var sessions: [URL] = []
+    @Published private(set) var sessions: [RecordedVisit] = []
+    @Published var nextVisitName = ""
+    @Published private(set) var currentVisitName: String?
 
     private let motion = CMMotionManager()
     private let location = CLLocationManager()
@@ -53,7 +65,13 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func refreshSessions() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: Self.rootDir, includingPropertiesForKeys: nil)) ?? []
-        sessions = urls.filter { $0.hasDirectoryPath }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        sessions = urls.filter { $0.hasDirectoryPath }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .map { url in
+                let header = try? Data(contentsOf: url.appendingPathComponent("session_header.json"))
+                let name = header.flatMap { try? JSONDecoder().decode(VisitHeader.self, from: $0).visit_name }
+                return RecordedVisit(url: url, name: name)
+            }
     }
 
     // MARK: - Démarrage / arrêt
@@ -61,17 +79,23 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     func start() {
         guard !running else { return }
         lastError = nil
-        let stamp = Self.stampFormatter.string(from: Date())
-        let dir = Self.rootDir.appendingPathComponent("\(stamp)-\(deviceId)", isDirectory: true)
+        let started = Date()
+        let stamp = Self.stampFormatter.string(from: started)
+        let trimmedName = nextVisitName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? nil : trimmedName
+        let dir = Self.rootDir.appendingPathComponent("\(stamp)-\(deviceId)-\(UUID().uuidString)", isDirectory: true)
         do {
             let timeBase = MonoClock.bootSessionId()
             let w = try D9Writer(dir: dir.appendingPathComponent("captation", isDirectory: true), deviceId: deviceId, timeBase: timeBase)
             writer = w; sessionDir = dir
-            try writeHeader(dir: dir, timeBase: timeBase)
+            try writeHeader(dir: dir, timeBase: timeBase, visitName: name)
             try startAudio(dir: dir)
         } catch {
             lastError = "Démarrage impossible : \(error.localizedDescription)"
             writer?.close(); writer = nil
+            sessionDir = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            try? FileManager.default.removeItem(at: dir)
             return
         }
         startMotion()
@@ -80,7 +104,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         location.allowsBackgroundLocationUpdates = true
         location.startUpdatingLocation()
         UIApplication.shared.isIdleTimerDisabled = true
-        running = true; startedAt = Date(); frames = 0; chirps = 0
+        running = true; startedAt = started; frames = 0; chirps = 0
+        currentVisitName = name
+        nextVisitName = ""
         nearby.captureChanged(running: true)
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.frames = self?.writer?.seq ?? 0 }
@@ -98,19 +124,21 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
         running = false
+        currentVisitName = nil
         nearby.captureChanged(running: false)
         refreshSessions()
     }
 
-    private func writeHeader(dir: URL, timeBase: String) throws {
+    private func writeHeader(dir: URL, timeBase: String, visitName: String?) throws {
         let d = UIDevice.current
-        let header: [String: Any] = [
+        var header: [String: Any] = [
             "format": "LumiSite D9 captation", "role": "CAPTATION_ESCLAVE", "platform": "iOS",
             "device_id": deviceId, "model": d.model, "system": "\(d.systemName) \(d.systemVersion)", "name": d.name,
             "app_version": AppVersion.text,
             "time_base": timeBase, "clock": "CLOCK_UPTIME_RAW (base CoreMotion)", "started_utc": ISO8601DateFormatter().string(from: Date()),
             "started_t_mono_ns": MonoClock.nowNs(),
         ]
+        if let visitName { header["visit_name"] = visitName }
         let data = try JSONSerialization.data(withJSONObject: header, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: dir.appendingPathComponent("session_header.json"))
     }

@@ -44,6 +44,11 @@ struct ContentView: View {
                         Text(engine.arkitText).font(.footnote)
                         if let e = engine.lastError { Text(e).foregroundStyle(.red).font(.footnote) }
                     }
+                    if engine.running {
+                        if let name = engine.currentVisitName { Text(name).font(.headline) }
+                    } else {
+                        TextField("Nom de la visite (facultatif)", text: $engine.nextVisitName)
+                    }
                     Button(engine.running ? "Arrêter la captation" : "Démarrer la captation") {
                         engine.running ? engine.stop() : engine.start()
                     }
@@ -80,11 +85,15 @@ struct ContentView: View {
                 }
                 Section("Visites enregistrées") {
                     if engine.sessions.isEmpty { Text("Aucune").foregroundStyle(.secondary) }
-                    ForEach(engine.sessions, id: \.self) { dir in
+                    ForEach(engine.sessions) { visit in
                         HStack {
-                            Text(dir.lastPathComponent).font(.footnote.monospaced())
+                            VStack(alignment: .leading) {
+                                if let name = visit.name { Text(name) }
+                                Text(visit.url.lastPathComponent.split(separator: "-").prefix(2).joined(separator: "-"))
+                                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            Button("Partager") { if let z = engine.zip(dir) { share = ShareItem(url: z) } }
+                            Button("Partager") { if let z = engine.zip(visit.url) { share = ShareItem(url: z) } }
                                 .disabled(engine.running)
                         }
                     }

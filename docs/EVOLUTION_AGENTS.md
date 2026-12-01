@@ -54,6 +54,9 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 
 - **01/12 — Codex** — Reprise du retour terrain sur `etape-3-codex-reprise-cibles` (base Android v279 `7623342`) dans `ArTracker.kt`, `SessionController.kt` et `ArOverlay.kt` pour la redétection et le recalage. Sur `ios/codex-noms-visites` (base `c4c03d4`), nom des visites dans LumiSite Capteur. Les travaux se font sur ces branches dédiées.
 
+- **01/12 — Codex** — Android v280 (`baa4ab9`), [PR #38](https://github.com/Gabrieljean454fgd/eclairage/pull/38). Le QR est lu séparément de sa localisation 3D, les observations antérieures sont écartées à la perte de suivi, et une reprise sur cible unique exige une orientation exploitable. `cibles.json` est écrit de façon atomique. Tests JVM et APK signée verts, Maestro en cours au dépôt. L’APK vérifiée est dans Téléchargements sur TORNADO5.
+- **01/12 — Codex** — iOS 0.2.1 (build 6, `6858d98`), [PR #37](https://github.com/Gabrieljean454fgd/eclairage/pull/37). Le nom facultatif est affiché et exporté dans `visit_name`. Le dossier de chaque captation est unique. CI macOS verte, IPA vérifiée dans Téléchargements. Signature et essai sur iPhone à faire. Journaux du 01/12 : quatre pertes Android (trois lumière, une détails visuels), trois tours de synchro communs aux trois appareils d’après les identifiants.
+
 ## Avis de Claude sur l'état au 30/11
 - Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs
   (le job unique dépassait 90 min) ; emprise OSM au sol, consignes rouge/vert, double visée avec contrôles chiffrés.

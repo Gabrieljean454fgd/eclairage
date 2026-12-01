@@ -911,7 +911,6 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
     // build 199 point 1e: Session > Synchro reads the same NearbyMesh.state as Accueil > Sync.
     val mesh by NearbyMesh.state.collectAsState()
     val meshNow = rememberMeshNowNs()
-    NearbyMeshSection(activity, mesh, meshNow, c)
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -948,9 +947,6 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
             result = "Top de l'Accueil (il y a $ageMin min) enregistré dans cette visite : ${(n - 1).coerceAtLeast(0)} autre(s) appareil(s) entendu(s)."
         }
     }
-    Text("Synchronisation : touchez « Synchroniser » sur tous les appareils à quelques secondes d'intervalle. Chacun écoute ${AudioSync.WINDOW_MS / 1000} s et émet son chirp (2–6 kHz, 60 ms) suivi de son identifiant.", style = MaterialTheme.typography.labelLarge)
-    Text("L'enregistrement audio (WAV) est toujours gardé dans le dossier de la session.", style = MaterialTheme.typography.bodySmall)
-    OutlinedTextField(label, { label = it.uppercase().take(12) }, label = { Text("Code de synchro (généré, facultatif)") }, singleLine = true, modifier = Modifier.testTag("session_synchro_code_de_synchro_genere_facultati"))
     Button(enabled = !busy, onClick = {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { micLauncher.launch(Manifest.permission.RECORD_AUDIO); return@Button }
         busy = true; cale = null; result = "Écoute et émission en cours…"
@@ -980,6 +976,11 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
     }
     // Locally only "heard" is known; "Calé" needs the other journal (SyncReciprocity, shown after import).
     cale?.let { n -> Text(if (n >= 2) "Entendu (${n - 1} autre(s)), à confirmer" else "Non calé", color = if (n >= 2) Color(0xFFE65100) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium) }
+    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    NearbyMeshSection(activity, mesh, meshNow, c)
+    Text("Synchronisation : touchez « Synchroniser » sur tous les appareils à quelques secondes d'intervalle. Chacun écoute ${AudioSync.WINDOW_MS / 1000} s et émet son chirp (2–6 kHz, 60 ms) suivi de son identifiant.", style = MaterialTheme.typography.labelLarge)
+    Text("L'enregistrement audio (WAV) est toujours gardé dans le dossier de la session.", style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(label, { label = it.uppercase().take(12) }, label = { Text("Code de synchro (généré, facultatif)") }, singleLine = true, modifier = Modifier.testTag("session_synchro_code_de_synchro_genere_facultati"))
     TextButton({ secours = !secours }, modifier = Modifier.testTag("session_synchro_code_du_top_manuel_meme")) { Text(if (secours) "Masquer le secours" else "Secours…") }
     if (secours) {
         OutlinedTextField(code, { code = it.uppercase().take(12) }, label = { Text("Code du top manuel (même code partout)") }, singleLine = true, modifier = Modifier.testTag("session_synchro_code_du_top_manuel_meme_2"))
@@ -988,7 +989,6 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
     // v176d D6: « Estimer l'écart avec l'export d'un autre appareil » removed from the field screen (desktop post-processing).
     val st by c.state.collectAsState()
     Text("Événements de synchro : " + st.events.filterIsInstance<SyncEvent>().joinToString { "${it.syncCode}/${it.method}" }.ifEmpty { "aucun" }, style = MaterialTheme.typography.bodySmall)
-    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 /**

@@ -1337,6 +1337,26 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return "Calibré · résidu %.2f m%s".format(cal.residualM ?: 0.0, cal.measuredScale?.let { " · échelle %.3f".format(it) } ?: "")
     }
 
+    private val adoptedRounds = mutableSetOf<String>()
+
+    /** Marque un top déjà enregistré dans cette visite (lancé depuis Saisie > Synchro). */
+    fun markRoundAdopted(id: String?) { if (id != null) synchronized(adoptedRounds) { adoptedRounds.add(id) } }
+
+    /**
+     * Terrain 01/12 : un top lancé depuis l'Accueil (avant d'ouvrir la saisie) n'était pas écrit dans la visite.
+     * On reprend le dernier top du maître s'il date de moins de [maxAgeMin] min : même horloge monotone (elapsedRealtimeNanos),
+     * donc les instants des chirps restent valables dans la base de temps de la visite. Retourne le nombre d'identifiants, ou null.
+     */
+    fun adoptMeshRound(maxAgeMin: Int = 20): Pair<Int, Long>? {
+        val lr = app.lumisite.android.sync.NearbyMesh.lastRound ?: return null
+        val ageNs = app.lumisite.android.data.AndroidClock.monotonicNs() - lr.atMonoNs
+        if (ageNs < 0 || ageNs > maxAgeMin * 60_000_000_000L) return null
+        synchronized(adoptedRounds) { if (!adoptedRounds.add(lr.id)) return null }
+        if (syncEvents().any { it.emitCounter == lr.counter && it.label == "ACCUEIL" }) return null
+        lr.wav?.takeIf { it.isFile }?.let { w -> runCatching { w.copyTo(java.io.File(sessionDir(), "sync_ACCUEIL_${w.name}"), overwrite = true) } }
+        return syncRound("ACCUEIL", lr.round, lr.counter) to ageNs / 60_000_000_000L
+    }
+
     fun syncEvents() = _state.value.events.filterIsInstance<SyncEvent>()
     fun deviceId() = header.device.id
     fun timeBaseId() = stamps.timeBase.id

@@ -483,6 +483,11 @@ object NearbyMesh {
     /** Master is running a Nearby synchro (Session > Synchroniser then also asks every slave to emit). */
     val masterActive: Boolean get() = master != null
 
+    /** Dernier top lancé par ce maître (Accueil ou Saisie) : repris dans la visite ouverte ensuite (même horloge monotone). */
+    data class LastRound(val id: String, val round: AudioSync.Round, val counter: Int, val atMonoNs: Long, val wav: File?)
+    @Volatile var lastRound: LastRound? = null
+        private set
+
     /**
      * Blocking (call off the main thread): sends SyncRound to every connected slave, then runs the master's own round
      * ([wav] kept) and matches the slaves' answers (BeepBeep, core SyncRoundCalc). Returns the master's own round.
@@ -504,6 +509,7 @@ object NearbyMesh {
         }
         synchronized(lock) {
             master?.let { logs(it.onOwnRound(roundId, "%04X".format(ownId(ctx)), heard(r), now())) }
+            lastRound = LastRound(roundId, r, counter, now(), wav ?: dir?.let { File(it, "top_${roundId}.wav") })
             _state.update { it.copy(roundBusy = false, round = "Maître : ${heard(r).size} chirp(s) identifié(s). Résultat par téléphone ci-dessous.") }
             publish()
         }

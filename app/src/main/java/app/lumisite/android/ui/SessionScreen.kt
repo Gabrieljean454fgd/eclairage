@@ -941,6 +941,13 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
     var label by remember { mutableStateOf("S" + java.text.SimpleDateFormat("HHmm", java.util.Locale.ROOT).format(java.util.Date())) }
     var secours by remember { mutableStateOf(false) }
     var cale by remember { mutableStateOf<Int?>(null) }
+    // Terrain 01/12 : reprendre dans la visite le top lancé depuis l'Accueil juste avant (sinon il fallait le refaire).
+    LaunchedEffect(mesh.master?.allSynced, mesh.roundBusy, busy) {
+        if (!mesh.roundBusy && !busy) c.adoptMeshRound()?.let { (n, ageMin) ->
+            cale = n
+            result = "Top de l'Accueil (il y a $ageMin min) enregistré dans cette visite : ${(n - 1).coerceAtLeast(0)} autre(s) appareil(s) entendu(s)."
+        }
+    }
     Text("Synchronisation : touchez « Synchroniser » sur tous les appareils à quelques secondes d'intervalle. Chacun écoute ${AudioSync.WINDOW_MS / 1000} s et émet son chirp (2–6 kHz, 60 ms) suivi de son identifiant.", style = MaterialTheme.typography.labelLarge)
     Text("L'enregistrement audio (WAV) est toujours gardé dans le dossier de la session.", style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(label, { label = it.uppercase().take(12) }, label = { Text("Code de synchro (généré, facultatif)") }, singleLine = true, modifier = Modifier.testTag("session_synchro_code_de_synchro_genere_facultati"))
@@ -956,6 +963,7 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
                     val wav = File(c.sessionDir(), "sync_${label}_${System.currentTimeMillis()}.wav")
                     // v176d: with Accueil > Sync running as master, every slave is asked over Nearby to listen and emit too.
                     val r = if (app.lumisite.android.sync.NearbyMesh.masterActive) app.lumisite.android.sync.NearbyMesh.masterRound(activity, counter, wav)
+                        .also { c.markRoundAdopted(app.lumisite.android.sync.NearbyMesh.lastRound?.id) }
                         else AudioSync.round(AudioSync.WINDOW_MS, kotlin.random.Random.nextInt(AudioSync.EMIT_MIN_MS, AudioSync.EMIT_MAX_MS),
                         c.ownSyncId(), counter, wav, AudioSync.unprocessedSupported(activity))
                     val n = c.syncRound(label, r, counter); cale = n

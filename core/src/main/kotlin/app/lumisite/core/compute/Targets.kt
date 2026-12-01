@@ -53,4 +53,24 @@ object Targets {
         val mean = recent.reduce { a, b -> a + b } * (1.0 / recent.size)
         return mean.takeIf { recent.all { it.distanceTo(mean) <= STABLE_SPREAD_M } }
     }
+
+    /** Observations consécutives du même QR dans le même repère AR. */
+    class Sightings {
+        private val centers = ArrayDeque<Pair<Long, V3>>()
+        private var id: String? = null
+
+        fun clear() {
+            centers.clear()
+            id = null
+        }
+
+        fun add(id: String, center: V3, nowMs: Long): V3? {
+            if (id != this.id) clear()
+            this.id = id
+            while (centers.firstOrNull()?.let { nowMs - it.first > 1_500 } == true) centers.removeFirst()
+            if (centers.size == 6) centers.removeFirst()
+            centers.addLast(nowMs to center)
+            return stable(centers.map { it.second })
+        }
+    }
 }

@@ -29,9 +29,16 @@ class ControlPointPolicyPerteSuiviTest {
         assertEquals(listOf("cp-1", "cp-2"), ControlPointPolicy.previous(journal).map { it.id })
     }
 
-    @Test fun oneSinglePointAfterALossKeepsTheOldCalibration() {
+    @Test fun oneSinglePointAfterALossIsNeverMixedWithTheOldOnes() {
+        // Terrain 01/12 : C03 seule revue après la perte, mélangée aux 5 anciens points → saut de 3 m.
         val journal = listOf(point("cp-1"), point("cp-2"), lost(), point("cp-3"))
-        assertEquals(listOf("cp-1", "cp-2", "cp-3"), ControlPointPolicy.active(journal).map { it.id })
+        assertEquals(listOf("cp-3"), ControlPointPolicy.active(journal).map { it.id })
+        assertEquals(listOf("cp-1", "cp-2"), ControlPointPolicy.previous(journal).map { it.id })
+    }
+
+    @Test fun aLossWithoutNewPointKeepsTheOldCalibration() {
+        val journal = listOf(point("cp-1"), point("cp-2"), lost())
+        assertEquals(listOf("cp-1", "cp-2"), ControlPointPolicy.active(journal).map { it.id })
     }
 
     @Test fun aDegradedTrackingDoesNotCutTheWindow() {

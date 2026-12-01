@@ -19,7 +19,9 @@ object ControlPointPolicy {
      * Début de la fenêtre courante : après le dernier [TimeBaseAdded] (reprise) et, retour terrain du 30/11, après la dernière
      * perte de suivi ARCore ([TrackingState.LOST]) suivie d'au moins [MIN_POINTS_AFTER_LOSS] points encore valides.
      * À la reprise du suivi, ARCore peut recaler son repère (≈ 40° le 30/11) : mélanger les points d'avant et d'après donnait
-     * un résidu de 5,73 m. Tant que moins de 2 points ont été repris, l'ancien calibrage reste utilisé.
+     * un résidu de 5,73 m. Terrain du 01/12 : avec la règle « 2 points », une seule cible revue après la perte était mélangée
+     * aux anciens points (saut de 3 m) → dès le 1er point repris, la fenêtre repart (cible = position + orientation enregistrées,
+     * sinon rotation précédente conservée). Sans aucun point repris, l'ancien calibrage reste affiché.
      */
     private fun windowStart(events: List<SessionEvent>): Int {
         val resume = events.indexOfLast { it is TimeBaseAdded } + 1
@@ -35,7 +37,7 @@ object ControlPointPolicy {
         return resume
     }
 
-    const val MIN_POINTS_AFTER_LOSS = 2
+    const val MIN_POINTS_AFTER_LOSS = 1
 
     /** Événements du repère AR courant (voir [windowStart]). */
     fun currentWindow(events: List<SessionEvent>): List<SessionEvent> = events.subList(windowStart(events), events.size)

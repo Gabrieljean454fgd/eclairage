@@ -661,8 +661,10 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val site = e.observation.reference.site
         // v176c: AR side = the point aimed at with the reticle (its anchor once ARCore reports it), else the phone pose.
         val local = anchorPoses[e.id]?.let { PoseGeometry.plane(it) } ?: e.aimSession?.let { Vec2(it[0], -it[2]) } ?: PoseGeometry.plane(pose)
+        val targetRot = app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { id -> savedTargets()[id]?.yawMapRad }
+            ?.let { ym -> targetAxisYaw[e.id]?.let { yl -> Angles.wrapPi(ym - yl) } }
         return ControlPoint(e.id, e.t.monotonicNs, local, Vec2(site.e, site.n), e.kind == "RELOCALIZATION",
-            e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) }, forced = e.forcedCause != null)
+            e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) } ?: targetRot, forced = e.forcedCause != null)
     }
 
     fun controlRows(kind: String): List<ControlRow> {
@@ -705,6 +707,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         // 30/11 : le repère porte le numéro de la cible (« Cible C07 ») dans le tableau de calibrage et le journal.
         val refUsed = target?.let { ref.copy(label = "Cible ${it.id}") } ?: ref
         if (target != null) DiagLog.i("CIBLE", "point $kind pris sur la cible ${target.id} (centre du QR) → plan (%.2f, %.2f)".format(java.util.Locale.ROOT, ref.site.e, ref.site.n))
+        // Terrain 01/12 : « Recaler » touché 4 fois au même point de carte → 4 points identiques. Un recalage au même point
+        // (< 0,3 m sur le plan) remplace le précédent.
+        if (reloc) activeControlEvents().filter { it.kind == "RELOCALIZATION" && it.forcedCause == null &&
+                kotlin.math.hypot(it.observation.reference.site.e - ref.site.e, it.observation.reference.site.n - ref.site.n) < 0.3 }
+            .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
         // Paquet v6: same map point reused, or contradictory pair (phone ~still, map points far apart), refused before recording.
         val active = activeControlEvents()
         val cand = ControlPoint("nouveau", stamps.now().monotonicNs, PoseGeometry.plane(aimed ?: pose), Vec2(ref.site.e, ref.site.n), reloc)
@@ -721,6 +728,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), kind, LocalObservation(pose, refUsed), headingDeg, headingSource,
             aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
         record(e)
+        if (target != null) { axisYaw(target.xAxis)?.let { targetAxisYaw[e.id] = it }; registerTarget(target.id, ref.site) }
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }).joinToString(" · ").ifBlank { null })
     }
@@ -728,6 +736,57 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     // ---- Cibles imprimées : enregistrement et recalage automatique (retour terrain du 30/11) ----
 
     private val targetFixNs = HashMap<String, Long>()
+
+    /** Terrain 01/12 : « il faut sauvegarder le calage des cibles ». Position plan + orientation plan de l'axe x du QR. */
+    data class SavedTarget(val id: String, val e: Double, val n: Double, val yawMapRad: Double?, val rmsM: Double?)
+    /** Orientation (rad, repère plan local AR (x, -z)) de l'axe x du QR au moment de chaque point pris sur une cible. */
+    private val targetAxisYaw = HashMap<String, Double>()
+    private var savedTargetsCache: LinkedHashMap<String, SavedTarget>? = null
+    private fun targetsFile() = java.io.File(sessionDir(), "cibles.json")
+
+    fun savedTargets(): Map<String, SavedTarget> = savedTargetsCache ?: LinkedHashMap<String, SavedTarget>().also { m ->
+        runCatching {
+            val f = targetsFile()
+            if (f.isFile) org.json.JSONObject(f.readText()).let { o ->
+                o.keys().forEach { k -> val t = o.getJSONObject(k)
+                    m[k] = SavedTarget(k, t.getDouble("e"), t.getDouble("n"), t.optDouble("yawMapRad").takeIf { !it.isNaN() }, t.optDouble("rmsM").takeIf { !it.isNaN() }) }
+            }
+        }
+        savedTargetsCache = m
+    }
+
+    private fun saveTarget(t: SavedTarget) {
+        val m = LinkedHashMap(savedTargets()); m[t.id] = t; savedTargetsCache = m
+        runCatching {
+            val o = org.json.JSONObject()
+            m.values.forEach { s -> o.put(s.id, org.json.JSONObject().put("e", s.e).put("n", s.n).apply { s.yawMapRad?.let { put("yawMapRad", it) }; s.rmsM?.let { put("rmsM", it) } }) }
+            targetsFile().writeText(o.toString(2))
+        }
+    }
+
+    /** Une cible posée sur le plan (calibrage ou recalage manuel) : position enregistrée ; orientation gardée si elle n'a pas bougé. */
+    private fun registerTarget(id: String, site: Enu) {
+        val old = savedTargets()[id]
+        val same = old != null && kotlin.math.hypot(old.e - site.e, old.n - site.n) < 0.3
+        saveTarget(SavedTarget(id, site.e, site.n, if (same) old!!.yawMapRad else null, if (same) old!!.rmsM else null))
+    }
+
+    private fun axisYaw(a: app.lumisite.core.compute.V3): Double? =
+        if (kotlin.math.hypot(a.x, a.z) < 0.3) null else kotlin.math.atan2(-a.z, a.x)
+
+    /** Après un calcul fiable (>= 2 points, résidu <= 0,5 m), l'orientation plan de chaque cible du calcul est sauvegardée. */
+    private fun learnTargetYaws(sol: app.lumisite.core.position.Solution, tr: Similarity2D, evs: List<ControlPointEvent>) {
+        if (evs.size < 2 || sol.rmsM > 0.5) return
+        evs.forEach { e ->
+            val id = app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource) ?: return@forEach
+            val yl = targetAxisYaw[e.id] ?: return@forEach
+            if ((sol.residualsM[e.id] ?: 9.0) > 0.5 || e.id in sol.rejected) return@forEach
+            val s = savedTargets()[id] ?: return@forEach
+            if (s.yawMapRad != null && (s.rmsM ?: 9.0) <= sol.rmsM) return@forEach
+            saveTarget(s.copy(yawMapRad = Angles.wrapPi(tr.rotationRad + yl), rmsM = sol.rmsM))
+            DiagLog.i("CIBLE", "orientation de la cible $id sauvegardée (résidu %.2f m)".format(java.util.Locale.ROOT, sol.rmsM))
+        }
+    }
     private val movedLogNs = HashMap<String, Long>()
 
     /** Cibles enregistrées : points de calibrage pris sur une cible (aimSource « TARGET:Cxx ») → position plan (le plus récent). */
@@ -735,8 +794,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val ev = _state.value.events
         val removed = ev.filterIsInstance<ControlPointRemoved>().mapTo(HashSet()) { it.pointId }
         val out = LinkedHashMap<String, Enu>()
-        ev.filterIsInstance<ControlPointEvent>().filter { it.kind == "CALIBRATION" && it.id !in removed }
+        ev.filterIsInstance<ControlPointEvent>().filter { (it.kind == "CALIBRATION" || it.forcedCause == null) && it.id !in removed }
             .forEach { e -> app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { out[it] = e.observation.reference.site } }
+        savedTargets().values.forEach { out[it.id] = Enu(it.e, it.n) }
         return out
     }
 
@@ -756,8 +816,10 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val now = stamps.now().monotonicNs
         val lastFix = targetFixNs[t.id] ?: 0L
         if (now - lastFix < 15_000_000_000L) return
-        val lostSince = st.events.any { it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > lastFix }
-        if (dev > app.lumisite.core.compute.Targets.MOVED_THRESHOLD_M) {
+        // Terrain 01/12 : après une perte, le repère ARCore a pu sauter de plusieurs mètres → la cible paraissait « déplacée ».
+        val lastPointNs = activeControlEvents().maxOfOrNull { it.t.monotonicNs } ?: 0L
+        val lostSince = st.events.any { it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > maxOf(lastFix, lastPointNs) }
+        if (!lostSince && dev > app.lumisite.core.compute.Targets.MOVED_THRESHOLD_M) {
             // Cible réutilisée ailleurs (ou calibrage faux) : on ne recale pas dessus ; la recalibrer l'enregistre à sa nouvelle place.
             if (now - (movedLogNs[t.id] ?: 0L) > 10_000_000_000L) {
                 movedLogNs[t.id] = now
@@ -779,6 +841,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val why = if (lostSince) "après une perte de suivi" else "écart %.2f m".format(java.util.Locale.FRANCE, dev)
         DiagLog.i("CIBLE", "recalage automatique sur la cible ${t.id} ($why)")
         record(e)
+        axisYaw(t.xAxis)?.let { targetAxisYaw[e.id] = it }
         ar.requestAnchor(e.id, aimed, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, before, null, "recalage automatique sur la cible ${t.id}")
         _state.update { it.copy(message = "Recalage automatique sur la cible ${t.id} ($why).") }
@@ -984,6 +1047,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             " Attention : point ${evs.indexOfFirst { it.id == worst.key } + 1} à " + "%.2f".format(java.util.Locale.FRANCE, worst.value) + " m (> 0,5 m), excluez-le ou revisez-le." else ""
         val summary = "${pts.size} point(s), ${sol.rejected.size} rejeté(s), résidu RMS " + "%.2f".format(sol.rmsM) + " m (${sol.method})" + alert
         _state.update { it.copy(controlSolution = sol) }
+        runCatching { learnTargetYaws(sol, tr, evs.filter { it.id !in sol.rejected }) }
         if (trigger?.kind == "RELOCALIZATION" && before != null) {
             val local = PoseGeometry.plane(observationNow(trigger).pose!!); val b = before.transform.apply(local); val a = tr.apply(local)
             record(RelocalizationEvent(Ids.new("rel"), now, trigger.observation, Enu(b.x, b.y), Enu(a.x, a.y), (a - b).norm(), before.transform, tr,

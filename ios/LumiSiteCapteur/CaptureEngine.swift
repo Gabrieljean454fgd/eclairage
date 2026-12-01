@@ -214,22 +214,31 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
 
     /// Joue le signal LumiSite « chirp + identifiant » (`IdFrame.signal` Android, protocole lumisite-chirp-id/1) :
     /// chirp 2 → 6 kHz 60 ms (Hann), 20 ms de blanc, 32 bits FSK 7 / 8,5 kHz de 10 ms (id 16 bits, compteur, somme de contrôle).
-    func emitChirp(counter: Int? = nil, roundId: String? = nil) {
+    @discardableResult
+    func emitChirp(counter: Int? = nil, roundId: String? = nil) -> Bool {
         do {
+            // Hors captation, la session audio par défaut est muette en mode silencieux et peut sortir à l'écouteur :
+            // on force le haut-parleur (lecture seule, mélangée aux autres sons) pour que le maître entende le top.
+            if !running {
+                let s = AVAudioSession.sharedInstance()
+                try s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try s.setActive(true)
+            }
             let c = counter ?? (chirpCounter + 1)
             let p = try AVAudioPlayer(data: Self.wav(Self.idSignal(id: acousticId, counter: c)))
             p.volume = 1.0
             p.prepareToPlay()
             chirpCounter = c
             let t = MonoClock.nowNs()
-            guard p.play() else { return }
+            guard p.play() else { lastError = "Top de synchro : lecture audio refusée"; return false }
             player = p
             var v: [String: Any] = ["chirp_id": "\(acousticHex)-\(c)", "counter": c, "f0_hz": 2000, "f1_hz": 6000, "duration_ms": 60,
                                     "write_t_mono_ns": t, "emitter_hex": acousticHex, "protocol": "lumisite-chirp-id/1"]
             if let roundId { v["round_id"] = roundId }
             writer?.write(type: "audio.chirp_emit", tMonoNs: t, v: v)
             chirps += 1
-        } catch { lastError = "Top de synchro impossible : \(error.localizedDescription)" }
+            return true
+        } catch { lastError = "Top de synchro impossible : \(error.localizedDescription)"; return false }
     }
 
     static func idSignal(id: Int, counter: Int, rate: Double = 48_000) -> [Float] {

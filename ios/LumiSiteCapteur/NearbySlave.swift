@@ -189,7 +189,8 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
                 guard let self else { return }
-                self.engine?.emitChirp(counter: counter, roundId: roundId)
+                let ok = self.engine?.emitChirp(counter: counter, roundId: roundId) ?? false
+                self.log(ok ? "chirp émis (montez le volume si le maître ne l'entend pas)" : "chirp NON émis : \(self.engine?.lastError ?? "moteur absent")")
                 self.send(["type": "sync_result", "roundId": roundId, "emitterHex": self.engine?.acousticHex ?? "0000", "heard": [Any](),
                            "timeBaseId": self.timeBaseId], order: ["type", "roundId", "emitterHex", "heard", "timeBaseId"])
             }

@@ -1,7 +1,7 @@
 # Génération de la carte
 
-- Branche source : `etape-3-codex-contours-ar-30-nov`
-- Commit source : `ddea3b2cd0270ede1e53a2e2bfc10fb944f4c91f`
+- Branche source : `etape-3-codex-reprise-cibles`
+- Commit source : `818c0856524957eabe1cf830ba909a713dcba813`
 - Version de Graphify : `0.9.112` (paquet PyPI `graphifyy`, dépôt [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify), licence Apache-2.0)
 - Commandes : `graphify extract . --code-only --out <répertoire> --exclude build/ --exclude .gradle/ --exclude docs/graphify/` puis `graphify cluster-only <répertoire> --no-label`
 - Exclusions : `build/`, `.gradle/`, `docs/graphify/` (en plus de ce que `.gitignore` ignore déjà)

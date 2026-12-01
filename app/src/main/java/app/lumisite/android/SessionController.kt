@@ -17,6 +17,7 @@ import app.lumisite.core.position.CalibrationQuality
 import app.lumisite.core.position.ControlPointCheck
 import app.lumisite.core.position.TwoMarkerRecal
 import android.content.Context
+import android.util.AtomicFile
 import app.lumisite.android.capture.ArTracker
 import app.lumisite.android.capture.GpsRecorder
 import app.lumisite.android.capture.SensorRecorder
@@ -743,25 +744,37 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Orientation (rad, repère plan local AR (x, -z)) de l'axe x du QR au moment de chaque point pris sur une cible. */
     private val targetAxisYaw = HashMap<String, Double>()
     private var savedTargetsCache: LinkedHashMap<String, SavedTarget>? = null
-    private fun targetsFile() = java.io.File(sessionDir(), "cibles.json")
+    private fun targetsFile() = AtomicFile(java.io.File(sessionDir(), "cibles.json"))
 
     fun savedTargets(): Map<String, SavedTarget> = savedTargetsCache ?: LinkedHashMap<String, SavedTarget>().also { m ->
         runCatching {
-            val f = targetsFile()
-            if (f.isFile) org.json.JSONObject(f.readText()).let { o ->
+            org.json.JSONObject(targetsFile().readFully().toString(Charsets.UTF_8)).let { o ->
                 o.keys().forEach { k -> val t = o.getJSONObject(k)
                     m[k] = SavedTarget(k, t.getDouble("e"), t.getDouble("n"), t.optDouble("yawMapRad").takeIf { !it.isNaN() }, t.optDouble("rmsM").takeIf { !it.isNaN() }) }
             }
+        }.onFailure {
+            if (it !is java.io.FileNotFoundException) DiagLog.e("CIBLE", "Lecture du calage des cibles impossible", it)
         }
         savedTargetsCache = m
     }
 
-    private fun saveTarget(t: SavedTarget) {
-        val m = LinkedHashMap(savedTargets()); m[t.id] = t; savedTargetsCache = m
-        runCatching {
+    private fun saveTarget(t: SavedTarget): Boolean {
+        val m = LinkedHashMap(savedTargets()).apply { put(t.id, t) }
+        val file = targetsFile()
+        var stream: java.io.FileOutputStream? = null
+        return try {
             val o = org.json.JSONObject()
             m.values.forEach { s -> o.put(s.id, org.json.JSONObject().put("e", s.e).put("n", s.n).apply { s.yawMapRad?.let { put("yawMapRad", it) }; s.rmsM?.let { put("rmsM", it) } }) }
-            targetsFile().writeText(o.toString(2))
+            val output = file.startWrite()
+            stream = output
+            output.write(o.toString(2).toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+            savedTargetsCache = m
+            true
+        } catch (e: Exception) {
+            stream?.let { file.failWrite(it) }
+            DiagLog.e("CIBLE", "Impossible de sauvegarder le calage de ${t.id}", e)
+            false
         }
     }
 
@@ -784,8 +797,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             if ((sol.residualsM[e.id] ?: 9.0) > 0.5 || e.id in sol.rejected) return@forEach
             val s = savedTargets()[id] ?: return@forEach
             if (s.yawMapRad != null && (s.rmsM ?: 9.0) <= sol.rmsM) return@forEach
-            saveTarget(s.copy(yawMapRad = Angles.wrapPi(tr.rotationRad + yl), rmsM = sol.rmsM))
-            DiagLog.i("CIBLE", "orientation de la cible $id sauvegardée (résidu %.2f m)".format(java.util.Locale.ROOT, sol.rmsM))
+            if (saveTarget(s.copy(yawMapRad = Angles.wrapPi(tr.rotationRad + yl), rmsM = sol.rmsM))) {
+                DiagLog.i("CIBLE", "orientation de la cible $id sauvegardée (résidu %.2f m)".format(java.util.Locale.ROOT, sol.rmsM))
+            }
         }
     }
     private val movedLogNs = HashMap<String, Long>()

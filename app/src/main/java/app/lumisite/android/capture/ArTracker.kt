@@ -245,6 +245,8 @@ class ArTracker(
     }
 
     fun pause() {
+        targetRead.value = null
+        resetTargetSightings = true
         // Flash back to OFF in the config too, otherwise ARCore relights it on resume while the UI says "off".
         session?.let { s -> runCatching { applyTorchInternal(s, false) } }
         torchOn.value = false
@@ -379,26 +381,42 @@ class ArTracker(
     /** Dernière détection stable d'une cible : centre et axe x du QR dans le repère de session ARCore. */
     data class TargetSeen(val id: String, val center: V3, val xAxis: V3, val sizeM: Double, val seenMs: Long)
 
-    /** Cibles vues récemment (stables), par identifiant ; lues par SessionController (calibrage, recalage automatique). */
-    val targets = MutableStateFlow<Map<String, TargetSeen>>(emptyMap())
+    /** Un QR peut être lu avant qu'ARCore puisse le situer en 3D. */
+    enum class TargetPhase { WAITING_FOR_TRACKING, WAITING_FOR_GEOMETRY, STABILIZING, LOCALIZED }
+    data class TargetRead(val id: String, val phase: TargetPhase, val seen: TargetSeen? = null)
+    val targetRead = MutableStateFlow<TargetRead?>(null)
     @Volatile var targetsEnabled = true
+    @Volatile private var resetTargetSightings = false
     private var lastTargetScanMs = 0L
+    private var lastTargetFrameNs = 0L
     private var lastTargetLogMs = 0L
-    private val targetSamples = HashMap<String, ArrayDeque<V3>>()
+    private val targetSightings = app.lumisite.core.compute.Targets.Sightings()
     private val qrReader = com.google.zxing.qrcode.QRCodeReader()
     private val qrHints = mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true)
 
-    /** Cible visible maintenant (vue il y a moins de [maxAgeMs]) ; la plus récente s'il y en a plusieurs. */
+    /** Dernière cible visible et située dans le repère AR courant. */
     fun visibleTarget(maxAgeMs: Long = 1_500): TargetSeen? {
         val now = SystemClock.elapsedRealtime()
-        return targets.value.values.filter { now - it.seenMs <= maxAgeMs }.maxByOrNull { it.seenMs }
+        return targetRead.value?.seen?.takeIf { now - it.seenMs <= maxAgeMs }
     }
 
     /** ≈ 2,5 Hz : QR lu dans l'image CPU (luminance, demi-résolution), ses 3 motifs de repérage projetés sur les plans / la profondeur. */
-    private fun detectTargets(frame: Frame, nowMs: Long) {
-        if (!targetsEnabled || nowMs - lastTargetScanMs < 400) return
+    private fun detectTargets(frame: Frame, nowMs: Long, state: TrackingState) {
+        val tracking = state == TrackingState.TRACKING
+        if (resetTargetSightings || !tracking || !targetsEnabled) {
+            resetTargetSightings = false
+            targetSightings.clear()
+            if (targetRead.value?.seen != null) targetRead.value = null
+        }
+        if (!targetsEnabled || state == TrackingState.STOPPED) {
+            targetRead.value = null
+            return
+        }
+        val frameNs = frame.timestamp
+        if (nowMs - lastTargetScanMs < 400 || frameNs == 0L || frameNs == lastTargetFrameNs) return
         lastTargetScanMs = nowMs
         val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
+        lastTargetFrameNs = frameNs
         val step = 2
         val result = try {
             val pl = img.planes[0]; val buf = pl.buffer; val rs = pl.rowStride; val ps = pl.pixelStride
@@ -409,16 +427,29 @@ class ArTracker(
             runCatching { qrReader.decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(src)), qrHints) }.getOrNull()
         } finally { runCatching { img.close() } }
         qrReader.reset()
-        val r = result ?: return
-        val id = app.lumisite.core.compute.Targets.parse(r.text) ?: return
-        val pts = r.resultPoints ?: return
-        if (pts.size < 3) return
-        val world = pts.take(3).map { p -> hitAtImagePixel(frame, p.x * step, p.y * step) ?: return }
-        val pose = app.lumisite.core.compute.Targets.pose(world[0], world[1], world[2]) ?: return
-        val q = targetSamples.getOrPut(id) { ArrayDeque() }
-        q.addLast(pose.center); while (q.size > 6) q.removeFirst()
-        val center = app.lumisite.core.compute.Targets.stable(q.toList()) ?: return
-        targets.value = targets.value + (id to TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs))
+        val id = app.lumisite.core.compute.Targets.parse(result?.text)
+        if (id == null) {
+            targetRead.value = null
+            return
+        }
+        if (!tracking) {
+            if (targetRead.value?.phase != TargetPhase.WAITING_FOR_TRACKING || targetRead.value?.id != id)
+                DiagLog.i("CIBLE", "QR $id lu, suivi AR indisponible")
+            targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_TRACKING)
+            return
+        }
+        val world = result?.resultPoints.orEmpty().take(3).mapNotNull { p -> hitAtImagePixel(frame, p.x * step, p.y * step) }
+        val pose = if (world.size == 3) app.lumisite.core.compute.Targets.pose(world[0], world[1], world[2]) else null
+        if (pose == null) {
+            if (targetRead.value?.phase != TargetPhase.WAITING_FOR_GEOMETRY || targetRead.value?.id != id)
+                DiagLog.i("CIBLE", "QR $id lu, géométrie 3D indisponible")
+            targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY)
+            return
+        }
+        val center = targetSightings.add(id, pose.center, nowMs)
+        targetRead.value = if (center == null) TargetRead(id, TargetPhase.STABILIZING)
+            else TargetRead(id, TargetPhase.LOCALIZED, TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs))
+        if (center == null) return
         if (nowMs - lastTargetLogMs > 3_000) {
             lastTargetLogMs = nowMs
             DiagLog.i("CIBLE", "cible $id vue : centre (%.2f, %.2f, %.2f) côté %.2f m".format(java.util.Locale.ROOT, center.x, center.y, center.z, pose.sizeM))
@@ -555,7 +586,7 @@ class ArTracker(
             )
         } else null
         runCatching { updateAim(s, frame, state, reason) }.onFailure { aim.value = AimResult.NoTarget }
-        if (state == TrackingState.TRACKING) runCatching { detectTargets(frame, nowMs) }
+        runCatching { detectTargets(frame, nowMs, state) }.onFailure { targetRead.value = null }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
         // PAUSED/degraded; only STOPPED removes them. Plane outlines are only drawn while TRACKING (they would freeze too).

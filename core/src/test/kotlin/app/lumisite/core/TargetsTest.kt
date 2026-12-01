@@ -36,4 +36,26 @@ class TargetsTest {
         assertNotNull(Targets.stable(listOf(V3(0.0, 0.0, 0.0), V3(0.01, 0.0, 0.0), V3(0.0, 0.0, 0.02))))
         assertNull(Targets.stable(listOf(V3(0.0, 0.0, 0.0), V3(0.3, 0.0, 0.0), V3(0.0, 0.0, 0.02))))
     }
+
+    @Test fun trackingLossDiscardsSightingsInTheOldFrame() {
+        val sightings = Targets.Sightings()
+        val before = V3(0.0, 0.0, 0.0)
+        val after = V3(3.0, 0.0, 0.0)
+        repeat(3) { sightings.add("C03", before, it * 400L) }
+        sightings.clear()
+        assertNull(sightings.add("C03", after, 1_200))
+        assertNull(sightings.add("C03", after, 1_600))
+        assertEquals(after, sightings.add("C03", after, 2_000))
+    }
+
+    @Test fun staleSightingsDoNotCompleteANewDetection() {
+        val sightings = Targets.Sightings()
+        val center = V3(1.0, 0.0, -1.0)
+        sightings.add("C01", center, 0)
+        sightings.add("C01", center, 400)
+        assertNull(sightings.add("C01", center, 2_000))
+        assertNull(sightings.add("C01", center, 2_400))
+        assertEquals(center, sightings.add("C01", center, 2_800))
+        assertNull(sightings.add("C02", center, 3_200))
+    }
 }

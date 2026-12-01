@@ -107,7 +107,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         let header: [String: Any] = [
             "format": "LumiSite D9 captation", "role": "CAPTATION_ESCLAVE", "platform": "iOS",
             "device_id": deviceId, "model": d.model, "system": "\(d.systemName) \(d.systemVersion)", "name": d.name,
-            "app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?",
+            "app_version": AppVersion.text,
             "time_base": timeBase, "clock": "CLOCK_UPTIME_RAW (base CoreMotion)", "started_utc": ISO8601DateFormatter().string(from: Date()),
             "started_t_mono_ns": MonoClock.nowNs(),
         ]

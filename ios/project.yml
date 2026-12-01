@@ -5,8 +5,9 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
+    LUMISITE_COMMIT: "local"
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
 packages:
@@ -39,6 +40,7 @@ targets:
     info:
       path: LumiSiteCapteur/Info.plist
       properties:
+        LumiSiteCommit: $(LUMISITE_COMMIT)
         UIBackgroundModes: [audio, location, bluetooth-central]
         NSBonjourServices: [_6484204b097c._tcp]
         UIFileSharingEnabled: true

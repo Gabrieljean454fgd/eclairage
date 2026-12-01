@@ -18,6 +18,9 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Text("Version \(AppVersion.text)").font(.footnote.monospaced()).foregroundStyle(.secondary)
+                }
                 Section("Synchro (esclave)") {
                     Text(sync.stateText).font(.headline)
                         .foregroundStyle(sync.stateText.contains("connecté au maître") ? .green : .orange)

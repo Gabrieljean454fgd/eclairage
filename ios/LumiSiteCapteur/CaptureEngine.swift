@@ -10,6 +10,20 @@ struct RecordedVisit: Identifiable {
     let url: URL
     let name: String?
     var id: URL { url }
+
+    /// « 12-02 16h11m04s » (mois-jour, heure h, minute m, seconde s) lu dans le nom du dossier `yyyyMMdd-HHmmss-…` (demande du 02/12).
+    var stampText: String {
+        let p = url.lastPathComponent.split(separator: "-")
+        guard p.count >= 2, p[0].count == 8, p[1].count == 6 else { return url.lastPathComponent }
+        let d = Array(p[0]), t = Array(p[1])
+        return "\(d[4])\(d[5])-\(d[6])\(d[7]) \(t[0])\(t[1])h\(t[2])\(t[3])m\(t[4])\(t[5])s"
+    }
+    /// Nom de fichier ZIP : `LumiSite_iPhone_12-02_16h11m04s_<nom>_build285.zip`.
+    var zipName: String {
+        let s = stampText.replacingOccurrences(of: " ", with: "_")
+        let n = (name ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "[^A-Za-z0-9À-ÿ]+", with: "-", options: .regularExpression)
+        return "LumiSite_iPhone_\(s)" + (n.isEmpty ? "" : "_\(n)") + "_build\(AppVersion.build).zip"
+    }
 }
 
 private struct VisitHeader: Decodable {
@@ -28,6 +42,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var lastError: String?
     @Published private(set) var sessions: [RecordedVisit] = []
     @Published var nextVisitName = ""
+    /// Export ZIP en cours : 0…1 (nil = aucun). Le ZIP est écrit hors du fil principal, par blocs.
+    @Published var exportProgress: Double?
+    @Published var exportLabel = ""
     @Published private(set) var currentVisitName: String?
 
     private let motion = CMMotionManager()
@@ -489,6 +506,43 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     // MARK: - Partage
+
+    /// ZIP de la visite avec pourcentage (0 % dès le début). Rend l'URL du ZIP dans le dossier temporaire, ou nil en cas d'échec.
+    func exportZip(_ visit: RecordedVisit) async -> URL? {
+        guard exportProgress == nil else { return nil }
+        exportProgress = 0; exportLabel = visit.stampText
+        let dir = visit.url
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(visit.zipName)
+        let result: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
+            let fm = FileManager.default
+            try? fm.removeItem(at: dest)
+            guard let en = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return nil }
+            var files: [(String, URL, Int64)] = []
+            for case let u as URL in en {
+                let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                if v?.isRegularFile == true { files.append((String(u.path.dropFirst(dir.path.count + 1)), u, Int64(v?.fileSize ?? 0))) }
+            }
+            files.sort { $0.0 < $1.0 }
+            let total = max(1, files.reduce(Int64(0)) { $0 + $1.2 })
+            do {
+                let z = try ZipStoreWriter(url: dest)
+                var done: Int64 = 0
+                var lastPct = -1
+                for (name, url, size) in files {
+                    try z.add(name: name, file: url) { n in
+                        let pct = Int((done + n) * 100 / total)
+                        if pct != lastPct { lastPct = pct; Task { @MainActor in self.exportProgress = Double(pct) / 100 } }
+                    }
+                    done += size
+                }
+                try z.finish()
+                return dest
+            } catch { return nil }
+        }.value
+        exportProgress = nil
+        if result == nil { lastError = "Export impossible (espace disque ?)" }
+        return result
+    }
 
     /// Zip du dossier de session (NSFileCoordinator .forUploading), copié dans tmp pour le partage.
     func zip(_ dir: URL) -> URL? {

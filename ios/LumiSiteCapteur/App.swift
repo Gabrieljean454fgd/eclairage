@@ -84,17 +84,27 @@ struct ContentView: View {
                     ForEach(Array(sync.journal.prefix(60).enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
                 }
                 Section("Visites enregistrées") {
+                    if let p = engine.exportProgress {
+                        VStack(alignment: .leading) {
+                            Text("Export en cours : \(Int(p * 100)) %").font(.headline)
+                            ProgressView(value: p)
+                        }
+                    }
                     if engine.sessions.isEmpty { Text("Aucune").foregroundStyle(.secondary) }
                     ForEach(engine.sessions) { visit in
                         HStack {
                             VStack(alignment: .leading) {
                                 if let name = visit.name { Text(name) }
-                                Text(visit.url.lastPathComponent.split(separator: "-").prefix(2).joined(separator: "-"))
-                                    .font(.footnote.monospaced()).foregroundStyle(.secondary)
+                                Text(visit.stampText).font(.footnote.monospaced())
+                                Text("iPhone · build \(AppVersion.build)").font(.caption2).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Partager") { if let z = engine.zip(visit.url) { share = ShareItem(url: z) } }
-                                .disabled(engine.running)
+                            if engine.exportProgress != nil && engine.exportLabel == visit.stampText {
+                                Text("\(Int((engine.exportProgress ?? 0) * 100)) %").font(.footnote.monospacedDigit())
+                            } else {
+                                Button("Partager") { Task { if let z = await engine.exportZip(visit) { share = ShareItem(url: z) } } }
+                                    .disabled(engine.running || engine.exportProgress != nil)
+                            }
                         }
                     }
                 }

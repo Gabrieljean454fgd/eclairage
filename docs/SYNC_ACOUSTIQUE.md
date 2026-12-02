@@ -21,7 +21,7 @@ Durée totale : 60 + 20 + 320 = 400 ms. Implémentation propre, sans dépendance
 - **Corrélation normalisée** : `score(s) = |Σ x[s+k]·c[k]| / (‖x[s..s+M]‖·‖c‖)`, entre 0 et 1.
 - **Recherche** : balayage grossier au pas de 4 échantillons, puis affinage à l'échantillon près autour de chaque pic.
 - **Seuil** : `score ≥ 0,3` et `score / médiane(scores) ≥ 8` (`snr`).
-- **Pics retenus** : maxima locaux séparés d'au moins 400 ms.
+- **Pics retenus** : maxima locaux séparés d'au moins 150 ms (01/12 : 400 ms supprimait le chirp d'un appareil émettant à 336 ms d'un autre ; la trame du plus faible peut alors rester illisible).
 - **Trame** : décodée à `début_chirp + 80 ms`. Pour chaque bit, on compare l'énergie Goertzel à 8 500 Hz et à 7 000 Hz. La trame est valide si le checksum est bon.
 - **Horodatage** : indice d'échantillon converti en temps monotone de l'appareil avec `AudioRecord.getTimestamp(TIMEBASE_BOOTTIME)`. Formule : `t = ts_ns + (indice − ts_frame)·10⁹/48 000`. Si ce timestamp manque, on prend l'heure de début d'enregistrement, ce qui est moins précis (`timestampTimebase = "NONE …"`).
 

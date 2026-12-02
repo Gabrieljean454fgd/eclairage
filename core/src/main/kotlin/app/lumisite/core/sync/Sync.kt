@@ -203,7 +203,7 @@ object MultiChirp {
     data class Heard(val detection: ChirpDetection, val frame: IdFrame.Decoded?)
 
     /** Coarse scan (step [coarse]) then refinement at sample resolution around every peak. */
-    fun detectAll(signal: FloatArray, template: FloatArray, rate: Int = Chirp.DEFAULT_SAMPLE_RATE, minGapMs: Double = 400.0, coarse: Int = 4): List<Heard> {
+    fun detectAll(signal: FloatArray, template: FloatArray, rate: Int = Chirp.DEFAULT_SAMPLE_RATE, minGapMs: Double = 150.0, coarse: Int = 4): List<Heard> {
         val m = template.size
         if (signal.size < m) return emptyList()
         val tNorm = sqrt(template.sumOf { (it * it).toDouble() })

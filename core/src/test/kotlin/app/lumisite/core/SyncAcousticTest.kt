@@ -50,6 +50,17 @@ class SyncAcousticTest {
         }
     }
 
+    /** Terrain 01/12 (T4) : deux appareils émettant à 336 ms d'intervalle : le chirp du second ne doit plus être supprimé. */
+    @Test fun twoChirps336msApartAreBothDetected() {
+        val rnd = Random(21)
+        val x = FloatArray(rate * 2) { (rnd.nextFloat() - 0.5f) * 0.1f }
+        val a = 20_000; val b = a + 336 * rate / 1000
+        IdFrame.signal(IdFrame.idOf("dev-iphone"), 5).forEachIndexed { i, v -> x[a + i] += 0.4f * v }
+        IdFrame.signal(IdFrame.idOf("dev-master"), 5).forEachIndexed { i, v -> x[b + i] += 0.3f * v }
+        val heard = MultiChirp.detectAll(x, Chirp.generate())
+        assertEquals(listOf(a, b), heard.map { it.detection.index })
+    }
+
     @Test fun noiseAfterAChirpDoesNotInventAnIdentity() {
         val rnd = Random(5)
         var invented = 0

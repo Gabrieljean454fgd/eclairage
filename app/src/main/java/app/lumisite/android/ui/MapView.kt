@@ -1,6 +1,8 @@
 package app.lumisite.android.ui
 
 import android.graphics.Color
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.testTag
 import android.graphics.Paint
 import kotlin.math.roundToInt
@@ -150,6 +152,15 @@ fun OsmMap(
         }
     }
     val gesture = remember { Gesture() }
+    // 02/12 : plan PDF du géomètre à la place d'OSM (un plan par site, clé = origine du site).
+    val plan = remember(content.origin) { content.origin?.let { PlanStore.of(ctx, it) } }
+    var planDialog by remember { mutableStateOf(false) }
+    val planPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val err = plan?.import(ctx, uri, uri.lastPathSegment?.substringAfterLast('/')) ?: "Choisissez d'abord l'origine du site."
+            if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else planDialog = true
+        }
+    }
     if (layers.basemap != basemap) {
         layers.basemap = basemap
         val src = tileSourceFor(basemap)
@@ -276,6 +287,10 @@ fun OsmMap(
         val all = ArrayList<org.osmdroid.views.overlay.Overlay>()
         // Cadastre (D12): first in the list = drawn right above the base tiles, whatever the base map.
         all += group("cadastre", MapPrefs.cadastre) { if (MapPrefs.cadastre) listOf(cadastreOverlay) else emptyList() }
+        all += group("plan", Triple(plan?.version, plan?.visible, plan?.opacity)) {
+            val o = content.origin
+            if (plan != null && o != null && plan.bitmap != null) listOf(PlanOverlay(plan, app.lumisite.core.geo.LocalTangentPlane(o))) else emptyList()
+        }
         all += group("events", Unit) { listOf(MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean { tapCb.value(LatLon(p.latitude, p.longitude)); return true }
             override fun longPressHelper(p: GeoPoint) = false
@@ -442,6 +457,7 @@ fun OsmMap(
                 style = MaterialTheme.typography.labelSmall)
         }
     }
+    if (planDialog && plan != null) PlanSettingsDialog(plan) { planDialog = false }
     Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
         OutlinedButton(onClick = { menu = true }, modifier = Modifier.testTag("carte_fond").background(androidx.compose.ui.graphics.Color(0xCCFFFFFF))) { Text("Fond : ${basemap.label}") }
         DropdownMenu(menu, { menu = false }) {
@@ -455,6 +471,15 @@ fun OsmMap(
             DropdownMenuItem(
                 text = { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(MapPrefs.cadastre, null, modifier = Modifier.testTag("carte_cadastre")); Text("Cadastre IGN (Parcellaire Express) par-dessus") } },
                 onClick = { MapPrefs.cadastre = !MapPrefs.cadastre; MapPrefs.save(ctx); cadastreDrawn = false; menu = false },
+            )
+            if (plan != null) DropdownMenuItem(
+                text = { Text(if (plan.placement == null) "Importer un plan PDF (géomètre, architecte)…" else "Plan PDF : réglages (échelle, position, rotation)…") },
+                onClick = { menu = false; if (plan.placement == null) planPicker.launch(arrayOf("application/pdf")) else planDialog = true },
+                modifier = Modifier.testTag("carte_plan_pdf"),
+            )
+            if (plan?.placement != null) DropdownMenuItem(
+                text = { Text("Remplacer le plan PDF…") },
+                onClick = { menu = false; planPicker.launch(arrayOf("application/pdf")) },
             )
             DropdownMenuItem(
                 text = { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(MapPrefs.esriAccepted, null, modifier = Modifier.testTag("carte_checkbox")); Text("Le projet accepte les conditions Esri") } },

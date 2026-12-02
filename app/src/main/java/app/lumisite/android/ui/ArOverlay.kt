@@ -85,6 +85,7 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
         read?.phase == ArTracker.TargetPhase.STABILIZING -> "Cible ${read.id} · Gardez la visée" to false
         target != null && target.id in c.registeredTargets() -> "Cible ${target.id} localisée" to true
         target != null -> "Cible ${target.id} vue · Calibrer : touchez sa place sur le plan" to true
+        c.positionUncertain() -> "Position à recaler · montrez une cible (ou Recaler)" to false
         aim == AimResult.Grazing -> "Visée rasante · Inclinez" to false
         source == Aim.SRC_CEILING_ESTIMATED -> "Plafond estimé · Revisez" to false
         source == null || Aim.isEstimate(source) -> "Visée incomplète · Revisez" to false

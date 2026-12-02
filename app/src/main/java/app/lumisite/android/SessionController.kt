@@ -401,6 +401,19 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** D13: resumed session whose earlier AR frame was tied to the site, while the new AR frame is not yet (Positionner). */
     fun needsReposition(): Boolean { val ev = _state.value.events; return ev.any { it is TimeBaseAdded } && activeSegment() == null && TrajectoryCorrector.timeline(ev).isNotEmpty() }
 
+    /**
+     * Terrain 01/12 : après une perte de suivi ARCore non suivie d'un recalage, le repère AR a pu sauter de plusieurs mètres
+     * (sol -1,55 m → -0,82 m → -0,30 m le même soir) : les positions calculées avec l'ancien calibrage sont alors fausses,
+     * sans que rien ne le dise. Vrai tant qu'aucun point de contrôle (cible revue, recalage) n'a été pris depuis la dernière perte.
+     */
+    fun positionUncertain(): Boolean {
+        val ev = _state.value.events
+        if (activeSegment() == null) return false
+        val lastLoss = ev.lastOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs ?: return false
+        if (ev.any { it is TimeBaseAdded && it.t.monotonicNs > lastLoss }) return false
+        return lastLoss > (activeControlEvents().maxOfOrNull { it.t.monotonicNs } ?: 0L)
+    }
+
     /** D13: a single repositioning point after a resume gives an approximate transform (translation + heading). */
     fun approximateReposition(): Boolean = _state.value.events.any { it is TimeBaseAdded } && activeSegment() != null && activeControlEvents().size == 1 &&
         TrajectoryCorrector.timeline(_state.value.events).any { it.epoch < TrajectoryCorrector.currentEpoch(_state.value.events) }
@@ -1242,8 +1255,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (manual == null && hit?.source == app.lumisite.core.compute.Aim.SRC_CEILING_ESTIMATED)
             DiagLog.i("POSITION", "Relevé : plafond estimé (aucun plan plafond détecté, hauteur sous plafond ${site.ceilingHeightM} m)")
         val equipment = fam.payload(details)
+        // Terrain 01/12 : relevé pris après une perte de suivi non recalée → signalé dans la note (et dans le journal) pour revue au bureau.
+        val uncertain = manual == null && positionUncertain()
+        if (uncertain) DiagLog.i("POSITION", "Relevé « ${fam.label} » pris après une perte de suivi sans recalage : position à vérifier")
+        val noteOut = if (uncertain) listOfNotNull("⚠ position à vérifier (perte de suivi non recalée)", note?.ifBlank { null }).joinToString(" · ") else note?.ifBlank { null }
         val e = SurveyEvent(
-            id = Ids.new("srv"), t = stamps.now(), kind = fam.kind, note = note?.ifBlank { null }, pose = pose ?: latestPose,
+            id = Ids.new("srv"), t = stamps.now(), kind = fam.kind, note = noteOut, pose = pose ?: latestPose,
             tracking = st.tracking, estimatedSite = est, positionSource = source, manualSite = manual?.site, lastGps = st.lastGps,
             payloadSchema = fam.schema, payload = if (triangulated == null) equipment else buildJsonObject {
                 equipment.forEach { (key, value) -> put(key, value) }
@@ -1266,6 +1283,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         record(e, "Relevé « ${fam.label} » enregistré ($positionLabel).")
         if (manual == null) _state.update { state -> state.copy(aimCue = when {
+            uncertain -> AimCue("Relevé à vérifier · recalez sur une cible")
             Aim.isEstimate(source) || source == "AR_POSE" -> AimCue("Relevé à vérifier")
             else -> AimCue("Relevé enregistré", complete = true)
         }) }

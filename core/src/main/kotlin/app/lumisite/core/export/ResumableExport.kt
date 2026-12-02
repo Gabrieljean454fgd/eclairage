@@ -176,7 +176,7 @@ object ResumableExport {
         val exportId = header.id + "-" + sha256(LumiJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(ExportInput.serializer()), inputs).toByteArray()).take(10)
         val dir = File(exportsRoot, exportId).apply { mkdirs() }
         val mf = File(dir, MANIFEST)
-        val zipName = "${header.id}.zip"
+        val zipName = ExportNames.zip(site.name, header.createdUtcMs, "visite-" + header.id.takeLast(4))
         var m = if (mf.isFile) runCatching { LumiJson.decodeFromString(ResumableManifest.serializer(), mf.readText()) }.getOrNull() else null
         if (m == null || m.inputs != inputs) m = ResumableManifest(exportId, header.id, nowUtcMs, Step.ASSEMBLAGE.name, zipName, inputs,
             notes = if (openSegs.isEmpty()) emptyList() else listOf("Segments encore ouverts, exportés jusqu'à leur dernière ligne complète : $openSegs"))

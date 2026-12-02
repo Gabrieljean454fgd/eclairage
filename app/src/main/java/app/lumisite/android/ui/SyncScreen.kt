@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -94,14 +95,21 @@ private fun SynchroExportBar() {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var pct by remember { mutableIntStateOf(0) }
     val n = repo.synchroArchives().size
     if (n == 0) return
     Text("Sauvegarde locale : $n captation(s) enregistrée(s) sur cet appareil (conservées après veille ou arrêt).", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_sauvegarde_locale"))
-    Button(enabled = !running, onClick = {
-        running = true; msg = null
+    // Terrain 02/12 : l'export de TOUTES les captations (3,7 Go sur le Pixel) figeait l'écran sans rien dire.
+    // Par défaut : la dernière captation seulement, avec un pourcentage ; « tout exporter » est à part.
+    fun runExport(all: Boolean) {
+        running = true; msg = null; pct = 0
         scope.launch {
             try {
-                val zip = withContext(Dispatchers.IO) { repo.exportSynchro(null) }
+                val zip = withContext(Dispatchers.IO) {
+                    val list = repo.synchroArchives().let { if (all) it else it.take(1) }
+                    repo.exportSynchro(null, list) { pct = it }
+                }
+                pct = 100
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     withContext(Dispatchers.IO) { repo.publishToDownloads(zip) }
                     msg = "Enregistré dans Téléchargements : ${zip.name}"
@@ -115,7 +123,12 @@ private fun SynchroExportBar() {
             } catch (e: Exception) { msg = "Échec de l'export : ${e.message ?: e}" }
             finally { running = false }
         }
-    }, modifier = Modifier.testTag("synchro_esclave_exporter")) { Text(if (running) "Export…" else "Exporter la captation") }
+    }
+    Button(enabled = !running, onClick = { runExport(false) }, modifier = Modifier.testTag("synchro_esclave_exporter")) {
+        Text(if (running) "Export en cours… $pct %" else "Exporter la dernière captation")
+    }
+    if (running) androidx.compose.material3.LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().testTag("synchro_esclave_export_progression"))
+    if (n > 1 && !running) androidx.compose.material3.TextButton(onClick = { runExport(true) }, modifier = Modifier.testTag("synchro_esclave_exporter_tout")) { Text("Tout exporter ($n captations, long)") }
     msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_esclave_export_resultat")) }
 }
 

@@ -87,7 +87,7 @@ class Repository(private val ctx: Context) {
         var copied: PublicStore.Copied? = null
         stageSynchroInto(site.id, sessionId)
         val r = ResumableExport.run(site, sessionDir(sessionId), exportsDir, "LumiSite Android ${BuildConfig.VERSION_NAME}", System.currentTimeMillis(), progress) { zip ->
-            runCatching { publicStore.copy(zip, parts, "${sessionId}_${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())}.zip") }
+            runCatching { publicStore.copy(zip, parts, zip.name) }
                 .onFailure { DiagLog.e("EXPORT", "Copie de ${zip.name} vers ${PublicStore.displayPath(parts)}", it) }
                 .getOrNull()?.also { copied = it }?.displayPath
         }
@@ -129,21 +129,35 @@ class Repository(private val ctx: Context) {
     }
 
     /** Project package (fiche E): every session of the site as GeoJSONSeq + frames + raw lumisite.session, ZIP "store". */
-    fun exportProject(site: Site): File {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+    /** Terrain 02/12 : l'export figeait l'écran sans rien afficher → pourcentage (taille copiée / taille attendue ×2 : copie puis ZIP). */
+    private fun <T> withProgress(expectedBytes: Long, watch: () -> Long, onProgress: ((Int) -> Unit)?, body: () -> T): T {
+        if (onProgress == null) return body()
+        onProgress(0)
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        Thread { while (!stop.get()) { onProgress((watch() * 100 / expectedBytes.coerceAtLeast(1)).toInt().coerceIn(0, 99)); Thread.sleep(400) } }
+            .apply { isDaemon = true; start() }
+        try { return body() } finally { stop.set(true) }
+    }
+    private fun dirBytes(f: File): Long = if (!f.exists()) 0L else f.walkTopDown().filter(File::isFile).sumOf { it.length() }
+
+    fun exportProject(site: Site, onProgress: ((Int) -> Unit)? = null): File {
+        val stamp = app.lumisite.core.export.ExportNames.stamp(System.currentTimeMillis())
         val work = File(exportsDir, "project_${site.id}_$stamp").apply { mkdirs() }
         val catalog = runCatching { ctx.assets.open("equipment_catalog.json").bufferedReader().use { it.readText() } }.getOrNull()
-        val root = ExportPackage.build(
-            site, sessions(site.id).map { ExportPackage.SessionInput(sessionDir(it.id)) }, catalog,
-            File(sitesDir, "${site.id}/osm_source.json"), work, System.currentTimeMillis(), "LumiSite Android ${BuildConfig.VERSION_NAME}",
-            synchroArchives = synchroArchives(site.id),
-        )
-        val problems = ExportPackage.verify(root)
-        check(problems.isEmpty()) { "Vérification du paquet : $problems" }
-        val zip = File(exportsDir, "LumiSite_${site.id}_$stamp.zip")
-        ExportPackage.zipStored(root, zip)
-        work.deleteRecursively()
-        return zip
+        val zip = File(exportsDir, app.lumisite.core.export.ExportNames.zip(site.name, System.currentTimeMillis(), "projet"))
+        val expected = (sessions(site.id).sumOf { dirBytes(sessionDir(it.id)) } + synchroArchives(site.id).sumOf { dirBytes(it) }) * 2
+        return withProgress(expected, { dirBytes(work) + zip.length() }, onProgress) {
+            val root = ExportPackage.build(
+                site, sessions(site.id).map { ExportPackage.SessionInput(sessionDir(it.id)) }, catalog,
+                File(sitesDir, "${site.id}/osm_source.json"), work, System.currentTimeMillis(), "LumiSite Android ${BuildConfig.VERSION_NAME}",
+                synchroArchives = synchroArchives(site.id),
+            )
+            val problems = ExportPackage.verify(root)
+            check(problems.isEmpty()) { "Vérification du paquet : $problems" }
+            ExportPackage.zipStored(root, zip)
+            work.deleteRecursively()
+            zip
+        }
     }
 
     /** Android 10+ (API 29): copies the zip into the public Downloads collection via MediaStore. */
@@ -241,8 +255,8 @@ class Repository(private val ctx: Context) {
      * Export esclave (ou maître) au format du paquet site : ZIP `LumiSite_<siteId>_*.zip`
      * contenant `synchro/<appareil>/<visite>/` (en-tête, journal, capteurs, wav, médias).
      */
-    fun exportSynchro(site: Site?, archives: List<File> = synchroArchives(site?.id)): File {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+    fun exportSynchro(site: Site?, archives: List<File> = synchroArchives(site?.id), onProgress: ((Int) -> Unit)? = null): File {
+        val stamp = app.lumisite.core.export.ExportNames.stamp(System.currentTimeMillis())
         val pkgSite = site ?: Site(
             id = "sans-site", name = "Captation synchro", origin = LatLon(0.0, 0.0),
             originSource = "SYNCHRO", createdUtcMs = System.currentTimeMillis(), crs = emptyList(),
@@ -250,18 +264,22 @@ class Repository(private val ctx: Context) {
         val work = File(exportsDir, "synchro_${pkgSite.id}_$stamp").apply { mkdirs() }
         val catalog = runCatching { ctx.assets.open("equipment_catalog.json").bufferedReader().use { it.readText() } }.getOrNull()
         val sessions = if (site != null) sessions(site.id).map { ExportPackage.SessionInput(sessionDir(it.id)) } else emptyList()
-        val root = ExportPackage.build(
-            pkgSite, sessions, catalog,
-            site?.let { File(sitesDir, "${it.id}/osm_source.json") },
-            work, System.currentTimeMillis(), "LumiSite Android ${BuildConfig.VERSION_NAME}",
-            synchroArchives = archives.ifEmpty { synchroArchives(site?.id) },
-        )
-        val problems = ExportPackage.verify(root)
-        check(problems.isEmpty()) { "Vérification du paquet : $problems" }
-        val zip = File(exportsDir, "LumiSite_${pkgSite.id}_synchro_$stamp.zip")
-        ExportPackage.zipStored(root, zip)
-        work.deleteRecursively()
-        return zip
+        val zip = File(exportsDir, app.lumisite.core.export.ExportNames.zip(pkgSite.name, System.currentTimeMillis(), "captation"))
+        val used = archives.ifEmpty { synchroArchives(site?.id) }
+        val expected = (used.sumOf { dirBytes(it) } + sessions.sumOf { dirBytes(it.dir) }) * 2
+        return withProgress(expected, { dirBytes(work) + zip.length() }, onProgress) {
+            val root = ExportPackage.build(
+                pkgSite, sessions, catalog,
+                site?.let { File(sitesDir, "${it.id}/osm_source.json") },
+                work, System.currentTimeMillis(), "LumiSite Android ${BuildConfig.VERSION_NAME}",
+                synchroArchives = used,
+            )
+            val problems = ExportPackage.verify(root)
+            check(problems.isEmpty()) { "Vérification du paquet : $problems" }
+            ExportPackage.zipStored(root, zip)
+            work.deleteRecursively()
+            zip
+        }
     }
 
     /** Copie le(s) dossier(s) files/synchro/<horodatage> dans la session, pour les inclure à l'export ZIP. */

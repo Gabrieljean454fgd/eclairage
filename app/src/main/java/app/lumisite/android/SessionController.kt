@@ -727,6 +727,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (reloc) activeControlEvents().filter { it.kind == "RELOCALIZATION" && it.forcedCause == null &&
                 kotlin.math.hypot(it.observation.reference.site.e - ref.site.e, it.observation.reference.site.n - ref.site.n) < 0.3 }
             .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
+        if (target != null) removeTargetPoints(target.id)
         // Paquet v6: same map point reused, or contradictory pair (phone ~still, map points far apart), refused before recording.
         val active = activeControlEvents()
         val cand = ControlPoint("nouveau", stamps.now().monotonicNs, PoseGeometry.plane(aimed ?: pose), Vec2(ref.site.e, ref.site.n), reloc)
@@ -833,6 +834,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
      * 25 cm de sa position plan. Un seul point automatique par cible dans la fenêtre courante (l'ancien est retiré), 15 s au moins
      * entre deux recalages sur la même cible. Le point n'est pas soumis aux contrôles de contradiction : la cible fait foi.
      */
+    /** Retire (journal + drapeau AR) tous les points de contrôle actifs pris sur la cible [id] : un seul point par cible. */
+    private fun removeTargetPoints(id: String) {
+        activeControlEvents().filter { app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == id }
+            .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
+    }
+
     private fun autoTargetFix() {
         val st = _state.value
         if (st.tracking != TrackingState.TRACKING || simThread != null) return
@@ -867,10 +874,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         if (!recovering && dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M) return
         val pose = trackedPose() ?: return
-        if (!recovering) {
-            activeControlEvents().filter { it.kind == "RELOCALIZATION" && app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }
-                .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
-        }
+        // Terrain 02/12 : un drapeau de calibrage + un drapeau de recalage sur la même cible = deux drapeaux qui se séparent avec la
+        // dérive. Un seul point (et un seul drapeau) par cible : le nouveau remplace tous les anciens de cette cible.
+        removeTargetPoints(t.id)
         val aimed = pose.copy(p = listOf(t.center.x, t.center.y, t.center.z))
         val ref = ReferencePoint("Cible ${t.id} (auto)", site, source = "TARGET")
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), "RELOCALIZATION", LocalObservation(pose, ref), null, null,
@@ -1209,9 +1215,22 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return SurveySight(pose, seg.eventId, trackingEvent?.id)
     }
 
+    private var uncertainRefusalNs = 0L
+
     fun survey(familyId: String, note: String?, manual: ReferencePoint?, details: JsonObject? = null, firstSight: SurveySight? = null): Boolean {
         val fam = resolveFamily(familyId) ?: return fail("Famille inconnue du catalogue : « $familyId »").let { false }
         val st = _state.value
+        // Terrain 02/12 : 12 relevés pris après une perte de suivi sans recalage, à 14 m du bâtiment. On refuse le 1er essai ;
+        // un 2e essai dans les 12 s l'accepte (« relever quand même »), noté « à vérifier ».
+        if (manual == null && positionUncertain()) {
+            val now = stamps.now().monotonicNs
+            if (uncertainRefusalNs == 0L || now - uncertainRefusalNs > 12_000_000_000L) {
+                uncertainRefusalNs = now
+                DiagLog.i("POSITION", "Relevé refusé une fois : position à recaler (perte de suivi sans recalage)")
+                guideAim("Position à recaler · montrez une cible", "Le suivi a été perdu : la position est peut-être fausse. Montrez une cible déjà calibrée (recalage automatique), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
+                return false
+            }
+        }
         val secondSight = if (firstSight != null && manual == null) captureSurveySight() ?: return false else null
         val pose = secondSight?.pose ?: trackedPose()
         val seg = activeSegment()

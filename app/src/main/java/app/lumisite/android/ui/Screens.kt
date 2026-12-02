@@ -101,13 +101,14 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     val mesh by NearbyMesh.state.collectAsState()
     var exporting by remember { mutableStateOf<String?>(null) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
+    var exportPct by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     fun exportProject(s: Site) {
-        exporting = s.id; exportMsg = null
+        exporting = s.id; exportMsg = null; exportPct = 0
         val endingSynchro = NearbyMesh.finishSite(s.id)
         scope.launch {
             try {
                 endingSynchro?.join()
-                val zip = withContext(Dispatchers.IO) { repo.exportProject(s) }
+                val zip = withContext(Dispatchers.IO) { repo.exportProject(s) { exportPct = it } }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     withContext(Dispatchers.IO) { repo.publishToDownloads(zip) }
                     exportMsg = "Enregistré dans Téléchargements : ${zip.name}"
@@ -144,7 +145,7 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(s.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            TextButton(enabled = exporting == null, onClick = { exportProject(s) }, modifier = Modifier.testTag("accueil_site_exporter")) { Text(if (exporting == s.id) "Export…" else "⇪ Exporter") }
+                            TextButton(enabled = exporting == null, onClick = { exportProject(s) }, modifier = Modifier.testTag("accueil_site_exporter")) { Text(if (exporting == s.id) "Export… $exportPct %" else "⇪ Exporter") }
                         }
                         Text("%.6f, %.6f · %s · OSM : %s".format(s.origin.lat, s.origin.lon, s.originSource,
                             s.osm?.let { "${it.features.size} objets" } ?: "aucune donnée"), style = MaterialTheme.typography.bodySmall)

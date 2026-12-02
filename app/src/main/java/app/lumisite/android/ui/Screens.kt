@@ -99,6 +99,12 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     val scope = rememberCoroutineScope()
     // build 199 point 1e: badge showing the Nearby synchro still runs after leaving Accueil > Sync.
     val mesh by NearbyMesh.state.collectAsState()
+    // 02/12 : « esclave automatique » (Pixel 7) : l'appli se met en captation-synchro à l'ouverture et attend le maître, comme l'iPhone.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val prefs = ctx.getSharedPreferences("lumisite_sync", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("auto_esclave", false) && !NearbyMesh.state.value.running && app.lumisite.android.ui.nearbyPermissionsGranted(ctx))
+            NearbyMesh.start(ctx, app.lumisite.core.sync.SyncRole2.CAPTATION_ESCLAVE)
+    }
     var exporting by remember { mutableStateOf<String?>(null) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
     var exportPct by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }

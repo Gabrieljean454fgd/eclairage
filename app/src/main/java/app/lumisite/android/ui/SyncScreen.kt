@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +65,15 @@ fun SyncScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onBack, modifier = Modifier.testTag("synchro_retour")) { Text("← Retour") }
         Text("Sync", style = MaterialTheme.typography.headlineSmall)
+        // 02/12 : esclave automatique (à activer sur le Pixel 7 ; laisser coché OFF sur le téléphone maître).
+        run {
+            val prefs = ctx.getSharedPreferences("lumisite_sync", android.content.Context.MODE_PRIVATE)
+            var auto by remember { mutableStateOf(prefs.getBoolean("auto_esclave", false)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(auto, { auto = it; prefs.edit().putBoolean("auto_esclave", it).apply() }, modifier = Modifier.testTag("synchro_esclave_auto"))
+                Text("Esclave automatique : se met en captation-synchro dès l'ouverture de l'appli et rejoint le maître (à cocher sur le Pixel, pas sur le maître)", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Text("Réseau local (Nearby, sans cloud). Le maître fait le relevé ; les esclaves envoient horodatages et médias.", style = MaterialTheme.typography.bodySmall)
         if (!st.running) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -33,6 +33,34 @@ class SyncAcousticTest {
         assertTrue(heard.all { it.frame!!.ok })
     }
 
+    /** Terrain 01/12 : trame d'identifiant retardée de 14-25 ms par rapport au chirp (chirp propre du maître) : doit être décodée. */
+    @Test fun delayedFrameIsStillIdentified() {
+        val rnd = Random(11)
+        val id = IdFrame.idOf("dev-master")
+        for (delayMs in listOf(0, 14, 20, 25, 35, -4)) {
+            val x = FloatArray(rate * 2) { (rnd.nextFloat() - 0.5f) * 0.1f }
+            val chirp = Chirp.generate(); val frame = IdFrame.encode(id, 4)
+            val at = 20_000; val frameAt = at + IdFrame.offsetAfterChirpStart(rate) + delayMs * rate / 1000
+            chirp.forEachIndexed { i, v -> x[at + i] += 0.4f * v }
+            frame.forEachIndexed { i, v -> x[frameAt + i] += 0.4f * v }
+            val heard = MultiChirp.detectAll(x, Chirp.generate())
+            assertEquals(1, heard.size, "décalage $delayMs ms")
+            assertTrue(heard[0].frame!!.ok, "décalage $delayMs ms : somme de contrôle")
+            assertEquals(id to 4, heard[0].frame!!.emitterId to heard[0].frame!!.counter, "décalage $delayMs ms")
+        }
+    }
+
+    @Test fun noiseAfterAChirpDoesNotInventAnIdentity() {
+        val rnd = Random(5)
+        var invented = 0
+        repeat(200) {
+            val x = FloatArray(rate) { (rnd.nextFloat() - 0.5f) * 0.4f }
+            Chirp.generate().forEachIndexed { i, v -> x[10_000 + i] += 0.5f * v }
+            if (IdFrame.decodeRobust(x, 10_000)?.ok == true) invented++
+        }
+        assertTrue(invented <= 4, "$invented identifiants inventés sur 200 bruits (attendu ≈ 0)")
+    }
+
     @Test fun silenceGivesNoChirp() {
         val rnd = Random(3)
         val x = FloatArray(rate * 2) { (rnd.nextFloat() - 0.5f) * 0.1f }

@@ -160,6 +160,30 @@ object IdFrame {
         return s1 * s1 + s2 * s2 - w * s1 * s2
     }
 
+    /**
+     * Terrain 01/12 : le chirp du maître était bien détecté mais sa trame d'identifiant arrivait 14 à 25 ms plus tard que le
+     * décalage nominal (80 ms) → somme de contrôle fausse → « 0 chirp identifié » et un 2e top nécessaire (le calage exige le
+     * chirp propre). On essaie donc des décalages de −6 à +40 ms (pas 1 ms) et on retient une plage d'au moins [MIN_RUN]
+     * décalages consécutifs qui décodent le même (id, compteur) avec somme de contrôle valide : un décodage fortuit isolé
+     * (1 chance sur 256 par essai) est ainsi écarté. Repli : décodage nominal.
+     */
+    fun decodeRobust(x: FloatArray, chirpStart: Int, rate: Int = Chirp.DEFAULT_SAMPLE_RATE): Decoded? {
+        val nominal = decode(x, chirpStart, rate)
+        if (nominal?.ok == true) return nominal
+        val step = (rate / 1000).coerceAtLeast(1)
+        var bestRun = 0; var bestAt = 0; var bestDec: Decoded? = null
+        var run = 0; var runStart = 0; var runDec: Decoded? = null
+        for (ms in -6..40) {
+            val d = decode(x, chirpStart + ms * step, rate)
+            if (d != null && d.ok && runDec != null && d.emitterId == runDec.emitterId && d.counter == runDec.counter) run++
+            else if (d != null && d.ok) { run = 1; runStart = ms; runDec = d }
+            else { run = 0; runDec = null }
+            if (run > bestRun) { bestRun = run; bestAt = runStart; bestDec = runDec }
+        }
+        return if (bestRun >= MIN_RUN) bestDec else nominal
+    }
+    const val MIN_RUN = 3
+
     /** Decodes the frame following a chirp detected at [chirpStart]; null if the recording is too short. */
     fun decode(x: FloatArray, chirpStart: Int, rate: Int = Chirp.DEFAULT_SAMPLE_RATE): Decoded? {
         val b = bitSamples(rate); val start = chirpStart + offsetAfterChirpStart(rate)
@@ -201,7 +225,7 @@ object MultiChirp {
         return kept.map { j ->
             val c = j * coarse
             val best = (maxOf(0, c - coarse)..minOf(signal.size - m, c + coarse)).maxBy { score(it) }
-            Heard(ChirpDetection(best, score(best), median), IdFrame.decode(signal, best, rate))
+            Heard(ChirpDetection(best, score(best), median), IdFrame.decodeRobust(signal, best, rate))
         }.sortedBy { it.detection.index }
     }
 }

@@ -1,6 +1,7 @@
 package app.lumisite.core.map
 
 import app.lumisite.core.geo.Enu
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -50,7 +51,18 @@ data class PlanPlacement(
     fun moved(dE: Double, dN: Double) = copy(centerE = centerE + dE, centerN = centerN + dN)
     fun rotated(dDeg: Double) = copy(rotationDeg = ((rotationDeg + dDeg + 180.0) % 360.0 + 360.0) % 360.0 - 180.0)
 
+    /** Même format de page à [tolMm] près sur la largeur et la hauteur (plans d'étages d'un même dossier : RDC → R+1). */
+    fun sameFormat(wMm: Double, hMm: Double, tolMm: Double = 1.0) = abs(widthMm - wMm) <= tolMm && abs(heightMm - hMm) <= tolMm
+
     companion object {
+        /**
+         * Placement d'un plan qui remplace [previous] : même format de page → échelle, position et rotation conservées
+         * (changement d'étage) ; sinon posé au centre du site au 1/100.
+         */
+        fun forReplacement(previous: PlanPlacement?, widthMm: Double, heightMm: Double): PlanPlacement =
+            if (previous != null && previous.sameFormat(widthMm, heightMm)) previous.copy(widthMm = widthMm, heightMm = heightMm)
+            else PlanPlacement(widthMm, heightMm, 100.0, 0.0, 0.0, 0.0)
+
         /**
          * Calage sur deux points : deux points de la page (mm) et leurs positions voulues dans le site (ENU). L'échelle est déduite
          * de la distance, la rotation de l'angle ; le plan n'est pas déformé (même échelle sur les deux axes).

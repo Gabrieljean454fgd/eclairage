@@ -552,6 +552,13 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
 fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPositions.Resolved>, onNewSession: () -> Unit, onResume: (SessionHeader) -> Unit, onBack: () -> Unit, exportState: (String) -> String? = { null }) {
     BackHandler(onBack = onBack)
     val ltp = remember(site.id) { LocalTangentPlane(site.origin) }
+    val ctx = LocalContext.current
+    val plan = remember(site.origin) { PlanStore.of(ctx, site.origin) }
+    var planDialog by remember { mutableStateOf(false) }
+    val planPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) planImportToast(ctx, plan, plan.import(ctx, uri, pdfDisplayName(ctx, uri) ?: "plan.pdf"))
+    }
+    if (planDialog) PlanSettingsDialog(plan, onCalibrate = { planDialog = false; plan.calibRequested = true }) { planDialog = false }
     // Site: phone portrait (< 600 dp) → single column (map on top, details full width); wider → map | details side by side.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 600.dp
@@ -571,7 +578,24 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
             }
             Text("Origine %.7f, %.7f (%s)".format(site.origin.lat, site.origin.lon, site.originSource), style = MaterialTheme.typography.bodySmall)
             Text(site.osm?.let { "OSM : ${it.features.size} objets, récupérés le ${fmtTime(it.retrievedUtcMs)} (${it.license})" } ?: "Pas de données OSM (site défini manuellement)", style = MaterialTheme.typography.bodySmall)
-            Text("Plan PDF : " + (PlanStore.of(androidx.compose.ui.platform.LocalContext.current, site.origin).let { if (it.placement == null) "aucun (menu Fond de la carte)" else it.name }), style = MaterialTheme.typography.bodySmall)
+            Text("Plan PDF : " + (plan.let { if (it.placement == null) "aucun (boutons ci-dessous ou menu Fond de la carte)" else it.name }), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("plan_site_etat"))
+            // Plans fournis : un bouton par PDF de files/plans_fournis, sans sélecteur de fichiers.
+            val provided = remember(plan.version) { providedPlans(ctx) }
+            provided.forEachIndexed { i, f ->
+                val current = plan.placement != null && plan.name == f.name
+                Button(onClick = { planImportToast(ctx, plan, plan.importFile(f)) }, modifier = Modifier.fillMaxWidth().testTag("plan_fourni_$i")) {
+                    Text((if (current) "✓ " else "") + "Plan : ${f.name}", maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { planPicker.launch(arrayOf("application/pdf")) }, modifier = Modifier.weight(1f).testTag("plan_importer_autre")) {
+                    Text("Importer un autre plan PDF…", maxLines = 2)
+                }
+                if (plan.placement != null) OutlinedButton(onClick = { planDialog = true }, modifier = Modifier.weight(1f).testTag("plan_reglages")) {
+                    Text("Réglages du plan", maxLines = 2)
+                }
+            }
             Text("Relevés : ${surveys.size} (${surveys.count { it.site == null }} sans position)", style = MaterialTheme.typography.bodySmall)
             Button(onClick = onNewSession, modifier = Modifier.testTag("site_nouvelle_session_terrain")) { Text("Nouvelle session terrain") }
             HorizontalDivider()

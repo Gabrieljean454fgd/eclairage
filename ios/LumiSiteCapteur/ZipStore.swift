@@ -26,10 +26,18 @@ final class ZipStoreWriter {
 
     private func dos(_ date: Date) -> (UInt16, UInt16) {
         let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        let y = max(1980, c.year ?? 1980)
-        let time = UInt16(((c.hour ?? 0) << 11) | ((c.minute ?? 0) << 5) | ((c.second ?? 0) / 2))
-        let d = UInt16(((y - 1980) << 9) | ((c.month ?? 1) << 5) | (c.day ?? 1))
-        return (time, d)
+        // expressions décomposées : en une ligne, le compilateur Swift abandonnait (« unable to type-check »)
+        let year: Int = max(1980, c.year ?? 1980)
+        let hour: Int = c.hour ?? 0
+        let minute: Int = c.minute ?? 0
+        let second: Int = c.second ?? 0
+        let month: Int = c.month ?? 1
+        let day: Int = c.day ?? 1
+        let hm: Int = (hour << 11) | (minute << 5)
+        let time: Int = hm | (second / 2)
+        let ym: Int = ((year - 1980) << 9) | (month << 5)
+        let d: Int = ym | day
+        return (UInt16(time), UInt16(d))
     }
 
     private func write(_ d: Data) throws { try handle.write(contentsOf: d); offset += UInt64(d.count) }

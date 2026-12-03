@@ -15,8 +15,11 @@ struct RecordedVisit: Identifiable {
     var stampText: String {
         let p = url.lastPathComponent.split(separator: "-")
         guard p.count >= 2, p[0].count == 8, p[1].count == 6 else { return url.lastPathComponent }
-        let d = Array(p[0]), t = Array(p[1])
-        return "\(d[4])\(d[5])-\(d[6])\(d[7]) \(t[0])\(t[1])h\(t[2])\(t[3])m\(t[4])\(t[5])s"
+        let d = String(p[0]), t = String(p[1])
+        func part(_ x: String, _ from: Int) -> String { String(x.dropFirst(from).prefix(2)) }
+        let date: String = part(d, 4) + "-" + part(d, 6)
+        let hour: String = part(t, 0) + "h" + part(t, 2) + "m" + part(t, 4) + "s"
+        return date + " " + hour
     }
     /// Nom de fichier ZIP : `LumiSite_iPhone_12-02_16h11m04s_<nom>_build285.zip`.
     var zipName: String {

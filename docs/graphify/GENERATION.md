@@ -1,7 +1,7 @@
 # Génération de la carte
 
-- Branche source : `etape-3-codex-reprise-cibles`
-- Commit source : `818c0856524957eabe1cf830ba909a713dcba813`
+- Branche source : `etape-3-claude-fiabilite-1202`
+- Commit source : `1a85341f15d901f3f9101f4c8e200ca4a7413ef9`
 - Version de Graphify : `0.9.112` (paquet PyPI `graphifyy`, dépôt [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify), licence Apache-2.0)
 - Commandes : `graphify extract . --code-only --out <répertoire> --exclude build/ --exclude .gradle/ --exclude docs/graphify/` puis `graphify cluster-only <répertoire> --no-label`
 - Exclusions : `build/`, `.gradle/`, `docs/graphify/` (en plus de ce que `.gitignore` ignore déjà)

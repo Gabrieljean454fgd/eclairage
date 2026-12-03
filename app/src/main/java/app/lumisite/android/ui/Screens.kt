@@ -571,7 +571,7 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
             }
             Text("Origine %.7f, %.7f (%s)".format(site.origin.lat, site.origin.lon, site.originSource), style = MaterialTheme.typography.bodySmall)
             Text(site.osm?.let { "OSM : ${it.features.size} objets, récupérés le ${fmtTime(it.retrievedUtcMs)} (${it.license})" } ?: "Pas de données OSM (site défini manuellement)", style = MaterialTheme.typography.bodySmall)
-            Text("Plans importés : ${site.plans.size} (import prévu dans une tranche ultérieure)", style = MaterialTheme.typography.bodySmall)
+            Text("Plan PDF : " + (PlanStore.of(androidx.compose.ui.platform.LocalContext.current, site.origin).let { if (it.placement == null) "aucun (menu Fond de la carte)" else it.name }), style = MaterialTheme.typography.bodySmall)
             Text("Relevés : ${surveys.size} (${surveys.count { it.site == null }} sans position)", style = MaterialTheme.typography.bodySmall)
             Button(onClick = onNewSession, modifier = Modifier.testTag("site_nouvelle_session_terrain")) { Text("Nouvelle session terrain") }
             HorizontalDivider()

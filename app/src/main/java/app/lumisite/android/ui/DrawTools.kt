@@ -553,7 +553,24 @@ fun PhotoPrompt(c: SessionController, surveyId: String, onClose: () -> Unit) {
         }
         pending = null
     }
+    // Terrain 02/12 : photo prise dans l'image ARCore (l'AR ne s'arrête jamais) ; l'appareil photo système n'est plus utilisé ici.
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun shootAr(replace: String?) {
+        val st = c.stampNow()
+        c.ar.requestStill { jpeg ->
+            mainHandler.post {
+                if (jpeg == null) c.notify("Photo AR non prise.") else {
+                    val dest = c.attachmentFile("ph", "jpg")
+                    if (runCatching { dest.writeBytes(jpeg) }.isSuccess) {
+                        c.attach(id, dest, "image/jpeg", "vue", st.utcEpochMs, st.monotonicNs, replacePath = replace)?.let { id = it }
+                        last = c.sessionRelPath(dest); if (replace == null) count++
+                    } else c.notify("Photo non enregistrée.")
+                }
+            }
+        }
+    }
     fun shoot(replace: String?) {
+        if (!app.lumisite.android.DebugFlags.simulatedPoses) { shootAr(replace); return }
         val f = File(File(ctx.filesDir, "capture").apply { mkdirs() }, "ph_${System.currentTimeMillis()}.jpg"); pending = "${f.absolutePath}|${replace ?: ""}"
         runCatching { take.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)) }.onFailure { pending = null; c.notify("Appareil photo indisponible : ${it.message}") }
     }

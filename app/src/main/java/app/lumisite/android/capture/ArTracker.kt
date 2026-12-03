@@ -394,6 +394,55 @@ class ArTracker(
     private val qrReader = com.google.zxing.qrcode.QRCodeReader()
     private val qrHints = mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true)
 
+    /**
+     * Terrain 02/12 : la photo après chaque relevé ouvrait l'appareil photo système → application en pause → ARCore en pause,
+     * puis reprise avec un saut de 0,1 à 0,7 m et une hauteur qui monte (1,0 → 3,9 m sur le bureau). La photo est désormais prise
+     * dans l'image caméra d'ARCore, sans jamais quitter l'AR. [cb] reçoit le JPEG (ou null) sur un fil d'arrière-plan.
+     */
+    @Volatile private var stillRequest: ((ByteArray?) -> Unit)? = null
+    fun requestStill(cb: (ByteArray?) -> Unit) { stillRequest = cb }
+
+    private fun serveStill(frame: Frame) {
+        val cb = stillRequest ?: return
+        val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
+        stillRequest = null
+        val w = img.width; val h = img.height
+        val nv21 = runCatching { toNv21(img) }.getOrNull()
+        runCatching { img.close() }
+        Thread {
+            val jpeg = nv21?.let { data ->
+                runCatching {
+                    val out = java.io.ByteArrayOutputStream()
+                    android.graphics.YuvImage(data, android.graphics.ImageFormat.NV21, w, h, null).compressToJpeg(android.graphics.Rect(0, 0, w, h), 92, out)
+                    // image capteur en paysage ; l'appli est en portrait : rotation de 90°
+                    val src = android.graphics.BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size())
+                    val rot = android.graphics.Bitmap.createBitmap(src, 0, 0, src.width, src.height, android.graphics.Matrix().apply { postRotate(90f) }, true)
+                    java.io.ByteArrayOutputStream().also { rot.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                }.getOrNull()
+            }
+            cb(jpeg)
+        }.start()
+    }
+
+    private fun toNv21(img: android.media.Image): ByteArray {
+        val w = img.width; val h = img.height
+        val out = ByteArray(w * h * 3 / 2)
+        val y = img.planes[0]; val yb = y.buffer
+        var o = 0
+        for (r in 0 until h) {
+            val base = r * y.rowStride
+            for (c in 0 until w) out[o++] = yb.get(base + c * y.pixelStride)
+        }
+        val u = img.planes[1]; val v = img.planes[2]; val ub = u.buffer; val vb = v.buffer
+        for (r in 0 until h / 2) {
+            for (c in 0 until w / 2) {
+                out[o++] = vb.get(r * v.rowStride + c * v.pixelStride)
+                out[o++] = ub.get(r * u.rowStride + c * u.pixelStride)
+            }
+        }
+        return out
+    }
+
     /** Dernière cible visible et située dans le repère AR courant. */
     fun visibleTarget(maxAgeMs: Long = 1_500): TargetSeen? {
         val now = SystemClock.elapsedRealtime()
@@ -587,6 +636,7 @@ class ArTracker(
         } else null
         runCatching { updateAim(s, frame, state, reason) }.onFailure { aim.value = AimResult.NoTarget }
         runCatching { detectTargets(frame, nowMs, state) }.onFailure { targetRead.value = null }
+        runCatching { serveStill(frame) }.onFailure { stillRequest = null }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
         // PAUSED/degraded; only STOPPED removes them. Plane outlines are only drawn while TRACKING (they would freeze too).

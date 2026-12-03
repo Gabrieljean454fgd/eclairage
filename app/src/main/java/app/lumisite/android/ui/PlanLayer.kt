@@ -13,6 +13,7 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -145,6 +146,14 @@ class PlanOverlay(private val layer: PlanLayer, private val ltp: LocalTangentPla
     }
 }
 
+@Composable
+private fun NudgeRow(a: String, onA: () -> Unit, b: String, onB: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onA, modifier = Modifier.weight(1f)) { Text(a, maxLines = 1) }
+        OutlinedButton(onB, modifier = Modifier.weight(1f)) { Text(b, maxLines = 1) }
+    }
+}
+
 /** Réglages du plan : échelle 1/N, position du centre, rotation, opacité, masquage, suppression. */
 @Composable
 fun PlanSettingsDialog(layer: PlanLayer, onClose: () -> Unit) {
@@ -154,33 +163,21 @@ fun PlanSettingsDialog(layer: PlanLayer, onClose: () -> Unit) {
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClose, modifier = Modifier.testTag("plan_fermer")) { Text("Fermer") } },
         dismissButton = { TextButton({ layer.remove(); onClose() }, modifier = Modifier.testTag("plan_retirer")) { Text("Retirer le plan") } },
-        title = { Text("Plan : ${layer.name}") },
+        title = { Text("Plan : ${layer.name}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Page %.0f × %.0f mm → %.1f × %.1f m à l'échelle 1/%.0f".format(Locale.FRANCE, p.widthMm, p.heightMm, p.widthM, p.heightM, p.scaleN),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 OutlinedTextField(scaleText, { v -> scaleText = v.filter { it.isDigit() }.take(5); scaleText.toDoubleOrNull()?.takeIf { it >= 1 }?.let { layer.update(p.copy(scaleN = it)) } },
                     label = { Text("Échelle du plan : 1 /") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("plan_echelle"))
                 Text("Position (centre) E %.2f m · N %.2f m".format(Locale.FRANCE, p.centerE, p.centerN), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton({ layer.update(p.moved(0.0, 1.0)) }) { Text("↑ 1 m") }
-                    OutlinedButton({ layer.update(p.moved(0.0, 0.1)) }) { Text("↑ 10 cm") }
-                    OutlinedButton({ layer.update(p.moved(0.0, -0.1)) }) { Text("↓ 10 cm") }
-                    OutlinedButton({ layer.update(p.moved(0.0, -1.0)) }) { Text("↓ 1 m") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton({ layer.update(p.moved(-1.0, 0.0)) }) { Text("← 1 m") }
-                    OutlinedButton({ layer.update(p.moved(-0.1, 0.0)) }) { Text("← 10 cm") }
-                    OutlinedButton({ layer.update(p.moved(0.1, 0.0)) }) { Text("→ 10 cm") }
-                    OutlinedButton({ layer.update(p.moved(1.0, 0.0)) }) { Text("→ 1 m") }
-                }
+                NudgeRow("↑ 1 m", { layer.update(p.moved(0.0, 1.0)) }, "↓ 1 m", { layer.update(p.moved(0.0, -1.0)) })
+                NudgeRow("↑ 10 cm", { layer.update(p.moved(0.0, 0.1)) }, "↓ 10 cm", { layer.update(p.moved(0.0, -0.1)) })
+                NudgeRow("← 1 m", { layer.update(p.moved(-1.0, 0.0)) }, "→ 1 m", { layer.update(p.moved(1.0, 0.0)) })
+                NudgeRow("← 10 cm", { layer.update(p.moved(-0.1, 0.0)) }, "→ 10 cm", { layer.update(p.moved(0.1, 0.0)) })
                 Text("Rotation %.1f° (0 = le haut du plan est le nord)".format(Locale.FRANCE, p.rotationDeg), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton({ layer.update(p.rotated(-5.0)) }) { Text("−5°") }
-                    OutlinedButton({ layer.update(p.rotated(-0.5)) }) { Text("−0,5°") }
-                    OutlinedButton({ layer.update(p.rotated(0.5)) }) { Text("+0,5°") }
-                    OutlinedButton({ layer.update(p.rotated(5.0)) }) { Text("+5°") }
-                }
+                NudgeRow("−5°", { layer.update(p.rotated(-5.0)) }, "+5°", { layer.update(p.rotated(5.0)) })
+                NudgeRow("−0,5°", { layer.update(p.rotated(-0.5)) }, "+0,5°", { layer.update(p.rotated(0.5)) })
                 Text("Opacité du plan", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
                 Slider(layer.opacity, { layer.update(op = it) }, valueRange = 0.2f..1f)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

@@ -157,7 +157,8 @@ fun OsmMap(
     var planDialog by remember { mutableStateOf(false) }
     val planPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val err = plan?.import(ctx, uri, uri.lastPathSegment?.substringAfterLast('/')) ?: "Choisissez d'abord l'origine du site."
+            val display = runCatching { ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { q -> if (q.moveToFirst()) q.getString(0) else null } }.getOrNull()
+            val err = plan?.import(ctx, uri, display ?: "plan.pdf") ?: "Choisissez d'abord l'origine du site."
             if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else planDialog = true
         }
     }

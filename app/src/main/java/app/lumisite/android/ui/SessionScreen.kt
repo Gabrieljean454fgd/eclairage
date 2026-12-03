@@ -522,12 +522,11 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 }
                 Mode.RELOCALIZE -> {
                     val est = st.currentSite
-                    Text(when {
+                    RelocPanel(c, pickedTxt, ::refPoint) { Text(when {
                         relocTarget == null -> "Touchez la carte au point où vous êtes : le décalage s'affichera avant de valider."
                         est == null -> "Décalage inconnu : suivi AR ou calibration manquant."
                         else -> "Décalage à corriger (orange) : %.2f m (E %+.2f m, N %+.2f m)".format(kotlin.math.hypot(relocTarget.e - est.e, relocTarget.n - est.n), relocTarget.e - est.e, relocTarget.n - est.n)
-                    }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("session_recaler_decalage"))
-                    RelocPanel(c, pickedTxt, ::refPoint)
+                    }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("session_recaler_decalage")) }
                 }
                 Mode.SURVEY -> SurveyPanel(c, st.tracking, picked != null, ::refPoint, c.needsReposition())
                 Mode.DRAW -> DrawPanel(c, draw, mapCenter?.let { c.ltp.toEnu(it).copy(u = 0.0) }, selectedSurvey) { selectedSurvey = it }
@@ -784,17 +783,19 @@ private fun ForceOverride(c: SessionController, kind: String, prefix: String) {
 }
 
 @Composable
-private fun RelocPanel(c: SessionController, pickedTxt: String, ref: (String) -> ReferencePoint?) {
+private fun RelocPanel(c: SessionController, pickedTxt: String, ref: (String) -> ReferencePoint?, result: @Composable () -> Unit) {
     var headingCorr by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     c.state.collectAsState().value
     val rows = c.controlRows("RELOCALIZATION")
+    // Demande terrain : le bouton de recalage reste tout en haut du panneau, son message juste dessous.
+    Button(onClick = { ref("Recalage ${rows.size + 1}")?.let { c.addControlPoint("RELOCALIZATION", it, headingCorrectionDeg = headingCorr.replace(',', '.').toDoubleOrNull(), note = note.ifBlank { null }) } }, modifier = Modifier.testTag("session_recaler_je_suis_ici_recaler")) { Text("Je suis ici : recaler") }
+    ForceOverride(c, "RELOCALIZATION", "session_recaler")
+    result()
     Text("Recalage : placez-vous sur un point connu, touchez-le sur la carte et confirmez. Chaque recalage s'ajoute aux calibrages (les plus récents pèsent plus) ; la trajectoire antérieure est conservée.", style = MaterialTheme.typography.labelLarge)
     Text(pickedTxt, style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(headingCorr, { headingCorr = it }, label = { Text("Correction de cap (°, optionnel, + = horaire)") }, modifier = Modifier.testTag("session_recaler_correction_de_cap_optionnel_hora"))
     OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.testTag("session_recaler_note"))
-    Button(onClick = { ref("Recalage ${rows.size + 1}")?.let { c.addControlPoint("RELOCALIZATION", it, headingCorrectionDeg = headingCorr.replace(',', '.').toDoubleOrNull(), note = note.ifBlank { null }) } }, modifier = Modifier.testTag("session_recaler_je_suis_ici_recaler")) { Text("Je suis ici : recaler") }
-    ForceOverride(c, "RELOCALIZATION", "session_recaler")
     ControlTable(c, rows, "session_recaler")
     OutlinedButton({ c.clearControlPoints(relocalizationsOnly = true) }, modifier = Modifier.testTag("session_recaler_nouveau_recalage")) { Text("Nouveau recalage") }
 }

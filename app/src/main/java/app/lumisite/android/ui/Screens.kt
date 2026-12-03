@@ -567,7 +567,7 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
             origin = site.origin, features = site.osm?.features.orEmpty(), selectedFeatureRef = site.selectedBuildingOsmRef, selectedFeatureRefs = site.selectedBuildingOsmRefs.toSet(),
             rect = if (site.rects.size > 1) null else site.bbox ?: site.osm?.bbox, rects = if (site.rects.size > 1) site.rects else emptyList(),
             points = surveys.mapNotNull { r -> r.site?.let { MapPoint(ltp.toLatLon(it.copy(u = 0.0)), "${r.event.kind} ${r.event.note ?: ""}", android.graphics.Color.MAGENTA) } },
-        ), onTap = {}, siteBbox = site.bbox ?: site.osm?.bbox)
+        ), onTap = {}, siteBbox = app.lumisite.core.map.ZoneDownload.siteZone(site))
         }
         val details = @Composable { colMod: Modifier ->
             Column(colMod.padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

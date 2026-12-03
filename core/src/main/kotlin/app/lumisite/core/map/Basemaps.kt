@@ -1,6 +1,8 @@
 package app.lumisite.core.map
 
+import app.lumisite.core.geo.LatLon
 import app.lumisite.core.model.BBox
+import app.lumisite.core.model.Site
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -100,4 +102,39 @@ object TileMath {
 object ZoneDownload {
     const val Z_MIN = 16
     const val MAX_TILES = 600
+
+    /** Plan layers: lowest zoom kept with the zone, so the surroundings stay readable when zooming out without network. */
+    const val Z_CONTEXT = 12
+
+    /** Half-side of the zone of a site created without rectangle nor OSM extent (03/12, « Serrabone Mas »). */
+    const val DEFAULT_HALF_SIDE_M = 250.0
+
+    /** Square of ±[halfSideM] around [origin]. */
+    fun around(origin: LatLon, halfSideM: Double = DEFAULT_HALF_SIDE_M): BBox {
+        val dLat = halfSideM / 111_320.0
+        val dLon = halfSideM / (111_320.0 * cos(Math.toRadians(origin.lat)).coerceAtLeast(0.01))
+        return BBox(origin.lat - dLat, origin.lon - dLon, origin.lat + dLat, origin.lon + dLon)
+    }
+
+    /**
+     * Zone whose base map is kept on the device (satellite cache, « Télécharger la zone », automatic offline copy): the site
+     * rectangle, else its OSM extent, else a default square around its origin. A site created « sans contours OSM » had no
+     * zone at all, hence no way to keep its base map for a place without network (03/12).
+     */
+    fun siteZone(site: Site): BBox = site.bbox ?: site.osm?.bbox ?: around(site.origin)
+
+    /**
+     * Tiles (zoom, x, y) kept for [b] over [zone], lowest zoom first: [Z_MIN] up to the highest zoom staying under
+     * [MAX_TILES], plus [Z_CONTEXT] to [Z_MIN] - 1 for plan layers. Empty when the zone is too large or when the provider
+     * forbids downloading a zone (OSM, Esri).
+     */
+    fun tiles(b: Basemap, zone: BBox): List<Triple<Int, Int, Int>> {
+        if (!b.bulkAllowed) return emptyList()
+        val zMax = TileMath.maxZoomUnder(zone, Z_MIN, b.nativeMaxZoom, MAX_TILES) ?: return emptyList()
+        return ((if (b.satellite) Z_MIN else Z_CONTEXT)..zMax).flatMap { z ->
+            (TileMath.x(zone.west, z)..TileMath.x(zone.east, z)).flatMap { x ->
+                (TileMath.y(zone.north, z)..TileMath.y(zone.south, z)).map { y -> Triple(z, x, y) }
+            }
+        }
+    }
 }

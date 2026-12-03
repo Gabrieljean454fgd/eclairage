@@ -202,6 +202,9 @@ fun OsmMap(
         map.setTileSource(src)
     }
     (map.tileProvider.tileWriter as? SiteTileCache)?.bbox = siteBbox
+    // 03/12 : le fond du site est copié d'office sur le téléphone (couches IGN) dès qu'une carte de site s'affiche avec du réseau.
+    LaunchedEffect(siteBbox) { siteBbox?.let { OfflineZone.ensure(ctx, it) } }
+    val offlineVersion = OfflineZone.version
     var cadastreDrawn by remember { mutableStateOf(false) }
     val cadastreOverlay = remember {
         val provider = org.osmdroid.tileprovider.MapTileProviderBasic(ctx.applicationContext, cadastreTileSource())
@@ -511,7 +514,8 @@ fun OsmMap(
             Basemap.entries.forEach { b ->
                 val ok = b != Basemap.ESRI || MapPrefs.esriAccepted
                 DropdownMenuItem(
-                    text = { Text((if (b == basemap) "✓ " else "") + b.label + (if (!ok) " (conditions Esri non acceptées)" else "")) },
+                    text = { Text((if (b == basemap) "✓ " else "") + b.label + (if (!ok) " (conditions Esri non acceptées)" else "") +
+                        (if (offlineVersion >= 0 && siteBbox != null && OfflineZone.stored(ctx, b, siteBbox)) " (disponible sans réseau)" else "")) },
                     enabled = ok, onClick = { MapPrefs.basemap = b; MapPrefs.save(ctx); menu = false },
                 )
             }
@@ -563,7 +567,13 @@ private fun downloadZone(mv: MapView, basemap: Basemap, b: BBox) {
     if (zMax == null) { Toast.makeText(ctx, "Zone trop grande pour le téléchargement (plus de ${ZoneDownload.MAX_TILES} tuiles).", Toast.LENGTH_LONG).show(); return }
     val n = TileMath.count(b, ZoneDownload.Z_MIN, zMax)
     try {
-        CacheManager(mv).downloadAreaAsync(ctx, BoundingBox(b.north, b.east, b.south, b.west), ZoneDownload.Z_MIN, zMax)
+        CacheManager(mv).downloadAreaAsync(ctx, BoundingBox(b.north, b.east, b.south, b.west), ZoneDownload.Z_MIN, zMax, object : CacheManager.CacheManagerCallback {
+            override fun onTaskComplete() { OfflineZone.setStored(ctx.applicationContext, basemap, b, true) }
+            override fun updateProgress(progress: Int, currentZoomLevel: Int, zoomMin: Int, zoomMax: Int) {}
+            override fun downloadStarted() {}
+            override fun setPossibleTilesInArea(total: Int) {}
+            override fun onTaskFailed(errors: Int) {}
+        })
         Toast.makeText(ctx, "Téléchargement de $n tuiles (zooms ${ZoneDownload.Z_MIN} à $zMax)…", Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {
         Toast.makeText(ctx, "Téléchargement impossible : ${e.message}", Toast.LENGTH_LONG).show()

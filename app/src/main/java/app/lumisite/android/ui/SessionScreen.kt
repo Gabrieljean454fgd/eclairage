@@ -343,7 +343,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     else if (id.startsWith("shape:")) draw.select(id.removePrefix("shape:"))
                     else selectedSurvey = if (selectedSurvey == id) null else id
                 },
-                siteBbox = c.site.bbox ?: c.site.osm?.bbox, reticle = mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE,
+                siteBbox = app.lumisite.core.map.ZoneDownload.siteZone(c.site), reticle = mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE,
                 onViewport = { ctr, _ -> mapCenter = ctr },
                 onCamera = { ctr, z -> mapCenter = ctr; mapLat = ctr.lat; mapLon = ctr.lon; mapZoom = z; mapCameraSaved = true },
                 onCameraGesture = { follow = false },

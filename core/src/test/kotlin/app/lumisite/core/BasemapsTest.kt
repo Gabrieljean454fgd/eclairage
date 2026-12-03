@@ -1,8 +1,12 @@
 package app.lumisite.core
 
+import app.lumisite.core.geo.LatLon
 import app.lumisite.core.map.Basemap
+import app.lumisite.core.map.TileCachePolicy
 import app.lumisite.core.map.TileMath
+import app.lumisite.core.map.ZoneDownload
 import app.lumisite.core.model.BBox
+import app.lumisite.core.model.Site
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +28,36 @@ class BasemapsTest {
         assertFalse(Basemap.ESRI.cacheAllowed); assertFalse(Basemap.ESRI.bulkAllowed)
         assertFalse(Basemap.OSM.bulkAllowed) // OSM tile policy: no bulk download
         Basemap.entries.forEach { assertTrue(it.nativeMaxZoom <= 19) }
+    }
+
+    /** 03/12, « Serrabone Mas » : site créé sans contours OSM → aucune zone, donc aucun fond de carte gardé pour le hors-réseau. */
+    @Test fun siteWithoutRectangleGetsADefaultZone() {
+        val origin = LatLon(42.60140, 2.59547)
+        val zone = ZoneDownload.around(origin)
+        assertEquals(500.0, (zone.north - zone.south) * 111_320.0, 0.01)
+        assertEquals(500.0, TileMath.widthM(origin.lat, zone.east - zone.west), 0.01)
+        val site = Site(id = "s", name = "Serrabone Mas", origin = origin, originSource = "coordonnées", createdUtcMs = 0, crs = emptyList())
+        assertEquals(zone, ZoneDownload.siteZone(site))
+        val own = BBox(42.60, 2.59, 42.61, 2.60)
+        assertEquals(own, ZoneDownload.siteZone(site.copy(bbox = own)))
+    }
+
+    @Test fun tilesKeptForAPlaceWithoutNetwork() {
+        val origin = LatLon(42.60140, 2.59547)
+        val zone = ZoneDownload.around(origin)
+        val plan = ZoneDownload.tiles(Basemap.IGN_PLAN, zone)
+        val ortho = ZoneDownload.tiles(Basemap.IGN_ORTHO, zone)
+        for (z in 12..19) assertTrue(Triple(z, TileMath.x(origin.lon, z), TileMath.y(origin.lat, z)) in plan, "plan, zoom $z")
+        assertEquals((16..19).toList(), ortho.map { it.first }.distinct())      // satellite : jamais sous le zoom 16
+        assertTrue(Triple(19, TileMath.x(origin.lon, 19), TileMath.y(origin.lat, 19)) in ortho)
+        assertTrue(plan.size in 100..200 && ortho.size in 100..200, "plan ${plan.size}, ortho ${ortho.size}")
+        assertEquals(plan.size, plan.toSet().size)
+        // Tout ce qui est téléchargé doit être accepté par la règle de cache, sinon rien ne serait gardé.
+        plan.forEach { (z, x, y) -> assertTrue(TileCachePolicy.shouldStore(Basemap.IGN_PLAN, zone, z, x, y), "plan $z/$x/$y") }
+        ortho.forEach { (z, x, y) -> assertTrue(TileCachePolicy.shouldStore(Basemap.IGN_ORTHO, zone, z, x, y), "ortho $z/$x/$y") }
+        assertTrue(ZoneDownload.tiles(Basemap.OSM, zone).isEmpty())            // règles OSM : pas de téléchargement d'une zone
+        assertTrue(ZoneDownload.tiles(Basemap.ESRI, zone).isEmpty())
+        assertTrue(ZoneDownload.tiles(Basemap.IGN_PLAN, BBox(48.0, 2.0, 49.0, 3.0)).isEmpty())   // zone trop grande
     }
 
     @Test fun tileCountAndCap() {

@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
         Configuration.getInstance().apply {
             userAgentValue = "LumiSite/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
             osmdroidBasePath = File(filesDir, "osmdroid")
-            osmdroidTileCache = File(cacheDir, "osmdroid-tiles")
+            // 03/12 : le fond de carte du site doit rester sur le téléphone pour le hors-réseau → hors du dossier « cache », que
+            // Android et le nettoyeur de Xiaomi vident sans prévenir. « no_backup » : jamais envoyé dans la sauvegarde Google.
+            val tiles = File(noBackupFilesDir, "osmdroid-tiles")
+            if (!tiles.exists()) File(cacheDir, "osmdroid-tiles").takeIf { it.isDirectory }?.renameTo(tiles)
+            osmdroidTileCache = tiles
         }
         MapPrefs.load(applicationContext)
         ThemePrefs.load(applicationContext)

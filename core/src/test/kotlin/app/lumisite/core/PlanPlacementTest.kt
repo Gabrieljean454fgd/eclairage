@@ -45,6 +45,14 @@ class PlanPlacementTest {
         assertEquals(null, PlanPlacement.fromTwoPoints(420.0, 297.0, 10.0 to 10.0, 10.0 to 10.5, Enu(0.0, 0.0), Enu(1.0, 1.0)))
     }
 
+    /** Plan du Mas (Serrabone) calé sur l'IGN : posé à sa place près du site, ignoré depuis un site éloigné (bureau à Toulouse). */
+    @Test fun georeferencedPlanIsPlacedOnlyNearItsSite() {
+        val near = PlanPlacement.georeferenced(420.0, 297.0, 100.0, 20.7, Enu(29.9, -18.1))
+        assertNotNull(near)
+        near(near.centerE, 29.9); near(near.centerN, -18.1); near(near.rotationDeg, 20.7); near(near.widthM, 42.0)
+        assertEquals(null, PlanPlacement.georeferenced(420.0, 297.0, 100.0, 20.7, Enu(-95_000.0, 110_000.0)))
+    }
+
     @Test fun movedAndRotatedStayInRange() {
         val p = a3.moved(1.0, -2.0).rotated(190.0)
         near(p.centerE, 1.0); near(p.centerN, -2.0)

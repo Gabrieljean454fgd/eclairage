@@ -56,6 +56,15 @@ data class PlanPlacement(
 
     companion object {
         /**
+         * Plan fourni avec son calage réel (fichier « <plan>.pdf.json » : latitude / longitude du centre de la page, rotation,
+         * échelle) : posé à sa vraie place quand le site est à moins de [maxDistanceM] ; sinon null (plan d'un autre lieu).
+         * [centerEnu] = centre de la page converti dans le repère du site.
+         */
+        fun georeferenced(widthMm: Double, heightMm: Double, scaleN: Double, rotationDeg: Double, centerEnu: Enu, maxDistanceM: Double = 3000.0): PlanPlacement? =
+            if (hypot(centerEnu.e, centerEnu.n) > maxDistanceM) null
+            else PlanPlacement(widthMm, heightMm, scaleN, centerEnu.e, centerEnu.n, rotationDeg)
+
+        /**
          * Placement d'un plan qui remplace [previous] : même format de page → échelle, position et rotation conservées
          * (changement d'étage) ; sinon posé au centre du site au 1/100.
          */

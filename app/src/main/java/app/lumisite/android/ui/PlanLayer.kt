@@ -56,7 +56,10 @@ import java.util.Locale
  * Le PDF est rendu par PdfRenderer (vectoriel → image 4 000 px de large) ; les touchers sur la carte, donc les calibrages,
  * se font alors dans le repère du plan.
  */
-class PlanLayer(private val dir: File) {
+class PlanLayer(private val dir: File, private val origin: LatLon? = null) {
+    /** Dernier import : plan posé à son emplacement réel (calage fourni) / calage fourni mais site trop éloigné. */
+    var lastImportGeoref = false; private set
+    var lastImportFar = false; private set
     var placement by mutableStateOf<PlanPlacement?>(null); private set
     var opacity by mutableStateOf(1f); private set
     var visible by mutableStateOf(true); private set
@@ -90,13 +93,19 @@ class PlanLayer(private val dir: File) {
         importFrom(displayName ?: "plan.pdf") { o -> ctx.contentResolver.openInputStream(uri)!!.use { i -> i.copyTo(o) } }
 
     /** Importe un PDF local (« plans fournis ») par copie directe, sans sélecteur de fichiers. */
-    fun importFile(file: File): String? = importFrom(file.name) { o -> file.inputStream().use { i -> i.copyTo(o) } }
+    fun importFile(file: File): String? {
+        // 03/12 : « le plan n'est pas recalé sur le site de Serrabone » → calage fourni à côté du PDF (<plan>.pdf.json).
+        val geo = runCatching {
+            File(file.parentFile, file.name + ".json").takeIf { it.isFile }?.let { JSONObject(it.readText()) }
+        }.getOrNull()
+        return importFrom(file.name, geo) { o -> file.inputStream().use { i -> i.copyTo(o) } }
+    }
 
     /**
      * Copie dans un fichier temporaire, lit et rend la page, puis remplace l'ancien plan : un PDF illisible laisse le plan en place.
      * Même format de page (±1 mm) que le plan en place → échelle, position, rotation et opacité conservées (RDC → R+1).
      */
-    private fun importFrom(displayName: String, copy: (java.io.OutputStream) -> Unit): String? {
+    private fun importFrom(displayName: String, geo: JSONObject? = null, copy: (java.io.OutputStream) -> Unit): String? {
         val tmp = File(dir, "plan.pdf.tmp")
         return try {
             dir.mkdirs()
@@ -104,8 +113,16 @@ class PlanLayer(private val dir: File) {
             val (w, h) = pageSizeMm(tmp)
             val bmp = render(tmp)
             val previous = placement
-            val p = PlanPlacement.forReplacement(previous, w, h)
             val kept = previous != null && previous.sameFormat(w, h)
+            // Calage fourni : appliqué au premier import (un plan déjà en place et de même format garde son placement, peut-être affiné à la main).
+            val siteOrigin = origin
+            val georef = if (kept || geo == null || siteOrigin == null) null else runCatching {
+                val c = LocalTangentPlane(siteOrigin).toEnu(LatLon(geo.getDouble("lat"), geo.getDouble("lon")))
+                PlanPlacement.georeferenced(w, h, geo.optDouble("scaleN", 100.0), geo.optDouble("rotationDeg", 0.0), app.lumisite.core.geo.Enu(c.e, c.n))
+            }.getOrNull()
+            lastImportGeoref = georef != null
+            lastImportFar = !kept && geo != null && georef == null
+            val p = georef ?: PlanPlacement.forReplacement(previous, w, h)
             if (!tmp.renameTo(pdf)) { tmp.copyTo(pdf, overwrite = true); tmp.delete() }
             placement = p
             name = displayName; visible = true
@@ -120,7 +137,11 @@ class PlanLayer(private val dir: File) {
     }
 
     /** Message affiché après un import réussi. */
-    fun importedMessage(): String = if (lastImportKept)
+    fun importedMessage(): String = if (lastImportGeoref)
+        "Plan importé : $name — posé à son emplacement réel (calé sur les bâtiments de l'IGN, à 1 m près), nord en haut"
+    else if (lastImportFar)
+        "Plan importé : $name — ce site est loin de l'emplacement réel du plan : il est posé au centre du site"
+    else if (lastImportKept)
         "Plan importé : $name — même format que le plan précédent : échelle, position, rotation et opacité conservées"
     else "Plan importé : $name — il est posé au centre du site, à l'échelle 1/100"
 
@@ -178,7 +199,7 @@ fun planImportToast(ctx: Context, layer: PlanLayer?, err: String?): Boolean {
 object PlanStore {
     private val layers = HashMap<String, PlanLayer>()
     fun of(ctx: Context, origin: LatLon): PlanLayer = layers.getOrPut("%.6f_%.6f".format(Locale.ROOT, origin.lat, origin.lon)) {
-        PlanLayer(File(ctx.filesDir, "plans/%.6f_%.6f".format(Locale.ROOT, origin.lat, origin.lon))).also { it.load() }
+        PlanLayer(File(ctx.filesDir, "plans/%.6f_%.6f".format(Locale.ROOT, origin.lat, origin.lon)), origin).also { it.load() }
     }
 }
 

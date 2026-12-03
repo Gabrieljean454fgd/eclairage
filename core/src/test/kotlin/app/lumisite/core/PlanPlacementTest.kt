@@ -50,4 +50,15 @@ class PlanPlacementTest {
         near(p.centerE, 1.0); near(p.centerN, -2.0)
         assertTrue(p.rotationDeg in -180.0..180.0, "${p.rotationDeg}")
     }
+
+    @Test fun replacingBySameFormatKeepsPlacementOtherwiseCentredAt1To100() {
+        val placed = PlanPlacement(420.0, 297.0, 87.5, 3.2, -4.1, 12.0)
+        val r1 = PlanPlacement.forReplacement(placed, 420.8, 296.3)   // R+1 : même A3 à 1 mm près
+        assertEquals(87.5, r1.scaleN); near(r1.centerE, 3.2); near(r1.centerN, -4.1); near(r1.rotationDeg, 12.0)
+        near(r1.widthMm, 420.8); near(r1.heightMm, 296.3)
+        val a4 = PlanPlacement.forReplacement(placed, 297.0, 210.0)
+        assertEquals(PlanPlacement(297.0, 210.0, 100.0, 0.0, 0.0, 0.0), a4)
+        assertEquals(100.0, PlanPlacement.forReplacement(placed, 421.5, 297.0).scaleN)   // 1,5 mm d'écart : autre format
+        assertEquals(PlanPlacement(420.0, 297.0), PlanPlacement.forReplacement(null, 420.0, 297.0))
+    }
 }

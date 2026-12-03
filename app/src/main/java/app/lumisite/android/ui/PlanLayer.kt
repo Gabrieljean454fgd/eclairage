@@ -82,18 +82,50 @@ class PlanLayer(private val dir: File) {
         }.onFailure { DiagLog.e("PLAN", "Lecture du plan impossible", it) }
     }
 
+    /** true si le dernier import a conservé échelle, position, rotation et opacité du plan précédent (même format de page). */
+    var lastImportKept = false; private set
+
     /** Copie le PDF choisi dans le dossier du site, le rend, le pose au centre du site à l'échelle 1/100 par défaut. */
-    fun import(ctx: Context, uri: Uri, displayName: String?): String? = try {
-        dir.mkdirs()
-        ctx.contentResolver.openInputStream(uri)!!.use { i -> pdf.outputStream().use { o -> i.copyTo(o) } }
-        val (w, h) = pageSizeMm(pdf)
-        placement = PlanPlacement(w, h, 100.0, 0.0, 0.0, 0.0)
-        name = displayName ?: "plan.pdf"; opacity = 1f; visible = true
-        bitmap = render(pdf)
-        save()
-        DiagLog.i("PLAN", "Plan importé : $name, page %.0f × %.0f mm, 1/100 → %.1f × %.1f m".format(Locale.ROOT, w, h, placement!!.widthM, placement!!.heightM))
-        null
-    } catch (e: Exception) { DiagLog.e("PLAN", "Import du plan impossible", e); "Import impossible : ${e.message}" }
+    fun import(ctx: Context, uri: Uri, displayName: String?): String? =
+        importFrom(displayName ?: "plan.pdf") { o -> ctx.contentResolver.openInputStream(uri)!!.use { i -> i.copyTo(o) } }
+
+    /** Importe un PDF local (« plans fournis ») par copie directe, sans sélecteur de fichiers. */
+    fun importFile(file: File): String? = importFrom(file.name) { o -> file.inputStream().use { i -> i.copyTo(o) } }
+
+    /**
+     * Copie dans un fichier temporaire, lit et rend la page, puis remplace l'ancien plan : un PDF illisible laisse le plan en place.
+     * Même format de page (±1 mm) que le plan en place → échelle, position, rotation et opacité conservées (RDC → R+1).
+     */
+    private fun importFrom(displayName: String, copy: (java.io.OutputStream) -> Unit): String? {
+        val tmp = File(dir, "plan.pdf.tmp")
+        return try {
+            dir.mkdirs()
+            tmp.outputStream().use(copy)
+            val (w, h) = pageSizeMm(tmp)
+            val bmp = render(tmp)
+            val previous = placement
+            val p = PlanPlacement.forReplacement(previous, w, h)
+            val kept = previous != null && previous.sameFormat(w, h)
+            if (!tmp.renameTo(pdf)) { tmp.copyTo(pdf, overwrite = true); tmp.delete() }
+            placement = p
+            name = displayName; visible = true
+            if (!kept) opacity = 1f
+            lastImportKept = kept
+            bitmap = bmp
+            save()
+            DiagLog.i("PLAN", "Plan importé : $name, page %.0f × %.0f mm, 1/%.0f → %.1f × %.1f m%s".format(Locale.ROOT, w, h, p.scaleN, p.widthM, p.heightM,
+                if (kept) " (même format : placement conservé)" else ""))
+            null
+        } catch (e: Exception) { tmp.delete(); DiagLog.e("PLAN", "Import du plan impossible", e); "Import impossible : ${e.message}" }
+    }
+
+    /** Message affiché après un import réussi. */
+    fun importedMessage(): String = if (lastImportKept)
+        "Plan importé : $name — même format que le plan précédent : échelle, position, rotation et opacité conservées"
+    else "Plan importé : $name — il est posé au centre du site, à l'échelle 1/100"
+
+    /** Demande de calage sur 2 points depuis la fiche du site : la carte (OsmMap) qui affiche ce plan la prend en charge. */
+    var calibRequested by mutableStateOf(false)
 
     fun update(p: PlanPlacement? = placement, op: Float = opacity, vis: Boolean = visible) {
         placement = p; opacity = op; visible = vis; save()
@@ -125,6 +157,22 @@ class PlanLayer(private val dir: File) {
             }
         }
     }
+}
+
+/** Plans fournis : les PDF déposés dans `files/plans_fournis`, triés par nom, proposés en un toucher (sans sélecteur de fichiers). */
+fun providedPlans(ctx: Context): List<File> =
+    File(ctx.filesDir, "plans_fournis").listFiles { f -> f.isFile && f.name.endsWith(".pdf", ignoreCase = true) }?.sortedBy { it.name }.orEmpty()
+
+/** Nom affiché du document choisi dans le sélecteur de fichiers. */
+fun pdfDisplayName(ctx: Context, uri: Uri): String? = runCatching {
+    ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { q -> if (q.moveToFirst()) q.getString(0) else null }
+}.getOrNull()
+
+/** Toast de fin d'import : message d'erreur, ou « Plan importé : … ». Rend true si l'import a réussi. */
+fun planImportToast(ctx: Context, layer: PlanLayer?, err: String?): Boolean {
+    val e = if (layer == null) "Choisissez d'abord l'origine du site." else err
+    android.widget.Toast.makeText(ctx, e ?: layer!!.importedMessage(), android.widget.Toast.LENGTH_LONG).show()
+    return e == null
 }
 
 object PlanStore {

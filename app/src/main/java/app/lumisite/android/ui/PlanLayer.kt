@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package app.lumisite.android.ui
 
 import android.content.Context
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import app.lumisite.android.data.DiagLog
 import app.lumisite.core.geo.LatLon
@@ -39,6 +44,9 @@ import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
+import app.lumisite.core.geo.Enu
+import app.lumisite.core.map.PlanTwoPointCalibration
+import android.view.MotionEvent
 import java.io.File
 import java.util.Locale
 
@@ -53,6 +61,8 @@ class PlanLayer(private val dir: File) {
     var opacity by mutableStateOf(1f); private set
     var visible by mutableStateOf(true); private set
     var name by mutableStateOf(""); private set
+    /** Calage sur 2 points en cours : affichage forcé (true) ou masqué (false) du plan, non enregistré ; null = [visible]. */
+    var calibShow by mutableStateOf<Boolean?>(null)
     /** Incrémenté à chaque changement : la carte reconstruit le calque. */
     var version by mutableIntStateOf(0); private set
     @Volatile var bitmap: Bitmap? = null; private set
@@ -129,7 +139,7 @@ class PlanOverlay(private val layer: PlanLayer, private val ltp: LocalTangentPla
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val matrix = Matrix()
     override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
-        if (shadow || !layer.visible) return
+        if (shadow || !(layer.calibShow ?: layer.visible)) return
         val bmp = layer.bitmap ?: return
         val pl = layer.placement ?: return
         val pj = mv.projection
@@ -156,11 +166,12 @@ private fun NudgeRow(a: String, onA: () -> Unit, b: String, onB: () -> Unit) {
 
 /** Réglages du plan : échelle 1/N, position du centre, rotation, opacité, masquage, suppression. */
 @Composable
-fun PlanSettingsDialog(layer: PlanLayer, onClose: () -> Unit) {
+fun PlanSettingsDialog(layer: PlanLayer, onCalibrate: () -> Unit, onClose: () -> Unit) {
     val p = layer.placement ?: run { onClose(); return }
     var scaleText by remember { mutableStateOf("%.0f".format(Locale.ROOT, p.scaleN)) }
     AlertDialog(
         onDismissRequest = onClose,
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         confirmButton = { TextButton(onClose, modifier = Modifier.testTag("plan_fermer")) { Text("Fermer") } },
         dismissButton = { TextButton({ layer.remove(); onClose() }, modifier = Modifier.testTag("plan_retirer")) { Text("Retirer le plan") } },
         title = { Text("Plan : ${layer.name}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium) },
@@ -170,6 +181,7 @@ fun PlanSettingsDialog(layer: PlanLayer, onClose: () -> Unit) {
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                 OutlinedTextField(scaleText, { v -> scaleText = v.filter { it.isDigit() }.take(5); scaleText.toDoubleOrNull()?.takeIf { it >= 1 }?.let { layer.update(p.copy(scaleN = it)) } },
                     label = { Text("Échelle du plan : 1 /") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("plan_echelle"))
+                OutlinedButton(onCalibrate, modifier = Modifier.fillMaxWidth().testTag("plan_caler_2_points")) { Text("Caler sur 2 points") }
                 Text("Position (centre) E %.2f m · N %.2f m".format(Locale.FRANCE, p.centerE, p.centerN), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
                 NudgeRow("↑ 1 m", { layer.update(p.moved(0.0, 1.0)) }, "↓ 1 m", { layer.update(p.moved(0.0, -1.0)) })
                 NudgeRow("↑ 10 cm", { layer.update(p.moved(0.0, 0.1)) }, "↓ 10 cm", { layer.update(p.moved(0.0, -0.1)) })
@@ -186,4 +198,65 @@ fun PlanSettingsDialog(layer: PlanLayer, onClose: () -> Unit) {
             }
         },
     )
+}
+
+/**
+ * Calage sur 2 points : capte les touchers simples avant tout autre calque (dernier de la liste osmdroid) et dessine les
+ * points déjà choisis — points du plan en orange (ils suivent le plan), positions voulues en bleu, numérotés 1 et 2.
+ */
+class PlanCalibOverlay(
+    private val layer: PlanLayer,
+    private val ltp: LocalTangentPlane,
+    private val calib: PlanTwoPointCalibration,
+    private val onTapEnu: (Enu) -> Unit,
+) : Overlay() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 4f }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+
+    override fun draw(c: Canvas, mv: MapView, shadow: Boolean) {
+        if (shadow) return
+        val pl = layer.placement ?: return
+        val d = mv.resources.displayMetrics.density
+        text.textSize = 13f * d
+        fun dot(e: Enu, color: Int, label: String) {
+            val ll = ltp.toLatLon(e)
+            val pt = mv.projection.toPixels(GeoPoint(ll.lat, ll.lon), Point())
+            fill.color = color
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), 11f * d, fill); c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), 11f * d, edge)
+            c.drawText(label, pt.x.toFloat(), pt.y + 4.5f * d, text)
+        }
+        val orange = Color.rgb(255, 120, 0); val blue = Color.rgb(0, 110, 230)
+        if (layer.calibShow != false) {
+            calib.pageA?.let { dot(pl.pageToEnu(it.first, it.second), orange, "1") }
+            calib.pageB?.let { dot(pl.pageToEnu(it.first, it.second), orange, "2") }
+        }
+        calib.targetA?.let { dot(it, blue, "1") }
+        calib.targetB?.let { dot(it, blue, "2") }
+    }
+
+    override fun onSingleTapConfirmed(e: MotionEvent, mv: MapView): Boolean {
+        val g = mv.projection.fromPixels(e.x.toInt(), e.y.toInt())
+        onTapEnu(ltp.toEnu(LatLon(g.latitude, g.longitude)))
+        return true
+    }
+}
+
+/** Bandeau de consigne du calage sur 2 points (étape, refus éventuel, voir / masquer le plan, Annuler). */
+@Composable
+fun PlanCalibBanner(calib: PlanTwoPointCalibration, message: String?, planShown: Boolean, onTogglePlan: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Surface(modifier.testTag("plan_calage_bandeau"), color = androidx.compose.ui.graphics.Color(0xF0FFF3E0),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), shadowElevation = 4.dp) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(calib.instruction, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("plan_calage_consigne"))
+            if (message != null) Text(message, color = androidx.compose.ui.graphics.Color(0xFFB00020),
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("plan_calage_message"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!calib.picksOnPlan) OutlinedButton(onTogglePlan, modifier = Modifier.testTag("plan_calage_voir_plan")) {
+                    Text(if (planShown) "Masquer le plan" else "Voir le plan", maxLines = 1)
+                }
+                OutlinedButton(onCancel, modifier = Modifier.testTag("plan_calage_annuler")) { Text("Annuler", maxLines = 1) }
+            }
+        }
+    }
 }

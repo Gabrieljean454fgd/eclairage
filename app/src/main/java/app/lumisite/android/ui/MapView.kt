@@ -155,8 +155,36 @@ fun OsmMap(
     // 02/12 : plan PDF du géomètre à la place d'OSM (un plan par site, clé = origine du site).
     val plan = remember(content.origin) { content.origin?.let { PlanStore.of(ctx, it) } }
     var planDialog by remember { mutableStateOf(false) }
+    // Calage du plan sur 2 points : null = inactif ; pendant le calage, les touchers vont au calage (pas au dessin ni à onTap).
+    var calib by remember { mutableStateOf<app.lumisite.core.map.PlanTwoPointCalibration?>(null) }
+    var calibMsg by remember { mutableStateOf<String?>(null) }
+    var calibShowOnTarget by remember { mutableStateOf(false) }
+    val calibActive = rememberUpdatedState(calib != null)
+    fun endCalib() { calib = null; calibMsg = null; plan?.calibShow = null }
+    fun calibTap(enu: app.lumisite.core.geo.Enu) {
+        val c = calib ?: return
+        val p = plan ?: return
+        val pl = p.placement ?: run { endCalib(); return }
+        when (val r = c.tap(enu, pl)) {
+            is app.lumisite.core.map.PlanTwoPointCalibration.Outcome.Next -> {
+                calib = r.calib; calibMsg = null
+                p.calibShow = if (r.calib.picksOnPlan) true else calibShowOnTarget
+            }
+            is app.lumisite.core.map.PlanTwoPointCalibration.Outcome.Rejected -> calibMsg = r.message
+            is app.lumisite.core.map.PlanTwoPointCalibration.Outcome.Done -> {
+                endCalib()
+                p.update(r.placement)
+                app.lumisite.android.data.DiagLog.i("PLAN", "Plan calé sur 2 points : 1/%.1f, rotation %.2f°, centre E %.2f N %.2f".format(java.util.Locale.ROOT, r.placement.scaleN, r.placement.rotationDeg, r.placement.centerE, r.placement.centerN))
+                Toast.makeText(ctx, "Plan calé : échelle 1/%.0f, rotation %.1f°".format(java.util.Locale.FRANCE, r.placement.scaleN, r.placement.rotationDeg), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val calibTapCb = rememberUpdatedState(::calibTap)
+    // Le calque est partagé (PlanStore) : ne jamais laisser le plan forcé masqué si la carte disparaît pendant le calage.
+    DisposableEffect(plan) { onDispose { plan?.calibShow = null } }
     val planPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            endCalib()
             val display = runCatching { ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { q -> if (q.moveToFirst()) q.getString(0) else null } }.getOrNull()
             val err = plan?.import(ctx, uri, display ?: "plan.pdf") ?: "Choisissez d'abord l'origine du site."
             if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else planDialog = true
@@ -217,7 +245,7 @@ fun OsmMap(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> magnifier.dismiss()
                 else -> magnifier.dismiss()
             } else if (magnifier != null && Build.VERSION.SDK_INT >= 28) magnifier.dismiss()
-            val cb = fingerCb.value
+            val cb = if (calibActive.value) null else fingerCb.value
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 gesture.panAnnounced = false; gesture.x = e.x; gesture.y = e.y
             }
@@ -288,7 +316,7 @@ fun OsmMap(
         val all = ArrayList<org.osmdroid.views.overlay.Overlay>()
         // Cadastre (D12): first in the list = drawn right above the base tiles, whatever the base map.
         all += group("cadastre", MapPrefs.cadastre) { if (MapPrefs.cadastre) listOf(cadastreOverlay) else emptyList() }
-        all += group("plan", Triple(plan?.version, plan?.visible, plan?.opacity)) {
+        all += group("plan", listOf(plan?.version, plan?.visible, plan?.opacity, plan?.calibShow)) {
             val o = content.origin
             if (plan != null && o != null && plan.bitmap != null) listOf(PlanOverlay(plan, app.lumisite.core.geo.LocalTangentPlane(o))) else emptyList()
         }
@@ -436,6 +464,10 @@ fun OsmMap(
         L.currentMarker?.let { all += it }
         if (content.follow != null && content.follow != L.followed) mv.controller.setCenter(gp(content.follow))
         L.followed = content.follow
+        all += group("planCalib", listOf(calib, plan?.calibShow, plan?.version)) {
+            val o = content.origin; val c = calib
+            if (plan != null && o != null && c != null) listOf(PlanCalibOverlay(plan, app.lumisite.core.geo.LocalTangentPlane(o), c) { calibTapCb.value(it) }) else emptyList()
+        }
         all += group("scale", Unit) { listOf(ScaleBarOverlay(mv), CopyrightOverlay(ctx).apply { setTextSize(12) }) }
         if (changed || L.dirty || L.tone != tone) {
             if (changed) { mv.overlays.clear(); mv.overlays.addAll(all) }
@@ -458,7 +490,16 @@ fun OsmMap(
                 style = MaterialTheme.typography.labelSmall)
         }
     }
-    if (planDialog && plan != null) PlanSettingsDialog(plan) { planDialog = false }
+    if (planDialog && plan != null) PlanSettingsDialog(plan, onCalibrate = {
+        planDialog = false; calibMsg = null; calibShowOnTarget = false
+        calib = app.lumisite.core.map.PlanTwoPointCalibration(); plan.calibShow = true
+    }) { planDialog = false }
+    calib?.let { c ->
+        PlanCalibBanner(c, calibMsg, planShown = plan?.calibShow != false,
+            onTogglePlan = { calibShowOnTarget = plan?.calibShow == false; plan?.calibShow = calibShowOnTarget },
+            onCancel = { endCalib() },
+            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 52.dp))
+    }
     Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
         OutlinedButton(onClick = { menu = true }, modifier = Modifier.testTag("carte_fond").background(androidx.compose.ui.graphics.Color(0xCCFFFFFF))) { Text("Fond : ${basemap.label}") }
         DropdownMenu(menu, { menu = false }) {

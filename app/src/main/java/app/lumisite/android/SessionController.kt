@@ -307,6 +307,10 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     companion object {
+        /** Saut de position (m) entre deux images consécutives au-delà duquel le repère AR est considéré comme changé. */
+        const val FRAME_JUMP_M = 0.5
+        /** Après une perte : cible retrouvée à moins de cette distance (m) de sa place = repère AR inchangé, calage conservé. */
+        const val FRAME_KEPT_M = 0.35
         /** Sessions being closed off the main thread, by session id (process-wide: survives the screen and the activity). */
         val closingThreads = java.util.concurrent.ConcurrentHashMap<String, Thread>()
     }
@@ -344,6 +348,18 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (closed) return
         // Debug/CI (simuler_pose_ar): synthetic poses replace the real ARCore frames, also when ARCore runs without tracking.
         if (simThread != null && pose?.source != "SIMULATED_DEBUG") return
+        // Terrain 03/12 : ARCore a recalé son repère de 6,5 m SANS passer par « suivi perdu » ; l'app a gardé l'ancien calage et
+        // a cru les cibles « déplacées ». Un saut de position > 0,5 m entre deux images (< 0,5 s) est traité comme une perte de suivi :
+        // position à recaler, et la prochaine cible vue recale tout (fenêtre de calibrage remise à zéro).
+        if (simThread == null && pose != null && state == TrackingState.TRACKING) {
+            val ref = jumpRef
+            if (ref != null) {
+                val dt = pose.t.monotonicNs - ref.t.monotonicNs
+                val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
+                if (dt in 1..500_000_000L && d > FRAME_JUMP_M && d / (dt / 1e9) > 5.0) markFrameJump("POSE_JUMP", d)
+            }
+            jumpRef = pose
+        } else jumpRef = null
         logTracking(state, reason)
         if (pose != null) {
             latestPose = pose
@@ -357,6 +373,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                 _state.update { it.copy(lastPose = pose) }
             }
         }
+    }
+
+    private var jumpRef: PoseSample? = null
+
+    /** Le repère AR a changé sans perte de suivi déclarée : journalisé comme une perte (raison explicite), le suivi reprend à l'image suivante. */
+    private fun markFrameJump(reason: String, distanceM: Double) {
+        DiagLog.i("POSITION", "Repère AR décalé de %.2f m ($reason) : position à recaler, la prochaine cible vue recale".format(java.util.Locale.ROOT, distanceM))
+        logTracking(TrackingState.LOST, reason)
+        _state.update { it.copy(message = "Repère AR décalé de %.1f m : montrez une cible pour recaler.".format(java.util.Locale.FRANCE, distanceM)) }
     }
 
     // Called from the main thread (pause, AR unavailable) and from the AR/simulation threads: serialized so a state change is never lost.
@@ -411,7 +436,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (activeSegment() == null) return false
         val lastLoss = ev.lastOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs ?: return false
         if (ev.any { it is TimeBaseAdded && it.t.monotonicNs > lastLoss }) return false
-        return lastLoss > (activeControlEvents().maxOfOrNull { it.t.monotonicNs } ?: 0L)
+        if (lastLoss > maxOf(activeControlEvents().maxOfOrNull { it.t.monotonicNs } ?: 0L, frameConfirmedNs)) return true
+        return orientationPending()
     }
 
     /** D13: a single repositioning point after a resume gives an approximate transform (translation + heading). */
@@ -852,30 +878,52 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val dev = pred?.let { kotlin.math.hypot(it.e - site.e, it.n - site.n) } ?: 0.0
         val now = stamps.now().monotonicNs
         val lastFix = targetFixNs[t.id]
-        // Terrain 01/12 : après une perte, le repère ARCore a pu sauter de plusieurs mètres → la cible paraissait « déplacée ».
+        // Perte de suivi (ou saut du repère AR) depuis le dernier calage, non encore levée par une cible retrouvée à sa place.
+        val since = seg?.let { maxOf(it.fromNs, frameConfirmedNs) } ?: 0L
         val lostSince = seg != null && st.events.asReversed().takeWhile { it !is TimeBaseAdded }.any {
-            it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > seg.fromNs
+            it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > since
         }
         val recovering = reopened || lostSince
         val localYaw = axisYaw(t.xAxis)
-        if (recovering && (savedTargets()[t.id]?.yawMapRad == null || localYaw == null)) {
+        val yawKnown = savedTargets()[t.id]?.yawMapRad != null && localYaw != null
+        // Terrain 03/12 : après une perte, si la cible est retrouvée à sa place avec l'ancien calage, le repère AR n'a pas bougé :
+        // on garde le calage à plusieurs points (plus précis qu'un recalage sur une seule cible).
+        if (lostSince && dev < FRAME_KEPT_M) {
+            frameConfirmedNs = now
+            movedIds.clear()
+            DiagLog.i("CIBLE", "cible ${t.id} retrouvée à %.2f m de sa place après une perte de suivi : repère AR inchangé, calage conservé".format(java.util.Locale.ROOT, dev))
+            _state.update { it.copy(message = "Cible ${t.id} retrouvée à sa place : calage conservé.", aimCue = AimCue("Cible ${t.id} · calage confirmé", complete = true)) }
+            return
+        }
+        if (reopened && !yawKnown) {
             _state.update { it.copy(message = "Cible ${t.id} reconnue. Recalez sur deux repères pour confirmer l’orientation.") }
             return
         }
-        if (!recovering && lastFix != null && now - lastFix < 15_000_000_000L) return
-        if (!recovering && dev > app.lumisite.core.compute.Targets.MOVED_THRESHOLD_M) {
-            // Cible réutilisée ailleurs (ou calibrage faux) : on ne recale pas dessus ; la recalibrer l'enregistre à sa nouvelle place.
+        // Après une perte : un seul point repris sans orientation connue → la 2e cible vue (différente) donne l'orientation, quel que soit l'écart.
+        val pending = seg != null && orientationPending() &&
+            activeControlEvents().none { app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }
+        val forced = recovering || pending
+        if (!forced && lastFix != null && now - lastFix < 15_000_000_000L) return
+        if (!forced && dev > app.lumisite.core.compute.Targets.MOVED_THRESHOLD_M) {
+            // Terrain 03/12 : C02, C03 et C04 vues à 5-6 m de leur place après un changement de repère ARCore non signalé.
+            // Deux cibles différentes « déplacées » = c'est le repère AR qui a bougé : traité comme une perte, la cible vue recale au passage suivant.
+            movedIds += t.id
+            if (movedIds.size >= 2) {
+                movedIds.clear()
+                markFrameJump("CIBLES_DECALEES", dev)
+                return
+            }
+            // Une seule cible loin de sa place : réutilisée ailleurs ? On ne recale pas dessus ; la recalibrer l'enregistre à sa nouvelle place.
             if (now - (movedLogNs[t.id] ?: 0L) > 10_000_000_000L) {
                 movedLogNs[t.id] = now
                 DiagLog.i("CIBLE", "cible ${t.id} à %.1f m de sa place enregistrée : déplacée ? pas de recalage automatique".format(java.util.Locale.FRANCE, dev))
-                _state.update { it.copy(message = "Cible ${t.id} déplacée ? (%.1f m de sa place enregistrée) : Calibrer pour l'enregistrer ici.".format(java.util.Locale.FRANCE, dev)) }
+                _state.update { it.copy(message = "Cible ${t.id} déplacée ? (%.1f m de sa place enregistrée) : montrez une autre cible, ou Calibrer pour l'enregistrer ici.".format(java.util.Locale.FRANCE, dev)) }
             }
             return
         }
-        if (!recovering && dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M) return
+        if (!forced && dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M) return
         val pose = trackedPose() ?: return
-        // Terrain 02/12 : un drapeau de calibrage + un drapeau de recalage sur la même cible = deux drapeaux qui se séparent avec la
-        // dérive. Un seul point (et un seul drapeau) par cible : le nouveau remplace tous les anciens de cette cible.
+        // Terrain 02/12 : un seul point (et un seul drapeau) par cible : le nouveau remplace tous les anciens de cette cible.
         removeTargetPoints(t.id)
         val aimed = pose.copy(p = listOf(t.center.x, t.center.y, t.center.z))
         val ref = ReferencePoint("Cible ${t.id} (auto)", site, source = "TARGET")
@@ -884,6 +932,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val why = when {
             reopened -> "à la reprise de la visite"
             lostSince -> "après une perte de suivi"
+            pending -> "2e cible, orientation confirmée"
             else -> "écart %.2f m".format(java.util.Locale.FRANCE, dev)
         }
         record(e)
@@ -893,9 +942,28 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val resolved = activeSegment() ?: return
         if (resolved.eventId == seg?.eventId) return
         targetFixNs[t.id] = now
-        DiagLog.i("CIBLE", "recalage automatique sur la cible ${t.id} ($why)")
-        _state.update { it.copy(message = "Recalage automatique sur la cible ${t.id} ($why).",
-            aimCue = AimCue("Cible ${t.id} · Recalage effectué", complete = true)) }
+        movedIds.clear()
+        val orientationOk = !orientationPending()
+        DiagLog.i("CIBLE", "recalage automatique sur la cible ${t.id} ($why)" + if (orientationOk) "" else " · orientation à confirmer par une 2e cible")
+        _state.update { it.copy(
+            message = if (orientationOk) "Recalage automatique sur la cible ${t.id} ($why)." else "Cible ${t.id} recalée · montrez une 2e cible pour confirmer l'orientation.",
+            aimCue = AimCue(if (orientationOk) "Cible ${t.id} · Recalage effectué" else "Cible ${t.id} · montrez une 2e cible", complete = orientationOk)) }
+    }
+
+    private val movedIds = HashSet<String>()
+    /** Instant (horloge monotone) où une cible a été retrouvée à sa place après une perte : le repère AR n'avait pas bougé. */
+    @Volatile private var frameConfirmedNs = 0L
+
+    /**
+     * Après une perte de suivi : un seul point repris et sans orientation connue (ni cap, ni orientation de cible sauvegardée).
+     * L'orientation utilisée est celle d'avant la perte : à confirmer par un 2e point (la position reste « à recaler » d'ici là).
+     */
+    private fun orientationPending(): Boolean {
+        val ev = _state.value.events
+        val lastLoss = ev.lastOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs ?: return false
+        val pts = solveEvents()
+        if (pts.size != 1 || pts[0].t.monotonicNs < lastLoss) return false
+        return toControlPoint(pts[0])?.rotationRad == null
     }
 
     /**
@@ -1217,7 +1285,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     private var uncertainRefusalNs = 0L
 
-    fun survey(familyId: String, note: String?, manual: ReferencePoint?, details: JsonObject? = null, firstSight: SurveySight? = null): Boolean {
+    /**
+     * [atPhone] (03/12) : « sous l'objet ». Le suivi ARCore se dégrade dès que la caméra ne voit qu'un plafond uni (5 pertes le 03/12,
+     * toutes en visant un luminaire). On se place sous le luminaire, téléphone tenu normalement (la caméra voit le sol et les murs),
+     * et la position enregistrée est celle du téléphone.
+     */
+    fun survey(familyId: String, note: String?, manual: ReferencePoint?, details: JsonObject? = null, firstSight: SurveySight? = null, atPhone: Boolean = false): Boolean {
         val fam = resolveFamily(familyId) ?: return fail("Famille inconnue du catalogue : « $familyId »").let { false }
         val st = _state.value
         // Terrain 02/12 : 12 relevés pris après une perte de suivi sans recalage, à 14 m du bâtiment. On refuse le 1er essai ;
@@ -1254,7 +1327,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                 }
             }
         } else null
-        val aim = if (triangulated != null) AimResult.Hit(triangulated.position, Triangulation.SOURCE)
+        val aim = if (atPhone && manual == null) null
+            else if (triangulated != null) AimResult.Hit(triangulated.position, Triangulation.SOURCE)
             else if (pose != null && seg != null) ar.aim.value else null
         if (manual == null && aim == AimResult.Grazing) {
             guideAim("Visée rasante · Inclinez", "Visée rasante : inclinez le téléphone et visez de nouveau.")
@@ -1297,12 +1371,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val positionLabel = when {
             manual != null -> "position manuelle"
             triangulated != null -> "deux visées · écart %.0f cm".format(java.util.Locale.FRANCE, triangulated.rayGapM * 100)
+            atPhone -> "sous l'objet : position du téléphone"
             Aim.isEstimate(source) || source == "AR_POSE" -> "position AR estimée"
             else -> "position AR"
         }
         record(e, "Relevé « ${fam.label} » enregistré ($positionLabel).")
         if (manual == null) _state.update { state -> state.copy(aimCue = when {
             uncertain -> AimCue("Relevé à vérifier · recalez sur une cible")
+            atPhone -> AimCue("Relevé enregistré sous l'objet", complete = true)
             Aim.isEstimate(source) || source == "AR_POSE" -> AimCue("Relevé à vérifier")
             else -> AimCue("Relevé enregistré", complete = true)
         }) }

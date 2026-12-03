@@ -813,11 +813,13 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
     val catVersion = c.lsCatalog.collectAsState().value.version
     val details = remember { mutableStateMapOf<String, String>() }
     var firstSight by remember(c, family, useMap, arBlocked) { mutableStateOf<SessionController.SurveySight?>(null) }
+    // 03/12 : « sous l'objet » — position du téléphone, sans viser le plafond (le suivi AR se perd sur un plafond uni).
+    var underObject by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     fun saveSurvey(first: SessionController.SurveySight? = null) {
         val selected = family ?: return
         val manual = if (useMap) ref("Relevé") ?: return else null
         val d = try { Details.build(details) } catch (e: IllegalArgumentException) { c.notify(e.message ?: "Détail invalide"); return }
-        if (c.survey(selected, note, manual, d, first)) {
+        if (c.survey(selected, note, manual, d, first, atPhone = underObject && !useMap && first == null)) {
             firstSight = null
             note = ""
             LastDetails.byFamily[selected] = details.toMap()
@@ -827,8 +829,12 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
     }
     Button(enabled = family != null && firstSight == null && (!useMap || hasPick), onClick = {
         saveSurvey()
-    }, modifier = Modifier.fillMaxWidth().testTag("session_releve_enregistrer_le_releve")) { Text("Enregistrer le relevé") }
-    if (family != null && !useMap && !arBlocked && c.isCalibrated() && !DebugFlags.simulatedPoses) {
+    }, modifier = Modifier.fillMaxWidth().testTag("session_releve_enregistrer_le_releve")) { Text(if (underObject && !useMap) "Enregistrer ici (je suis sous l'objet)" else "Enregistrer le relevé") }
+    if (!useMap && !arBlocked) Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(underObject, { underObject = it; if (it && firstSight != null) { firstSight = null; c.clearAimCue() } }, modifier = Modifier.testTag("session_releve_sous_objet"))
+        Text("Sous l'objet : je me place dessous, téléphone tenu normalement (ne pas viser le plafond)", style = MaterialTheme.typography.bodySmall)
+    }
+    if (family != null && !useMap && !underObject && !arBlocked && c.isCalibrated() && !DebugFlags.simulatedPoses) {
         if (firstSight != null) Text("Décalez-vous sur le côté, puis visez le même point au réticule.", style = MaterialTheme.typography.bodySmall)
         OutlinedButton(enabled = tracking == TrackingState.TRACKING, onClick = {
             val first = firstSight

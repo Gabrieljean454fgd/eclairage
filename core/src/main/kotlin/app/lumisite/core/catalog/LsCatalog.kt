@@ -69,7 +69,7 @@ data class LsCatalog(
     // ---------------------------------------------------------------- search
 
     /**
-     * Recherche insensible à la casse et aux accents sur code, libellé, type et synonymes.
+     * Recherche insensible à la casse et aux accents sur code, libellé, famille, sous-famille, type, synonymes et alias.
      * Plusieurs mots = tous doivent être trouvés (ET).
      * Requête vide = tous les items, dans l'ordre du catalogue (aucun réordonnancement ici).
      */
@@ -82,6 +82,9 @@ data class LsCatalog(
                 add(item.code.replace('_', ' '))
                 add(item.label)
                 add(item.type)
+                add(item.famille)
+                add(LsCatalog.familyLabel(item.famille))
+                item.sousFamille?.let { add(it) }
                 addAll(item.synonyms)
                 addAll(item.aliases)
             }.map { LsText.normalize(it) }

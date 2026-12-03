@@ -89,6 +89,7 @@ class LsCatalog2Test {
     @Test fun searchAccentFreeAndLegacyAlias() {
         assertTrue(catalog.search("encastre").any { it.code == "LS_ECLAIRAGE_DOWNLIGHT" })
         assertTrue(catalog.search("projo").any { it.code == "LS_ECLAIRAGE_PROJECTEUR" })
+        assertTrue(catalog.search("electricite").any { it.code.startsWith("LS_ELEC_") })
         // Un ancien nom trouve aussi son item (recherche sur les alias).
         assertTrue(catalog.search("bloc secour").any { it.code == "LS_SECOURS_BAES" })
         assertEquals(catalog.items, catalog.search("  "))

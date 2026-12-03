@@ -328,7 +328,12 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 fitBox = workBounds.takeUnless { mapCameraSaved },
                 // In Annoter the tap also feeds the active draw tool; picked stays up to date for
                 // « Déplacer au point touché » in the object panel. AutoPhoto (menu bloc) applies after a pose.
-                onTap = { picked = it; if (mode == Mode.DRAW && draw.consumesTap()) draw.onTap(c, c.ltp.toEnu(it).copy(u = 0.0), AutoPhoto.enabled(activity)) },
+                onTap = {
+                    picked = it
+                    if (mode == Mode.DRAW && draw.consumesTap()) {
+                        draw.onTap(c, c.ltp.toEnu(it).copy(u = 0.0), AutoPhoto.enabled(activity)) { code -> LsQuickStore.push(activity, code) }
+                    }
+                },
                 onPointTap = { id ->
                     // « Recaler sur 2 repères » armé : toucher un repère « à confirmer » enregistre la visée (réticule sur la marque réelle).
                     if (recal2 && id.startsWith("prev:")) prevReperes.firstOrNull { "prev:" + it.e.id == id }?.let { r ->
@@ -356,7 +361,10 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     val p = c.ltp.toEnu(ll).copy(u = 0.0)
                     if (draw.drawsFreehand()) draw.trace(c, phase, p) else when (phase) {
                         FingerPhase.DOWN, FingerPhase.MOVE -> draw.hover = p
-                        FingerPhase.UP -> { draw.hover = null; draw.onTap(c, p, AutoPhoto.enabled(activity)) }
+                        FingerPhase.UP -> {
+                            draw.hover = null
+                            draw.onTap(c, p, AutoPhoto.enabled(activity)) { code -> LsQuickStore.push(activity, code) }
+                        }
                         FingerPhase.CANCEL -> draw.hover = null
                     }
                 } else null,
@@ -813,6 +821,7 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
             firstSight = null
             note = ""
             LastDetails.byFamily[selected] = details.toMap()
+            LsQuickStore.push(ctx, c.lsItem(selected)?.code ?: selected)
             if (AutoPhoto.enabled(ctx)) photoFor = c.lastSurveyId
         }
     }

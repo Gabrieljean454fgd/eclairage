@@ -171,10 +171,13 @@ class DrawState {
         recent = stroke; pts.clear(); label = ""; comment = ""
     }
 
-    fun onTap(c: SessionController, p: Enu, photoAfter: Boolean = false) {
+    fun onTap(c: SessionController, p: Enu, photoAfter: Boolean = false, onObjectPlaced: (String) -> Unit = {}) {
         when (tool) {
             Tool.PLACE -> family?.let { f ->
-                if (c.survey(f, null, ReferencePoint("Relevé", p, c.ltp.toLatLon(p), "MAP_TAP", uncertaintyM = null)) && photoAfter) photoFor = c.lastSurveyId
+                if (c.survey(f, null, ReferencePoint("Relevé", p, c.ltp.toLatLon(p), "MAP_TAP", uncertaintyM = null))) {
+                    onObjectPlaced(c.lsItem(f)?.code ?: f)
+                    if (photoAfter) photoFor = c.lastSurveyId
+                }
             } ?: c.notify("Choisissez d'abord une famille.")
             Tool.SHAPE -> {
                 pts.add(p)

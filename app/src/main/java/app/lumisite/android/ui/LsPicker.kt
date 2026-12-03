@@ -3,6 +3,8 @@
 package app.lumisite.android.ui
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,9 +12,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -36,8 +45,37 @@ import app.lumisite.android.SessionController
 import app.lumisite.core.catalog.LsText
 import app.lumisite.core.catalog.LsCatalog
 import app.lumisite.core.catalog.LsItem
+import app.lumisite.core.catalog.LsRecents
 import app.lumisite.core.catalog.LsSymbols
 import app.lumisite.core.model.SurveyEvent
+
+private const val QUICK_PREFS = "lumisite_quick"
+private const val PINS_KEY = "pins"
+private const val RECENTS_KEY = "recents"
+private const val QUICK_COUNT = 6
+private const val CODE_SEPARATOR = "|"
+
+private fun decodeCodes(raw: String?): List<String> =
+    raw.orEmpty().split(CODE_SEPARATOR).filter { it.isNotBlank() }.distinct()
+
+private fun encodeCodes(codes: List<String>): String = codes.joinToString(CODE_SEPARATOR)
+
+private fun persistedCodes(prefs: SharedPreferences, key: String): List<String> {
+    val raw = runCatching { prefs.getString(key, "") }.getOrNull().orEmpty()
+    if (raw.isNotBlank()) return decodeCodes(raw)
+    return runCatching { prefs.getStringSet(key, emptySet()) }.getOrNull().orEmpty().toList()
+}
+
+object LsQuickStore {
+    fun read(prefs: SharedPreferences): List<String> = persistedCodes(prefs, RECENTS_KEY).take(QUICK_COUNT)
+
+    fun push(ctx: Context, code: String) {
+        if (code.isBlank()) return
+        val prefs = ctx.getSharedPreferences(QUICK_PREFS, Context.MODE_PRIVATE)
+        val next = LsRecents.push(read(prefs), code, QUICK_COUNT)
+        prefs.edit().putString(RECENTS_KEY, encodeCodes(next)).apply()
+    }
+}
 
 /**
  * Sélecteur catalogue 2.0, partagé entre Session > Relevé et Session > Annoter > Poser.
@@ -49,44 +87,66 @@ import app.lumisite.core.model.SurveyEvent
 @Composable
 fun LsCatalogPicker(c: SessionController, selected: String?, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("lumisite_quick", Context.MODE_PRIVATE) }
-    var pins by remember { mutableStateOf(prefs.getStringSet("pins", emptySet())!!.toSet()) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val prefs = remember { ctx.getSharedPreferences(QUICK_PREFS, Context.MODE_PRIVATE) }
+    var pins by remember { mutableStateOf(persistedCodes(prefs, PINS_KEY).toSet()) }
     val cat = c.lsCatalog.collectAsState().value
     val events = c.state.collectAsState().value.events
     var famille by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var addDialog by remember { mutableStateOf(false) }
 
-    val recent = events.filterIsInstance<SurveyEvent>().filter { it.supersedes == null && it.deleted != true }
-        .asReversed().mapNotNull { cat.byCodeOrLegacy(it.kind) }.distinctBy { it.code }.take(6)
+    val eventRecent = events.filterIsInstance<SurveyEvent>().filter { it.supersedes == null && it.deleted != true }
+        .asReversed().mapNotNull { cat.byCodeOrLegacy(it.kind) }.distinctBy { it.code }
+    val persistedRecent = LsQuickStore.read(prefs).mapNotNull { cat.byCodeOrLegacy(it) }.distinctBy { it.code }
+    val recent = (persistedRecent + eventRecent).distinctBy { it.code }.take(QUICK_COUNT)
     val pinned = pins.mapNotNull { cat.byCodeOrLegacy(it) }.distinctBy { it.code }.sortedBy { it.label }
 
-    @Composable fun typeChip(it: LsItem) {
-        FilterChip(selected == it.code, { onPick(it.code) },
-            label = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LsSymbol(LsSymbols.symbolOf(it), Color(LsSymbols.familyColor(it.famille)), 24.dp)
-                    Text(LsText.shortLabel(it.label, it.famille), style = MaterialTheme.typography.bodySmall)
-                }
-            }, modifier = Modifier.testTag("session_releve_type_" + it.code))
+    fun choose(item: LsItem) {
+        focus.clearFocus()
+        keyboard?.hide()
+        onPick(item.code)
     }
 
-    OutlinedTextField(query, { query = it }, label = { Text("Rechercher un type") }, singleLine = true,
+    @Composable fun typeChip(it: LsItem, quickTag: String? = null) {
+        val chip: @Composable () -> Unit = {
+            FilterChip(selected == it.code, { choose(it) },
+                label = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LsSymbol(LsSymbols.symbolOf(it), Color(LsSymbols.familyColor(it.famille)), 24.dp)
+                        Text(LsText.shortLabel(it.label, it.famille), style = MaterialTheme.typography.bodySmall)
+                    }
+                }, modifier = Modifier.testTag("session_releve_type_" + it.code))
+        }
+        if (quickTag == null) chip() else Row(Modifier.testTag(quickTag)) { chip() }
+    }
+
+    OutlinedTextField(query, { query = it }, label = { Text("Rechercher une famille ou un type") }, singleLine = true,
+        trailingIcon = {
+            if (query.isNotBlank()) {
+                IconButton({ query = ""; focus.clearFocus(); keyboard?.hide() }, modifier = Modifier.testTag("session_releve_recherche_effacer")) {
+                    Icon(Icons.Default.Close, contentDescription = "Effacer la recherche")
+                }
+            }
+        },
         modifier = Modifier.fillMaxWidth().testTag("session_releve_recherche"))
 
     if (query.isNotBlank()) {
         val found = cat.search(query)
         if (found.isEmpty()) Text("Aucun type pour « $query ».", style = MaterialTheme.typography.bodySmall)
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) { found.forEach { typeChip(it) } }
+        else FlowRow(modifier = Modifier.testTag("session_releve_resultats"), horizontalArrangement = Arrangement.spacedBy(4.dp)) { found.forEach { typeChip(it) } }
         TextButton({ addDialog = true }, modifier = Modifier.testTag("session_releve_ajouter_type")) { Text("+ Ajouter un type…") }
     } else if (famille == null) {
-        if (recent.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Récents :", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-            recent.forEach { typeChip(it) }
+        if (recent.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("session_releve_recents"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Récents :", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 2.dp))
+            recent.forEach { typeChip(it, "session_releve_recent_" + it.code) }
         }
-        if (pinned.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Épinglés :", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-            pinned.forEach { typeChip(it) }
+        if (pinned.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("session_releve_favoris"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Favoris :", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 2.dp))
+            pinned.forEach { typeChip(it, "session_releve_favori_" + it.code) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             cat.families().forEach { f ->
@@ -117,7 +177,7 @@ fun LsCatalogPicker(c: SessionController, selected: String?, onPick: (String) ->
     cat.byCodeOrLegacy(selected ?: "")?.let { sel ->
         TextButton({
             pins = if (sel.code in pins) pins - sel.code else pins + sel.code
-            prefs.edit().putStringSet("pins", pins).apply()
+            prefs.edit().putStringSet(PINS_KEY, pins).apply()
         }, modifier = Modifier.testTag("session_releve_epingler")) { Text(if (sel.code in pins) "Désépingler ${sel.label}" else "Épingler ${sel.label}") }
     }
 
@@ -134,7 +194,7 @@ fun LsCatalogPicker(c: SessionController, selected: String?, onPick: (String) ->
             },
             confirmButton = {
                 Button(enabled = nom.isNotBlank(), onClick = {
-                    c.addPersonalType(famille ?: "AUTRE", nom)?.let { onPick(it.code); query = it.label }
+                    c.addPersonalType(famille ?: "AUTRE", nom)?.let { choose(it); query = it.label }
                     addDialog = false
                 }, modifier = Modifier.testTag("session_releve_nouveau_type_valider")) { Text("Créer") }
             },

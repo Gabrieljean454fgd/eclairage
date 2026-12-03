@@ -38,6 +38,11 @@ class LsCatalogTest {
         assertEquals(catalog.items, catalog.search("   "))
     }
 
+    @Test fun searchFamilyAndSubfamily() {
+        assertTrue(catalog.search("electricite").any { it.code == "LS_ELEC_PRISE_2PT" })
+        assertTrue(catalog.search("diffusion").any { it.code == "LS_SON_ENCEINTE" })
+    }
+
     @Test fun othersFamilyIsLast() {
         val families = catalog.families()
         assertEquals("Autres", families.last())

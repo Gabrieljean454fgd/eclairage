@@ -1011,8 +1011,10 @@ private fun NearbyMeshSection(activity: Activity, mesh: NearbyMesh.UiState, nowN
         NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
     }
     Text("Synchro entre téléphones (réseau local)", style = MaterialTheme.typography.titleSmall)
-    if (!mesh.running) {
-        Text("Aucun rôle actif sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
+    // 03/12 : en attente d'un maître (esclave par défaut), ce téléphone peut devenir maître d'un toucher.
+    val waiting = mesh.running && mesh.role == SyncRole2.CAPTATION_ESCLAVE && mesh.slaveMasterName == null
+    if (!mesh.running || waiting) {
+        Text(if (waiting) "En attente d'un maître. Pour diriger le relevé depuis ce téléphone :" else "Aucun rôle actif sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
         Button(modifier = Modifier.testTag("session_synchro_demarrer_maitre"), onClick = {
             if (nearbyPermissionsGranted(activity)) {
                 NearbyMesh.start(activity, SyncRole2.SAISIE_MAITRE, c.site.id, c.sessionId)

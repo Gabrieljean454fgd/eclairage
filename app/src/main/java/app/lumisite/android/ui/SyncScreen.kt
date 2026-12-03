@@ -65,22 +65,18 @@ fun SyncScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onBack, modifier = Modifier.testTag("synchro_retour")) { Text("← Retour") }
         Text("Sync", style = MaterialTheme.typography.headlineSmall)
-        // 02/12 : esclave automatique (à activer sur le Pixel 7 ; laisser coché OFF sur le téléphone maître).
-        run {
-            val prefs = ctx.getSharedPreferences("lumisite_sync", android.content.Context.MODE_PRIVATE)
-            var auto by remember { mutableStateOf(prefs.getBoolean("auto_esclave", false)) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(auto, { auto = it; prefs.edit().putBoolean("auto_esclave", it).apply() }, modifier = Modifier.testTag("synchro_esclave_auto"))
-                Text("Esclave automatique : se met en captation-synchro dès l'ouverture de l'appli et rejoint le maître (à cocher sur le Pixel, pas sur le maître)", style = MaterialTheme.typography.bodySmall)
-            }
-        }
         Text("Réseau local (Nearby, sans cloud). Le maître fait le relevé ; les esclaves envoient horodatages et médias.", style = MaterialTheme.typography.bodySmall)
-        if (!st.running) {
+        // 03/12 : sans maître, ce téléphone attend un maître (esclave par défaut) ; « Saisie (maître) » reste proposé.
+        val waiting = st.running && st.role == SyncRole2.CAPTATION_ESCLAVE && st.slaveMasterName == null
+        if (!st.running || waiting) {
+            if (waiting) Text("En attente d'un maître : ce téléphone devient esclave dès qu'un maître démarre. Pour diriger le relevé depuis ce téléphone, touchez « Saisie (maître) ».",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_attente_maitre"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ begin(SyncRole2.SAISIE_MAITRE) }, modifier = Modifier.testTag("synchro_mode_maitre")) { Text("Saisie (maître)") }
-                OutlinedButton({ begin(SyncRole2.CAPTATION_ESCLAVE) }, modifier = Modifier.testTag("synchro_mode_esclave")) { Text("Captation-synchro (esclave)") }
+                if (!st.running) OutlinedButton({ begin(SyncRole2.CAPTATION_ESCLAVE) }, modifier = Modifier.testTag("synchro_mode_esclave")) { Text("Captation-synchro (esclave)") }
             }
-        } else {
+        }
+        if (st.running) {
             Text("Mode : " + if (st.role == SyncRole2.SAISIE_MAITRE) "Saisie (maître)" else "Captation-synchro (esclave)",
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("synchro_mode_actif"))
             // build 199 point 1b: the single connection banner replaces the frozen « Recherche d'esclaves » line.

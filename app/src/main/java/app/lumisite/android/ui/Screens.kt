@@ -101,9 +101,9 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     val mesh by NearbyMesh.state.collectAsState()
     // 02/12 : « esclave automatique » (Pixel 7) : l'appli se met en captation-synchro à l'ouverture et attend le maître, comme l'iPhone.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val prefs = ctx.getSharedPreferences("lumisite_sync", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("auto_esclave", false) && !NearbyMesh.state.value.running && app.lumisite.android.ui.nearbyPermissionsGranted(ctx))
-            NearbyMesh.start(ctx, app.lumisite.core.sync.SyncRole2.CAPTATION_ESCLAVE)
+        // 03/12 : plus de case à cocher. Un téléphone qui n'est pas maître attend un maître ; « Saisie (maître) » le rend maître.
+        if (!NearbyMesh.state.value.running && app.lumisite.android.ui.nearbyPermissionsGranted(ctx))
+            NearbyMesh.start(ctx, app.lumisite.core.sync.SyncRole2.CAPTATION_ESCLAVE, standby = true)
     }
     var exporting by remember { mutableStateOf<String?>(null) }
     var exportMsg by remember { mutableStateOf<String?>(null) }

@@ -174,7 +174,14 @@ object NearbyMesh {
         }
     }
 
-    fun start(ctx: Context, role: SyncRole2, siteId: String? = null, visitId: String? = null) {
+    /** Veille : esclave lancé tout seul à l'ouverture de l'appli (03/12). Dossier vide supprimé s'il n'a jamais trouvé de maître. */
+    private var discardIfUnused = false
+
+    /**
+     * [standby] (demande du 03/12, sans case à cocher) : tout téléphone qui n'est pas maître attend un maître ; capteurs et GPS
+     * ne démarrent qu'à la connexion au maître (sinon capteurs.csv grossit pendant des heures d'attente).
+     */
+    fun start(ctx: Context, role: SyncRole2, siteId: String? = null, visitId: String? = null, standby: Boolean = false) {
         stop()
         appCtx = ctx.applicationContext
         val c = Nearby.getConnectionsClient(ctx.applicationContext)
@@ -197,6 +204,7 @@ object NearbyMesh {
         ))
         if (siteId != null && visitId != null) archive?.bind(siteId, visitId)
         if (resume != null) journal("local", "reprise de la captation ${dir!!.name}")
+        discardIfUnused = standby && resume == null && role == SyncRole2.CAPTATION_ESCLAVE
         // build 199 point 1a: readable name (Réglages > Nom de ce téléphone, sinon device_name système, sinon modèle),
         // same name as Nearby endpointName and in the Hello message.
         _state.update { UiState(role = role, running = true, radio = "Démarrage…") }
@@ -232,7 +240,7 @@ object NearbyMesh {
             }
         } else {
             slave = SlaveMesh(DeviceInfo.deviceId(ctx), name, Ids.new("tb"))
-            startSensors(ctx)
+            if (!standby) startSensors(ctx) else journal("local", "en attente d'un maître (esclave par défaut)")
             discover(c)
             loop = scope.launch {
                 while (isActive) {
@@ -302,7 +310,11 @@ object NearbyMesh {
                     }
                 }
                 slave?.let { s ->
-                    if (ok) { masterEndpoint = id; slaveDisconnectedNs = null; s.onConnected(); client?.stopDiscovery(); send(id, s.hello()); send(id, MeshMsg.Sensors(_state.value.sensors))
+                    if (ok) { masterEndpoint = id; slaveDisconnectedNs = null; s.onConnected(); client?.stopDiscovery()
+                        discardIfUnused = false
+                        // Veille : capteurs et GPS démarrés à la première connexion au maître.
+                        if (sensorListener == null) appCtx?.let { runCatching { startSensors(it) } }
+                        send(id, s.hello()); send(id, MeshMsg.Sensors(_state.value.sensors))
                         journal(id, "connexion : connecté") }
                     else { journal(id, "connexion refusée : ${r.status.statusMessage}"); _state.update { it.copy(slaveMasterName = null) } }
                 }
@@ -496,6 +508,8 @@ object NearbyMesh {
         val roundId = Ids.new("top")
         synchronized(lock) {
             val m = master ?: error("pas de synchro maître")
+            // Sécurité (03/12) : un top lancé alors que les captures ne tournent pas les démarre d'abord sur tous les appareils.
+            if (m.captureId == null && visitEnd == null) { journal("local", "top lancé sans capture : captures démarrées automatiquement"); startCapture() }
             val (l, sends) = m.syncRound(roundId, counter, AudioSync.WINDOW_MS, now())
             logs(l); sends.forEach { (id, msg) -> send(id, msg) }
             _state.update { it.copy(roundBusy = true, round = "Top en cours : écoute ${AudioSync.WINDOW_MS / 1000} s, chaque téléphone émet son chirp…") }
@@ -518,6 +532,13 @@ object NearbyMesh {
 
     private fun slaveRound(masterId: String, m: MeshMsg.SyncRound) {
         val ctx = appCtx ?: return
+        // Sécurité côté esclave (03/12) : un top reçu sans capture en cours démarre la capture locale.
+        if (recorder == null && slaveVisitEnding == null) {
+            val cap = "auto-" + m.roundId
+            journal("local", "top reçu sans capture en cours : capture démarrée automatiquement")
+            startRecording(ctx, cap, masterId)
+            slave?.onMessage(MeshMsg.StartCapture(cap, m.tMasterNs), now(), ::now)?.let { send(masterId, it) }
+        }
         journal("local", "top de synchro reçu : écoute ${m.windowMs / 1000} s et émission du chirp")
         _state.update { it.copy(roundBusy = true, round = "Top reçu : écoute et émission…") }
         scope.launch(Dispatchers.IO) {
@@ -692,6 +713,9 @@ object NearbyMesh {
             stopGps(appCtx)
             runCatching { archive?.close() }
             archive = null
+            // Veille jamais reliée à un maître : pas de captation vide dans la liste.
+            if (discardIfUnused) dir?.let { d -> if (d.listFiles().orEmpty().none { it.name.endsWith(".wav") }) runCatching { d.deleteRecursively() } }
+            discardIfUnused = false
             clockSent.clear()
             visitEnd?.job?.cancel(); visitEnd = null
             slaveVisitEnding = null; slaveDisconnectedNs = null

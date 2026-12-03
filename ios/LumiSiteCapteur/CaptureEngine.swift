@@ -516,6 +516,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         exportProgress = 0; exportLabel = visit.stampText
         let dir = visit.url
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(visit.zipName)
+        let journal = Self.rootDir.appendingPathComponent("journal_synchro.txt")
         let result: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
             let fm = FileManager.default
             try? fm.removeItem(at: dest)
@@ -526,6 +527,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
                 if v?.isRegularFile == true { files.append((String(u.path.dropFirst(dir.path.count + 1)), u, Int64(v?.fileSize ?? 0))) }
             }
             files.sort { $0.0 < $1.0 }
+            if let n = try? fm.attributesOfItem(atPath: journal.path)[.size] as? NSNumber {
+                files.append(("journal_synchro.txt", journal, n.int64Value))
+            }
             let total = max(1, files.reduce(Int64(0)) { $0 + $1.2 })
             do {
                 let z = try ZipStoreWriter(url: dest)

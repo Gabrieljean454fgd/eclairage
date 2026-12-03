@@ -26,7 +26,12 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     private var manager: ConnectionManager?
     private var discoverer: Discoverer?
     private var master: EndpointID?
-    private var requested = Set<EndpointID>()
+    /// Maîtres visibles (identifiant Nearby → nom). Terrain 03/12 : l'iPhone voyait le maître mais ne s'y connectait pas,
+    /// et rien ne relançait la demande. On redemande la connexion toutes les 5 s tant qu'un maître est visible.
+    private var visible: [EndpointID: String] = [:]
+    private var lastRequestAt = Date.distantPast
+    private var attempts = 0
+    private var ticks = 0
     private var capture = "IDLE"
     private var captureId: String?
     private var visitId: String?
@@ -52,13 +57,37 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         active = true
         setState("Synchro : recherche du maître…")
         log("rôle : Captation-synchro (esclave iOS), recherche du maître (service \(Self.serviceId))")
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in Task { @MainActor in self?.periodic() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+    }
+
+    /// Toutes les 5 s : sans maître, on (re)demande la connexion ; avec maître, batterie et capteurs toutes les 15 s.
+    private func tick() {
+        ticks += 1
+        if master == nil { connectIfNeeded() } else if ticks % 3 == 0 { periodic() }
+    }
+
+    private func connectIfNeeded() {
+        guard master == nil, let d = discoverer, let target = visible.first else { return }
+        guard Date().timeIntervalSince(lastRequestAt) >= 5 else { return }
+        if attempts >= 4 {
+            // 4 demandes sans réponse : on repart de zéro (nouvelle recherche Nearby).
+            log("connexion sans réponse après \(attempts) essais : redémarrage de la recherche")
+            attempts = 0; visible.removeAll()
+            d.stopDiscovery(); d.startDiscovery()
+            setState("Synchro : recherche du maître…")
+            return
+        }
+        lastRequestAt = Date(); attempts += 1
+        masterName = target.value
+        d.requestConnection(to: target.key, using: name.data(using: .utf8) ?? Data())
+        setState("Synchro : connexion à \(target.value)… (essai \(attempts))")
+        if attempts > 1 { log("nouvelle demande de connexion (essai \(attempts)) à \(target.value)") }
     }
 
     func stop() {
         timer?.invalidate(); timer = nil
         discoverer?.stopDiscovery()
-        discoverer = nil; manager = nil; master = nil; requested.removeAll()
+        discoverer = nil; manager = nil; master = nil; visible.removeAll(); attempts = 0
         active = false; masterName = nil
         setState("Synchro : arrêtée")
         log("synchro arrêtée")
@@ -85,18 +114,15 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     }
 
     private func found(_ endpointID: EndpointID, _ context: Data) {
-        guard let discoverer else { return }
         let n = String(data: context, encoding: .utf8) ?? endpointID
         log("maître trouvé : \(n)")
-        guard master == nil, !requested.contains(endpointID) else { return }
-        requested.insert(endpointID)
-        masterName = n
-        discoverer.requestConnection(to: endpointID, using: name.data(using: .utf8) ?? Data())
-        setState("Synchro : connexion à \(n)…")
+        visible[endpointID] = n
+        lastRequestAt = Date.distantPast
+        connectIfNeeded()
     }
 
     nonisolated func discoverer(_ discoverer: Discoverer, didLose endpointID: EndpointID) {
-        Task { @MainActor in self.requested.remove(endpointID); self.log("maître hors de portée : \(endpointID)") }
+        Task { @MainActor in self.visible.removeValue(forKey: endpointID); self.log("maître hors de portée : \(endpointID)") }
     }
 
     // MARK: - ConnectionManagerDelegate
@@ -132,6 +158,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         switch state {
         case .connected:
             master = endpointID
+            attempts = 0
             discoverer?.stopDiscovery()
             setState("Synchro : connecté au maître\(masterName.map { " « \($0) »" } ?? "")")
             log("connexion : connecté")
@@ -142,9 +169,10 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         case .disconnected, .rejected:
             log(state == .rejected ? "connexion refusée" : "connexion perdue")
             if master == endpointID || master == nil {
-                master = nil; requested.remove(endpointID)
+                master = nil
                 setState("Synchro : maître perdu, nouvelle recherche…")
                 discoverer?.startDiscovery()
+                lastRequestAt = Date.distantPast
             }
         case .connecting:
             setState("Synchro : connexion…")
@@ -182,6 +210,12 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
             // Top de synchro du maître : l'iPhone enregistre en continu (WAV gardé) ; la détection en direct n'est pas encore faite sur iOS.
             // Comme l'esclave Android : émission automatique du signal chirp + identifiant à un instant aléatoire de la fenêtre.
             // L'iPhone enregistre en continu (WAV gardé) ; la détection des chirps entendus se fait au bureau.
+            // Sécurité (demande du 03/12) : un top reçu alors que la captation ne tourne pas la démarre automatiquement.
+            if let e = engine, !e.running {
+                log("top reçu sans captation : démarrage automatique de la captation")
+                e.start()
+                captureChanged(running: e.running)
+            }
             let roundId = m["roundId"] as? String ?? ""
             let window = Int(i64("windowMs")), counter = Int(i64("counter"))
             let delayMs = Int.random(in: 1_000...max(1_001, min(10_000, window - 1_500)))
@@ -252,7 +286,29 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         journal.insert(line, at: 0)
         if journal.count > 200 { journal.removeLast(journal.count - 200) }
         engine?.writeSyncLog(s)
+        persist(line)
     }
+
+    /// Journal de synchro conservé même sans captation (Documents/LumiSite/journal_synchro.txt, joint aux exports) :
+    /// le 03/12, l'échec de connexion n'avait laissé aucune trace exploitable.
+    private func persist(_ line: String) {
+        let dir = CaptureEngine.rootDir
+        let url = dir.appendingPathComponent("journal_synchro.txt")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = Data((Self.day.string(from: Date()) + " " + line + "\n").utf8)
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue, size > 400_000 {
+            try? FileManager.default.removeItem(at: url)
+        }
+        if let h = try? FileHandle(forWritingTo: url) {
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: data)
+            try? h.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
+    private static let day: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f }()
 
     private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
 }

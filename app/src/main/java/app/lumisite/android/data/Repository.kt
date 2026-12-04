@@ -38,6 +38,11 @@ import java.util.Date
 import java.util.Locale
 
 /** Local-only storage: everything lives under the app private files dir, no network needed. */
+/** Âge minimal d'un ZIP d'export privé avant son nettoyage automatique (le partage qui suit l'export en a besoin). */
+const val EXPORT_KEEP_MS = 3_600_000L
+/** ZIP de projet, de captation, ou ancien nom « …_synchro_AAAAMMJJ-HHMMSS.zip ». */
+private val STALE_ZIP = Regex("""(_projet|_captation|_synchro_\d{8}-\d{6})\.zip$""")
+
 class Repository(private val ctx: Context) {
     private val root = ctx.filesDir
     // Re-created on every access: the private dir can be wiped while the app runs (pm clear / « Effacer les données », as
@@ -140,7 +145,40 @@ class Repository(private val ctx: Context) {
     }
     private fun dirBytes(f: File): Long = if (!f.exists()) 0L else f.walkTopDown().filter(File::isFile).sumOf { it.length() }
 
+    /**
+     * ZIP produits par [exportProject] / [exportSynchro] (et leurs dossiers de travail abandonnés) plus vieux que [minAgeMs] :
+     * un export en cours d'écriture ou de partage n'est jamais concerné, ni les exports de session reprenables (dossiers ses-…).
+     */
+    private fun staleExports(minAgeMs: Long): List<File> {
+        val before = System.currentTimeMillis() - minAgeMs
+        return exportsDir.listFiles().orEmpty().filter { f ->
+            f.lastModified() < before && (
+                (f.isFile && f.name.startsWith("LumiSite_") && STALE_ZIP.containsMatchIn(f.name)) ||
+                    (f.isDirectory && (f.name.startsWith("project_") || f.name.startsWith("synchro_"))))
+        }
+    }
+
+    /** Octets occupés par les anciens exports privés (voir [pruneExports]). */
+    fun staleExportBytes(minAgeMs: Long = EXPORT_KEEP_MS): Long = staleExports(minAgeMs).sumOf { if (it.isFile) it.length() else dirBytes(it) }
+
+    /**
+     * 04/12 : chaque export laissait son ZIP dans le dossier privé de l'application EN PLUS de la copie de Téléchargements ; six
+     * « Tout exporter » de 3,8 Go ont rempli le Pixel 7 (0 octet libre) et chaque écriture bloquait alors l'AR ~0,6 s. Les anciens
+     * ZIP privés — déjà copiés dans Téléchargements et reconstructibles depuis les données brutes, qui ne sont jamais touchées —
+     * sont supprimés avant chaque nouvel export, ou à la demande depuis l'Accueil. Retourne les octets libérés.
+     */
+    fun pruneExports(minAgeMs: Long = EXPORT_KEEP_MS): Long {
+        var freed = 0L
+        staleExports(minAgeMs).forEach { f ->
+            val size = if (f.isFile) f.length() else dirBytes(f)
+            if (if (f.isFile) f.delete() else f.deleteRecursively()) freed += size
+        }
+        if (freed > 0) DiagLog.i("EXPORT", "Anciens exports privés supprimés : ${freed shr 20} Mo libérés (copies de Téléchargements et données brutes conservées)")
+        return freed
+    }
+
     fun exportProject(site: Site, onProgress: ((Int) -> Unit)? = null): File {
+        runCatching { pruneExports() }
         val stamp = app.lumisite.core.export.ExportNames.stamp(System.currentTimeMillis())
         val work = File(exportsDir, "project_${site.id}_$stamp").apply { mkdirs() }
         val catalog = runCatching { ctx.assets.open("equipment_catalog.json").bufferedReader().use { it.readText() } }.getOrNull()
@@ -256,6 +294,7 @@ class Repository(private val ctx: Context) {
      * contenant `synchro/<appareil>/<visite>/` (en-tête, journal, capteurs, wav, médias).
      */
     fun exportSynchro(site: Site?, archives: List<File> = synchroArchives(site?.id), onProgress: ((Int) -> Unit)? = null): File {
+        runCatching { pruneExports() }
         val stamp = app.lumisite.core.export.ExportNames.stamp(System.currentTimeMillis())
         val pkgSite = site ?: Site(
             id = "sans-site", name = "Captation synchro", origin = LatLon(0.0, 0.0),

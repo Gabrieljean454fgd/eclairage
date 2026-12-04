@@ -13,6 +13,8 @@ name: "build199 AR - arêtes de plans, mobilier ignoré"
 - assertVisible: { id: "session_ar_support_auto", text: "Visée : (sol|mur|plafond) \\(auto\\).*" }
 - assertNotVisible: { id: "session_ar_surface_tous" }
 - tapOn: { id: "session_terminer_la_session" }
+# 04/12 : « Terminer » demande toujours une confirmation (fermetures involontaires sur le terrain).
+- tapOn: { id: "session_terminer_confirmer" }
 - extendedWaitUntil:
     visible: { id: "site_retour" }
     timeout: 30000

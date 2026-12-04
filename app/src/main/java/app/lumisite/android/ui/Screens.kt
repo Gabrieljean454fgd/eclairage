@@ -80,6 +80,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** En dessous, l'Accueil alerte : avec un stockage plein, chaque écriture bloque l'AR. */
+private const val LOW_STORAGE_MB = 3072L
+/** Nettoyage demandé depuis l'Accueil : seul un export des dix dernières minutes (en cours ou en partage) est gardé. */
+private const val MANUAL_PRUNE_AGE_MS = 600_000L
+private fun storageLabel(mb: Long): String = if (mb >= 1024) "%.1f Go".format(Locale.FRANCE, mb / 1024.0) else "$mb Mo"
+
 fun fmtTime(ms: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date(ms))
 
 /** Nom de lieu court à partir d'un libellé IGN/Nominatim (ville ou lieu, comme le dictaphone d'Apple). */
@@ -107,6 +113,14 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     }
     var exporting by remember { mutableStateOf<String?>(null) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
+    // 04/12 : le Pixel 7 était plein (0 octet libre, 22 Go d'anciens ZIP d'export gardés dans l'application) et chaque écriture
+    // bloquait l'AR. Place libre et anciens exports privés (Mo), relus après chaque export ou nettoyage.
+    var storageTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var storage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var cleaning by remember { mutableStateOf(false) }
+    LaunchedEffect(storageTick, exporting) {
+        storage = withContext(Dispatchers.IO) { (ctx.filesDir.usableSpace shr 20) to (repo.staleExportBytes(MANUAL_PRUNE_AGE_MS) shr 20) }
+    }
     var exportPct by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     fun exportProject(s: Site) {
         exporting = s.id; exportMsg = null; exportPct = 0
@@ -131,6 +145,28 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
         Text("LumiSite : diagnostic éclairage", style = MaterialTheme.typography.headlineSmall)
         Text(accueilBuildLabel(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("accueil_version"))
         Text("Toutes les données restent sur l'appareil jusqu'à l'export.", style = MaterialTheme.typography.bodySmall)
+        storage?.let { (freeMb, staleMb) ->
+            val low = freeMb < LOW_STORAGE_MB
+            if (low || staleMb >= 1024) Card(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("accueil_stockage"),
+                colors = if (low) androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    else androidx.compose.material3.CardDefaults.cardColors()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(if (low) "Stockage presque plein : ${storageLabel(freeMb)} libres. L'AR saccade et les enregistrements peuvent échouer."
+                        else "Anciens exports gardés dans l'application : ${storageLabel(staleMb)}.", style = MaterialTheme.typography.bodyMedium)
+                    if (staleMb > 0) {
+                        Text("Ces ZIP sont déjà copiés dans Téléchargements. Les relevés et les captations ne sont pas touchés.", style = MaterialTheme.typography.bodySmall)
+                        Button(enabled = !cleaning && exporting == null, onClick = {
+                            cleaning = true
+                            scope.launch {
+                                val freed = withContext(Dispatchers.IO) { repo.pruneExports(MANUAL_PRUNE_AGE_MS) }
+                                cleaning = false; storageTick++
+                                exportMsg = "${storageLabel(freed shr 20)} libérés sur le téléphone"
+                            }
+                        }, modifier = Modifier.testTag("accueil_stockage_liberer")) { Text(if (cleaning) "Nettoyage…" else "Libérer ${storageLabel(staleMb)}") }
+                    } else Text("Supprimez d'anciens fichiers du téléphone (Téléchargements : exports LumiSite déjà transférés, vidéos).", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onNew, modifier = Modifier.testTag("accueil_nouveau_releve")) { Text("Nouveau relevé") }

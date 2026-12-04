@@ -10,13 +10,8 @@ name: "Export continue apres terminer"
     visible: { id: "session_export_progression" }
     timeout: 1000
 - tapOn: { id: "session_terminer_la_session" }
-# Si l'export tourne encore, « Terminer » demande une confirmation (double appui) ; il peut déjà être fini sur une petite session.
-- runFlow:
-    when:
-      visible: { id: "session_terminer_confirmer" }
-    commands:
-      - assertVisible: "Export en cours.*"
-      - tapOn: { id: "session_terminer_confirmer" }
+# 04/12 : « Terminer » demande toujours une confirmation (export en cours ou non).
+- tapOn: { id: "session_terminer_confirmer" }
 - extendedWaitUntil:
     visible: { id: "site_session_reprendre" }
     timeout: 60000

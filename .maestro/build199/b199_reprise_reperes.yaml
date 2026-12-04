@@ -22,6 +22,8 @@ name: "build199 reprise - anciens repères à confirmer + Recaler sur 2 repères
 - runFlow: ../maj/v6_calibrer_2_points.yaml
 # Terminer puis reprendre la session, SANS relancer l'appli ni clearState : les repères doivent survivre à la reprise.
 - tapOn: { id: "session_terminer_la_session" }
+# 04/12 : « Terminer » demande toujours une confirmation (fermetures involontaires sur le terrain).
+- tapOn: { id: "session_terminer_confirmer" }
 - extendedWaitUntil:
     visible: { id: "site_session_reprendre" }
     timeout: 60000

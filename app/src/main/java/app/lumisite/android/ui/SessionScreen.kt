@@ -206,11 +206,20 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     // Same sequence for "Terminer", the top back button and the system back gesture:
     // stop GL drawing, pause the GLSurfaceView (blocks until the GL thread is idle), close ARCore, write session_stopped, then navigate.
     var confirmExport by remember { mutableStateOf<Int?>(null) }
+    var confirmEnd by remember { mutableStateOf(false) }
     fun finish(confirmed: Boolean = false) {
         if (closing) return
         // D14: during an export, Terminer asks for a confirmation (double appui) and never stops the export (WorkManager).
         val running = ExportWorker.live[c.sessionId]
         if (running != null && !confirmed) { confirmExport = running; return }
+        // 04/12 (essai du 03/12, Xiaomi) : la session se fermait d'un appui involontaire — geste « Retour » sur le bord de l'écran
+        // ou bouton Terminer — au moment où l'on posait le téléphone : caméra AR arrêtée, calage perdu, alors que l'AR
+        // fonctionnait jusqu'à la dernière seconde. Terminer se confirme désormais toujours.
+        if (!confirmed) {
+            confirmEnd = true
+            app.lumisite.android.data.DiagLog.i("SESSION", "Terminer demandé : confirmation affichée")
+            return
+        }
         closing = true
         NearbyMesh.finishVisit(c.sessionId)
         val t0 = android.os.SystemClock.elapsedRealtime()
@@ -227,6 +236,23 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             measureArmed -> { measureArmed = false; measureReset++ }
             mode != Mode.NONE -> mode = Mode.NONE
             else -> finish()
+        }
+    }
+    if (confirmEnd) {
+        val stay = { confirmEnd = false; app.lumisite.android.data.DiagLog.i("SESSION", "Terminer annulé : session conservée") }
+        androidx.compose.material3.AlertDialog(onDismissRequest = stay,
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text("Terminer la session ?") },
+            text = { Text("La caméra AR s'arrête. À la reprise, il faudra remontrer une cible pour recaler la position.") },
+            confirmButton = { Button({ confirmEnd = false; finish(confirmed = true) }, Modifier.testTag("session_terminer_confirmer")) { Text("Terminer") } },
+            dismissButton = { OutlinedButton(stay, Modifier.testTag("session_terminer_rester")) { Text("Rester") } })
+    }
+    // 04/12 : stockage plein = écritures bloquées = AR qui saccade (Pixel 7 à 0 octet libre le 03/12).
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val freeMb = activity.filesDir.usableSpace shr 20
+        if (freeMb < 2048) {
+            app.lumisite.android.data.DiagLog.i("SESSION", "Stockage presque plein : $freeMb Mo libres")
+            c.notify("Stockage presque plein ($freeMb Mo libres) : l'AR va saccader. Libérez de la place depuis l'Accueil.")
         }
     }
     confirmExport?.let { pct ->

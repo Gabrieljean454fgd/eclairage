@@ -5,6 +5,8 @@ name: "v176b Terminer rapide"
 ---
 - runFlow: scenario1_1_creer_releve.yaml
 - tapOn: { id: "session_terminer_la_session" }
+# 04/12 : « Terminer » demande toujours une confirmation (fermetures involontaires sur le terrain).
+- tapOn: { id: "session_terminer_confirmer" }
 - extendedWaitUntil:
     visible: { id: "site_session_reprendre" }
     timeout: 3000

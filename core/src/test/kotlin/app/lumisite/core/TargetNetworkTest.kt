@@ -1,11 +1,15 @@
 package app.lumisite.core
 
+import app.lumisite.core.geo.Similarity2D
 import app.lumisite.core.geo.Vec2
+import app.lumisite.core.position.CalibrationSolver
+import app.lumisite.core.position.ControlPoint
 import app.lumisite.core.position.SiteTarget
 import app.lumisite.core.position.TargetNetwork
 import app.lumisite.core.position.TargetNetworks
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -156,6 +160,37 @@ class TargetNetworkTest {
         val p = TargetNetworks.problems(bad)
         assertEquals(5, p.size, p.toString())
         assertTrue(p.any { "C04 en double" in it } && p.any { "« c 1 »" in it } && p.any { "C02" in it } && p.any { "C03" in it } && p.any { "C05" in it })
+    }
+
+    // ---- calage d'une session neuve sur deux cibles du réseau (points automatiques : recalages forcés, sans cap) ----
+
+    private val truth = Similarity2D(1.0, 0.6, -19.0, 2.0)
+    private fun auto(id: String, local: Vec2, t: Long) = ControlPoint(id, t, local, truth.apply(local), relocalization = true, forced = true)
+
+    @Test fun oneTargetWithoutHeadingDoesNotCalibrate() {
+        assertNull(CalibrationSolver.solve(listOf(auto("a", Vec2(3.66, 4.78), 0)), 1))
+    }
+
+    @Test fun twoTargetsGiveTheTransformFromTheirBaseline() {
+        val sol = assertNotNull(CalibrationSolver.solve(listOf(auto("a", Vec2(3.66, 4.78), 0), auto("b", Vec2(-0.47, -2.71), 60_000_000_000L)), 60_000_000_001L))
+        assertEquals("LEAST_SQUARES", sol.method)
+        assertEquals(0.6, sol.transform.rotationRad, 1e-9)
+        assertTrue((sol.transform.apply(Vec2(10.0, -7.0)) - truth.apply(Vec2(10.0, -7.0))).norm() < 1e-9)
+        assertTrue(sol.rejected.isEmpty()); assertEquals(0.0, sol.rmsM, 1e-9)
+    }
+
+    @Test fun twoTargetsTooCloseDoNotCalibrate() {
+        // moins de 2 m entre les deux cibles : la ligne de base ne donne pas le cap
+        assertNull(CalibrationSolver.solve(listOf(auto("a", Vec2(0.0, 0.0), 0), auto("b", Vec2(1.5, 0.0), 1_000_000_000L)), 1_000_000_001L))
+    }
+
+    @Test fun twoTargetsThatDisagreeKeepTheNewestExactAndShowTheResidual() {
+        // réseau posé au doigt : 0,8 m d'écart entre la distance AR et la distance du plan → le calage se fait, le résidu le dit
+        val a = auto("a", Vec2(0.0, 0.0), 0)
+        val b = auto("b", Vec2(4.57, 0.0), 1_000_000_000L).let { it.copy(target = truth.apply(Vec2(3.77, 0.0))) }
+        val sol = assertNotNull(CalibrationSolver.solve(listOf(a, b), 1_000_000_001L))
+        assertEquals(0.0, sol.residualsM.getValue("b"), 1e-9)          // la plus récente est honorée exactement
+        assertEquals(0.8, sol.residualsM.getValue("a"), 1e-6)
     }
 
     // ---- deux cibles vues dans le même repère AR ----

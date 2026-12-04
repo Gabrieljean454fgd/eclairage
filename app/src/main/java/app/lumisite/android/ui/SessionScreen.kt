@@ -131,10 +131,17 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     var mode by remember { mutableStateOf(Mode.SYNC) }
     var picked by remember { mutableStateOf<LatLon?>(null) }
     var mapCenter by remember { mutableStateOf<LatLon?>(c.site.origin) }
-    var mapZoom by rememberSaveable(c.sessionId) { mutableStateOf(19.0) }
-    var mapLat by rememberSaveable(c.sessionId) { mutableStateOf(c.site.origin.lat) }
-    var mapLon by rememberSaveable(c.sessionId) { mutableStateOf(c.site.origin.lon) }
-    var mapCameraSaved by rememberSaveable(c.sessionId) { mutableStateOf(false) }
+    // 04/12 : le cadrage de la carte est gardé par site ; une session rouverte revient où l'on travaillait (s'il est encore dans le site).
+    val savedCam = remember(c.site.id) {
+        val b = app.lumisite.core.map.ZoneDownload.siteZone(c.site)
+        MapCameraStore.load(activity, c.site.id)?.takeIf { b == null || (it.lat in b.south..b.north && it.lon in b.west..b.east) }
+    }
+    var mapZoom by rememberSaveable(c.sessionId) { mutableStateOf(savedCam?.zoom ?: 19.0) }
+    var mapLat by rememberSaveable(c.sessionId) { mutableStateOf(savedCam?.lat ?: c.site.origin.lat) }
+    var mapLon by rememberSaveable(c.sessionId) { mutableStateOf(savedCam?.lon ?: c.site.origin.lon) }
+    var mapCameraSaved by rememberSaveable(c.sessionId) { mutableStateOf(savedCam != null) }
+    fun saveCam() { if (mapCameraSaved) MapCameraStore.save(activity, c.site.id, MapCameraStore.Cam(mapLat, mapLon, mapZoom)) }
+    DisposableEffect(c.sessionId) { onDispose { saveCam() } }
     val workBounds = remember(c.site) { OsmSelection.workBounds(c.site) }
     val footprints = remember(c.site) { OsmSelection.footprints(c.site, c.ltp) }
     var measureArmed by remember { mutableStateOf(false) }
@@ -153,6 +160,14 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     var panelCollapsed by rememberSaveable { mutableStateOf(false) }
     val draw = remember { DrawState() }
     var follow by remember { mutableStateOf(false) }
+    // 04/12 : mini-menus de la carte — annotation en cours de déplacement au doigt (décalage provisoire), point d'un appui long,
+    // annotation dont on édite le texte ("new" = annotation « Texte » à créer au point de l'appui long), échelle de la carte.
+    var movingShape by remember { mutableStateOf<String?>(null) }
+    var shapeGrab by remember { mutableStateOf<Enu?>(null) }
+    var shapeDelta by remember { mutableStateOf<Enu?>(null) }
+    var quickAt by remember { mutableStateOf<LatLon?>(null) }
+    var textFor by remember { mutableStateOf<String?>(null) }
+    var mapMpd by remember { mutableStateOf(0.05) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     // v176f F3: « Recaler sur 2 repères » armé, et nombre de repères déjà visés (2 premiers = calcul, suivants = contrôle).
     var recal2 by remember { mutableStateOf(false) }
@@ -195,7 +210,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     if (arReady) c.ar.resume() else if (arAvail != null) c.markArUnavailable("AR_NOT_RUNNING")
                     glView?.onResume(); if (perms) c.startCapture(app.lumisite.android.data.SitePosition.granted(activity))
                 }
-                Lifecycle.Event.ON_PAUSE -> { glView?.onPause(); c.pauseCapture() }
+                Lifecycle.Event.ON_PAUSE -> { saveCam(); glView?.onPause(); c.pauseCapture() }
                 else -> {}
             }
         }
@@ -233,6 +248,10 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     }
     BackHandler {
         when {
+            textFor != null -> textFor = null
+            quickAt != null -> quickAt = null
+            movingId != null -> { movingId = null; moveGrab = null; moveTarget = null }
+            movingShape != null -> { movingShape = null; shapeGrab = null; shapeDelta = null }
             measureArmed -> { measureArmed = false; measureReset++ }
             mode != Mode.NONE -> mode = Mode.NONE
             else -> finish()
@@ -286,6 +305,9 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         }
     }
     val shapes = Shapes.current(events)
+    // L'annotation en cours de déplacement est dessinée à sa place provisoire ; rien n'est enregistré avant « Valider ».
+    val shapesShown = shapeDelta?.let { d -> shapes.map { if (it.id == movingShape) Shapes.translate(it, d.e, d.n) else it } } ?: shapes
+    LaunchedEffect(draw.selected) { if (movingShape != null && movingShape != draw.selected) { movingShape = null; shapeGrab = null; shapeDelta = null } }
     val currentLl = st.currentSite?.let { c.ltp.toLatLon(it.copy(u = 0.0)) }
     val heading = c.currentHeadingDeg()
     val sector = if (st.currentSite != null && heading != null) {
@@ -339,6 +361,83 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     val recal2Order = remember(prevReperes.map { it.e.id }) {
         app.lumisite.core.position.TwoMarkerRecal.suggestedOrder(prevReperes.map { app.lumisite.core.geo.Vec2(it.e.observation.reference.site.e, it.e.observation.reference.site.n) })
     }
+    val selSurvey = surveys.firstOrNull { it.event.id == selectedSurvey }
+    // Annoter avec un outil de tracé actif : pas de menu sur la forme qu'on vient de tracer (il gênerait le tracé suivant).
+    val selShape = shapesShown.firstOrNull { it.id == draw.selected }?.takeIf { mode != Mode.DRAW || draw.tool == Tool.SELECT }
+    val qa = quickAt
+    val mapMenu: MapAnchored? = when {
+        qa != null -> MapAnchored(qa) {
+            val p = c.ltp.toEnu(qa).copy(u = 0.0)
+            val fam = draw.family
+            QuickAddMenu(
+                symbolLabel = fam?.let { f -> c.lsItem(f)?.let { i -> app.lumisite.core.catalog.LsText.shortLabel(i.label, i.famille) } ?: f },
+                onSymbol = {
+                    if (fam != null && c.survey(fam, null, ReferencePoint("Relevé", p, qa, "MAP_TAP", uncertaintyM = null))) {
+                        LsQuickStore.push(activity, c.lsItem(fam)?.code ?: fam)
+                        selectedSurvey = c.lastSurveyId; draw.select(null)
+                    }
+                    quickAt = null
+                },
+                onAnnotation = { type ->
+                    if (type == "Texte") textFor = "new"
+                    else {
+                        val id = c.addShape("annotation", "point", listOf(p), annotationType = type, style = draw.style())
+                        if (id.isNotEmpty()) { draw.select(id); selectedSurvey = null }
+                        quickAt = null
+                    }
+                },
+                onClose = { quickAt = null })
+        }
+        selSurvey?.site != null -> {
+            val id = selSurvey.event.id
+            val site = selSurvey.site!!
+            val moving = movingId == id
+            MapAnchored(c.ltp.toLatLon((if (moving) moveTarget ?: site else site).copy(u = 0.0))) {
+                ObjectMapMenu(id, moving,
+                    onMove = { movingId = id; moveGrab = null; moveTarget = null },
+                    onDuplicate = {
+                        // La copie est posée à ~40 dp en bas à droite de l'original, déjà en déplacement : on la glisse à sa place.
+                        c.duplicateSurvey(id, Enu(site.e + 40 * mapMpd, site.n - 40 * mapMpd, site.u))?.let { n -> selectedSurvey = n; movingId = n; moveGrab = null; moveTarget = null }
+                    },
+                    onText = null,
+                    onDelete = { c.editSurvey(id, delete = true); selectedSurvey = null; movingId = null },
+                    onClose = { selectedSurvey = null; movingId = null },
+                    onValidate = { moveTarget?.let { c.editSurvey(id, moveTo = it) }?.let { n -> selectedSurvey = n }; movingId = null; moveGrab = null; moveTarget = null },
+                    onCancel = { movingId = null; moveGrab = null; moveTarget = null })
+            }
+        }
+        selShape != null -> {
+            val id = selShape.id
+            MapAnchored(c.ltp.toLatLon(Shapes.centroid(selShape))) {
+                ObjectMapMenu(id, movingShape == id,
+                    onMove = { movingShape = id; shapeGrab = null; shapeDelta = null },
+                    onDuplicate = { c.duplicateShape(id)?.let { n -> draw.selected = n; movingShape = n; shapeGrab = null; shapeDelta = null } },
+                    onText = { textFor = id },
+                    onDelete = { c.editShape(id, delete = true); draw.select(null) },
+                    onClose = { draw.select(null) },
+                    onValidate = {
+                        shapeDelta?.let { d -> c.editShape(id) { Shapes.translate(it, d.e, d.n) } }?.let { n -> draw.selected = n }
+                        movingShape = null; shapeGrab = null; shapeDelta = null
+                    },
+                    onCancel = { movingShape = null; shapeGrab = null; shapeDelta = null })
+            }
+        }
+        else -> null
+    }
+    textFor?.let { tf ->
+        val s = shapes.firstOrNull { it.id == tf }
+        if (tf != "new" && s == null) textFor = null
+        else ShapeTextDialog(if (s == null) "Texte à poser sur la carte" else "Texte de l'annotation", s?.label ?: "", s?.comment ?: "",
+            onSave = { label, comment ->
+                if (s != null) c.editShape(s.id) { it.copy(label = label.ifBlank { null }, comment = comment.ifBlank { null }) }?.let { n -> draw.selected = n }
+                else quickAt?.let { ll ->
+                    val id = c.addShape("annotation", "point", listOf(c.ltp.toEnu(ll).copy(u = 0.0)), label = label.ifBlank { null }, comment = comment.ifBlank { null }, annotationType = "Texte", style = draw.style())
+                    if (id.isNotEmpty()) { draw.select(id); selectedSurvey = null }
+                }
+                textFor = null; quickAt = null
+            },
+            onDismiss = { textFor = null })
+    }
     val map: @Composable (Modifier) -> Unit = { m ->
         Box(m.testTag("session_carte")) {
             OsmMap(
@@ -346,7 +445,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 MapContent(
                     origin = c.site.origin, features = c.site.osm?.features.orEmpty(), selectedFeatureRef = c.site.selectedBuildingOsmRef,
                     trajectory = st.trajectory, uncorrected = emptyList(),
-                    lines = relocLines + relocPreview + shapeLines(c, shapes, draw.selected), points = surveyPts + shapePoints(c, shapes, draw) + controlPts + prevReperePts, picked = picked,
+                    lines = relocLines + relocPreview + shapeLines(c, shapesShown, draw.selected), points = surveyPts + shapePoints(c, shapesShown, draw) + controlPts + prevReperePts, picked = picked,
                     follow = if (follow) currentLl else null,
                     selectedFeatureRefs = c.site.selectedBuildingOsmRefs.toSet(),
                     preview = draw.preview().map { c.ltp.toLatLon(it) }, arrows = arrows,
@@ -355,25 +454,29 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 // In Annoter the tap also feeds the active draw tool; picked stays up to date for
                 // « Déplacer au point touché » in the object panel. AutoPhoto (menu bloc) applies after a pose.
                 onTap = {
-                    picked = it
+                    picked = it; quickAt = null
                     if (mode == Mode.DRAW && draw.consumesTap()) {
                         draw.onTap(c, c.ltp.toEnu(it).copy(u = 0.0), AutoPhoto.enabled(activity)) { code -> LsQuickStore.push(activity, code) }
                     }
+                    // Hors onglet (carte seule, plein écran compris) : toucher une annotation tracée la sélectionne, son mini-menu s'ouvre.
+                    else if (mode == Mode.NONE) Shapes.nearest(shapes, c.ltp.toEnu(it).copy(u = 0.0), draw.tolM)?.let { s -> draw.select(s.id); selectedSurvey = null }
                 },
+                onLongPress = if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE || recal2) null else { ll -> quickAt = ll; selectedSurvey = null; draw.select(null) },
+                anchored = mapMenu,
                 onPointTap = { id ->
                     // « Recaler sur 2 repères » armé : toucher un repère « à confirmer » enregistre la visée (réticule sur la marque réelle).
                     if (recal2 && id.startsWith("prev:")) prevReperes.firstOrNull { "prev:" + it.e.id == id }?.let { r ->
                         if (if (recal2Done < 2) c.recal2Aim(r) else c.recal2Control(r) != null) recal2Done++
                     }
                     else if (id.startsWith("cp:") || id.startsWith("prev:")) Unit
-                    else if (id.startsWith("shape:")) draw.select(id.removePrefix("shape:"))
-                    else selectedSurvey = if (selectedSurvey == id) null else id
+                    else if (id.startsWith("shape:")) { draw.select(id.removePrefix("shape:")); selectedSurvey = null; quickAt = null }
+                    else { selectedSurvey = if (selectedSurvey == id) null else id; draw.select(null); quickAt = null }
                 },
                 siteBbox = app.lumisite.core.map.ZoneDownload.siteZone(c.site), reticle = mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE,
                 onViewport = { ctr, _ -> mapCenter = ctr },
                 onCamera = { ctr, z -> mapCenter = ctr; mapLat = ctr.lat; mapLon = ctr.lon; mapZoom = z; mapCameraSaved = true },
                 onCameraGesture = { follow = false },
-                onScale = { mpd -> draw.tolM = mpd * app.lumisite.core.survey.Sketch.TOUCH_DP },
+                onScale = { mpd -> mapMpd = mpd; draw.tolM = mpd * app.lumisite.core.survey.Sketch.TOUCH_DP },
                 onFinger = if (movingId != null) { phase, ll ->
                     val p = c.ltp.toEnu(ll)
                     val start = surveys.firstOrNull { it.event.id == movingId }?.site
@@ -381,6 +484,14 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                         // A second drag continues from the current target.
                         FingerPhase.DOWN -> { val t = moveTarget; moveGrab = if (t != null && start != null) Enu(p.e - (t.e - start.e), p.n - (t.n - start.n), 0.0) else p }
                         FingerPhase.MOVE, FingerPhase.UP -> if (start != null) moveGrab?.let { g -> moveTarget = app.lumisite.core.survey.DragMove.target(start, g, p) }
+                        FingerPhase.CANCEL -> Unit
+                    }
+                } else if (movingShape != null) { phase, ll ->
+                    val p = c.ltp.toEnu(ll)
+                    when (phase) {
+                        // Un second glissé repart du décalage déjà donné.
+                        FingerPhase.DOWN -> shapeGrab = (shapeDelta ?: Enu(0.0, 0.0, 0.0)).let { d -> Enu(p.e - d.e, p.n - d.n, 0.0) }
+                        FingerPhase.MOVE, FingerPhase.UP -> shapeGrab?.let { g -> shapeDelta = Enu(p.e - g.e, p.n - g.n, 0.0) }
                         FingerPhase.CANCEL -> Unit
                     }
                 } else if (mode == Mode.DRAW && draw.capturesFinger()) { phase, ll ->

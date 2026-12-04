@@ -10,6 +10,15 @@ object SurveyEdits {
     /** [edited] null = comment not edited (kept); blank = cleared by the user (removed). */
     fun note(old: String?, edited: String?): String? = if (edited == null) old else edited.ifBlank { null }
 
+    /**
+     * Copie d'un relevé posée en [at] (mini-menu de la carte, 04/12) : même type, mêmes détails, même commentaire ; c'est un
+     * nouvel objet (il ne remplace rien), placé à la main, sans les photos ni les sons de l'original, sans pose AR.
+     */
+    fun duplicate(old: app.lumisite.core.model.SurveyEvent, id: String, t: app.lumisite.core.time.Stamp, at: app.lumisite.core.geo.Enu) = old.copy(
+        id = id, t = t, poseT = null, supersedes = null, deleted = null, pose = null, estimatedSite = null, aimSession = null,
+        positionSource = "MANUAL_MAP", manualSite = at, attachments = emptyList(),
+    )
+
     /** Number of attachments per role: "etiquette", "vue", "voix" (role-less audio counts as "voix", role-less image as "vue"). */
     fun attachmentCounts(attachments: List<Attachment>): Map<String, Int> =
         attachments.groupingBy { it.role ?: if (it.mediaType.startsWith("audio/")) "voix" else "vue" }.eachCount()

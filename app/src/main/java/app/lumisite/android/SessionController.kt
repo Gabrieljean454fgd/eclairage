@@ -1513,6 +1513,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return e.id
     }
 
+    /** Mini-menu de la carte : copie du relevé [id] posée en [at] (nouvel objet, sans les pièces jointes). Rend son identifiant. */
+    fun duplicateSurvey(id: String, at: Enu): String? {
+        val old = SurveyPositions.current(_state.value.events).firstOrNull { it.id == id } ?: return null.also { fail("Relevé introuvable.") }
+        val e = app.lumisite.core.survey.SurveyEdits.duplicate(old, Ids.new("srv"), stamps.now(), at)
+        record(e, "Relevé dupliqué : glissez la copie à sa place.")
+        pushUndo(e.id)
+        return e.id
+    }
+
     private val undoStack = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
 

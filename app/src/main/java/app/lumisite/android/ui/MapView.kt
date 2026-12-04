@@ -102,6 +102,9 @@ data class MapContent(
     val selectedRect: Int? = null,
 )
 
+/** Petit menu flottant accroché à un point de la carte (objet sélectionné, appui long) : il suit la carte quand elle bouge. */
+class MapAnchored(val pos: LatLon, val content: @Composable () -> Unit)
+
 private fun gp(p: LatLon) = GeoPoint(p.lat, p.lon)
 
 @Composable
@@ -128,7 +131,14 @@ fun OsmMap(
     /** Centre et niveau de zoom courants (conservés quand le panneau de Calibrage est replié). */
     onCamera: ((center: LatLon, zoom: Double) -> Unit)? = null,
     onCameraGesture: (() -> Unit)? = null,
+    /** Appui long sur la carte (hors tracé en cours). */
+    onLongPress: ((LatLon) -> Unit)? = null,
+    /** Mini-menu accroché à un point de la carte, dessiné juste sous ce point (au-dessus s'il n'y a pas la place). */
+    anchored: MapAnchored? = null,
 ) {
+    val longPressCb = rememberUpdatedState(onLongPress)
+    // Incrémenté à chaque mouvement de la carte : le mini-menu accroché se replace.
+    var camTick by remember { mutableStateOf(0) }
     val fingerCb = rememberUpdatedState(onFinger)
     val reticleCb = rememberUpdatedState(reticle)
     val scaleCb = rememberUpdatedState(onScale)
@@ -225,6 +235,7 @@ fun OsmMap(
         val w = TileMath.widthM(bb.centerLatitude, bb.longitudeSpanWithDateLine)
         val ctr = LatLon(map.mapCenter.latitude, map.mapCenter.longitude)
         widthM = w
+        camTick++
         viewportCb.value?.invoke(ctr, w)
         cameraCb.value?.invoke(ctr, map.zoomLevelDouble)
         scaleCb.value?.invoke(w / (map.width / map.resources.displayMetrics.density))
@@ -304,6 +315,9 @@ fun OsmMap(
                 map.zoomToBoundingBox(BoundingBox(fitBox.north, fitBox.east, fitBox.south, fitBox.west), false, margin)
             } else { map.controller.setZoom(zoom); map.controller.setCenter(c) }
             layers.cameraApplied = true
+            // 04/12 : chaque (re)création de la carte est tracée avec son cadrage, pour retrouver les « pertes de zoom » du terrain.
+            app.lumisite.android.data.DiagLog.i("CARTE", "Carte affichée : zoom %.1f, centre %.6f, %.6f (%s), %d × %d px".format(java.util.Locale.ROOT,
+                map.zoomLevelDouble, map.mapCenter.latitude, map.mapCenter.longitude, if (fitBox != null) "cadrage du site" else "cadrage repris", map.width, map.height))
             reportViewport()
         }
         if (map.isLayoutOccurred) apply() else map.addOnFirstLayoutListener { _, _, _, _, _ -> apply() }
@@ -330,7 +344,7 @@ fun OsmMap(
         }
         all += group("events", Unit) { listOf(MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean { tapCb.value(LatLon(p.latitude, p.longitude)); return true }
-            override fun longPressHelper(p: GeoPoint) = false
+            override fun longPressHelper(p: GeoPoint): Boolean { val cb = longPressCb.value ?: return false; cb(LatLon(p.latitude, p.longitude)); return true }
         })) }
         all += group("features", Triple(content.features, content.selectedFeatureRef, content.selectedFeatureRefs)) { buildList {
             content.features.forEach { f ->
@@ -483,6 +497,21 @@ fun OsmMap(
             mv.invalidate()
         }
     })
+    anchored?.let { a ->
+        val px = remember(a.pos, camTick) { if (map.width > 0 && layers.cameraApplied) map.projection.toPixels(gp(a.pos), null) else null }
+        if (px != null) androidx.compose.ui.layout.Layout(content = a.content, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
+            val pl = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                if (pl != null) {
+                    val gap = (28 * density).roundToInt()
+                    val x = (px.x - pl.width / 2).coerceIn(0, maxOf(0, constraints.maxWidth - pl.width))
+                    val below = px.y + gap
+                    val y = (if (below + pl.height > constraints.maxHeight) px.y - gap - pl.height else below).coerceIn(0, maxOf(0, constraints.maxHeight - pl.height))
+                    pl.place(x, y)
+                }
+            }
+        }
+    }
     if (reticle) Text("+", Modifier.align(Alignment.Center), fontSize = 40.sp, color = androidx.compose.ui.graphics.Color.Red,
         style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.White, blurRadius = 6f)))
     // Bottom-left stack (cadastre attribution above « largeur visible »), above the OSM copyright line, left half only:

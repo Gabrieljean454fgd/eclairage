@@ -59,6 +59,20 @@ object MapPrefs {
     }
 }
 
+/** 04/12 : dernier cadrage de la carte de session, par site — rouvrir une session revient où l'on travaillait, pas sur le site entier. */
+object MapCameraStore {
+    data class Cam(val lat: Double, val lon: Double, val zoom: Double)
+
+    fun load(ctx: Context, siteId: String): Cam? =
+        ctx.getSharedPreferences("map_camera", Context.MODE_PRIVATE).getString(siteId, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+            ?.takeIf { it.size == 3 && it[0] in -90.0..90.0 && it[1] in -180.0..180.0 && it[2] in 3.0..Basemap.MAX_ZOOM }?.let { Cam(it[0], it[1], it[2]) }
+
+    fun save(ctx: Context, siteId: String, cam: Cam) {
+        ctx.getSharedPreferences("map_camera", Context.MODE_PRIVATE).edit()
+            .putString(siteId, "%.7f,%.7f,%.2f".format(Locale.ROOT, cam.lat, cam.lon, cam.zoom)).apply()
+    }
+}
+
 private val today get() = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
 
 fun tileSourceFor(b: Basemap): ITileSource = when (b) {

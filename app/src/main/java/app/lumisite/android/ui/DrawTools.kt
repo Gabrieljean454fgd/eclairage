@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -36,7 +38,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -218,21 +219,30 @@ fun shapePoints(c: SessionController, shapes: List<ShapeEvent>, d: DrawState): L
             if (s.id == d.selected) android.graphics.Color.rgb(255, 0, 255) else NAMED_COLORS[s.style.stroke] ?: android.graphics.Color.RED, "shape:${s.id}")
     } + if (d.drawsFreehand()) emptyList() else d.pts.mapIndexed { i, p -> MapPoint(c.ltp.toLatLon(p), "Point ${i + 1} du tracé", android.graphics.Color.DKGRAY) }
 
-/** Toolbar button (stage 2.4): telling icon, 48 dp touch target, tooltip on long press, label read by accessibility/tests. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** Outil principal de l'onglet Annoter : icône et mot, un quart de la largeur, au moins 64 dp de haut. */
 @Composable
-private fun ToolButton(label: String, icon: ImageVector, selected: Boolean, tag: String, onClick: () -> Unit) {
-    androidx.compose.material3.TooltipBox(
-        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = androidx.compose.material3.rememberTooltipState(),
-    ) {
-        androidx.compose.material3.FilledTonalIconToggleButton(checked = selected, onCheckedChange = { onClick() }, modifier = Modifier.size(48.dp).testTag(tag)) {
-            Icon(icon, contentDescription = label)
-        }
+private fun BigTool(t: Tool, word: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.testTag(t.tag).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp))
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+        .clickable(onClick = onClick).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(t.icon, contentDescription = t.label, modifier = Modifier.size(26.dp))
+        Text(word, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
+/** Outil secondaire ou action : un mot, 48 dp de haut. */
+@Composable
+private fun SmallTool(word: String, tag: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(selected, onClick, { Text(word) }, modifier = Modifier.heightIn(min = 48.dp).testTag(tag))
+}
+
+/**
+ * Onglet Annoter (refonte du 04/12, retour terrain de Serrabone) : quatre gros outils toujours visibles (Symbole, Ligne,
+ * Polygone, Note), les autres en mots sur une seconde ligne, le texte et le style repliés, le type de symbole choisi gardé
+ * (un appui sur la carte pose le suivant), et une corbeille sur chaque ligne de la liste des objets.
+ * Retoucher l'outil actif revient à « Sélection » (un doigt déplace alors la carte).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: String?, onSelectSurvey: (String?) -> Unit) {
@@ -241,16 +251,20 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
     val events = c.state.collectAsState().value.events
     val shapes = Shapes.current(events)
     val canRedo by c.canRedo.collectAsState()
-    var showStyle by remember(d.tool) { mutableStateOf(false) }
-    // Creation tools first (Poser un symbole, tracer…); « Refaire » appears once an action has been undone.
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Tool.entries.forEach { t -> ToolButton(t.label, t.icon, d.tool == t, t.tag) { d.editPanel = null; d.request(t) } }
-        ToolButton("Annuler la dernière action", ToolIcons.Undo, false, "session_annoter_annuler") { if (d.pts.isEmpty()) c.undo() else d.pts.clear() }
-        if (canRedo) ToolButton("Refaire l'action annulée", ToolIcons.Redo, false, "session_annoter_refaire") { c.redo() }
+    var more by rememberSaveable { mutableStateOf(false) }
+    var pickType by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    // L'outil Symbole repart avec le dernier type posé (même d'une session précédente) : un appui sur la carte suffit.
+    LaunchedEffect(Unit) { if (d.family == null) d.family = LsQuickStore.last(ctx)?.takeIf { c.lsItem(it) != null } }
+    // Pendant le choix d'un type, la seconde ligne d'outils s'efface : le sélecteur a besoin de la place.
+    val choosingType = d.tool == Tool.PLACE && (d.family == null || pickType)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(Tool.PLACE to "Symbole", Tool.LINE to "Ligne", Tool.POLYGON to "Polygone", Tool.ANNOTATION to "Note").forEach { (t, w) ->
+            BigTool(t, w, d.tool == t, Modifier.weight(1f)) { d.editPanel = null; d.request(if (d.tool == t) Tool.SELECT else t) }
+        }
     }
     // Edition: only when an object is selected (touched on the map or in the list below).
     shapes.firstOrNull { it.id == d.selected }?.let { SelectedShapeBar(c, d, it) }
-    Text("Outil : ${d.tool.label}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("session_annoter_outil_actif"))
     d.pendingSwitch?.let { t ->
         AlertDialog(
             onDismissRequest = { d.pendingSwitch = null },
@@ -264,35 +278,39 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
         OutlinedTextField(d.comment, { d.comment = it }, label = { Text("Commentaire (facultatif)") }, modifier = Modifier.testTag("session_annoter_commentaire_facultatif"))
     }
     when (d.tool) {
-        Tool.PLACE -> { Text("Poser : choisissez un type, puis touchez la carte.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_annoter_aide")); LsCatalogPicker(c, d.family) { d.family = it } }
+        Tool.PLACE -> {
+            val item = d.family?.let { c.lsItem(it) }
+            if (d.family != null && !pickType) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Touchez la carte pour poser : " + (item?.let { app.lumisite.core.catalog.LsText.shortLabel(it.label, it.famille) } ?: d.family),
+                    Modifier.weight(1f).testTag("session_annoter_aide"), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton({ pickType = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_annoter_changer_type")) { Text("Changer") }
+            } else {
+                Text("Poser : choisissez un type, puis touchez la carte.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_annoter_aide"))
+                LsCatalogPicker(c, d.family) { d.family = it; pickType = false }
+            }
+        }
         Tool.SHAPE -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(d.shapeKind == "rectangle", { d.shapeKind = "rectangle"; d.pts.clear() }, { Text("Rectangle") }, modifier = Modifier.testTag("session_annoter_rectangle"))
                 FilterChip(d.shapeKind == "circle", { d.shapeKind = "circle"; d.pts.clear() }, { Text("Cercle") }, modifier = Modifier.testTag("session_annoter_cercle"))
+                OutlinedButton(enabled = d.pts.size == 1, onClick = { d.commitDefault(c) }, modifier = Modifier.testTag("session_annoter_taille_par_defaut_2_m")) { Text("2 m par défaut") }
             }
             Text(if (d.shapeKind == "rectangle") "Touchez deux coins opposés." else "Touchez le centre, puis un point du bord.", style = MaterialTheme.typography.bodySmall)
-            labels()
-            OutlinedButton(enabled = d.pts.size == 1, onClick = { d.commitDefault(c) }, modifier = Modifier.testTag("session_annoter_taille_par_defaut_2_m")) { Text("Taille par défaut (2 m)") }
         }
         Tool.LINE -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(d.freehand, { d.freehand = !d.freehand }, { Text("Tracé libre") }, enabled = d.pts.isEmpty(), modifier = Modifier.testTag("session_annoter_trace_libre"))
                 if (!d.freehand) FilterChip(d.arrow, { d.arrow = !d.arrow }, { Text("Flèche") }, modifier = Modifier.testTag("session_annoter_fleche"))
+                if (!d.freehand) Button(enabled = d.pts.size >= 2, onClick = { d.commit(c, "shape", if (d.arrow) "arrow" else if (d.pts.size == 2) "line" else "polyline", d.pts.toList()) }, modifier = Modifier.testTag("session_annoter_fin")) { Text("Fin") }
             }
             Text(if (d.freehand) "Dessinez d’un doigt. Relâchez pour enregistrer." else "${d.pts.size} point(s). Touchez les points successifs, puis « Fin ».", style = MaterialTheme.typography.bodySmall)
-            labels()
-            if (!d.freehand) Button(enabled = d.pts.size >= 2, onClick = { d.commit(c, "shape", if (d.arrow) "arrow" else if (d.pts.size == 2) "line" else "polyline", d.pts.toList()) }, modifier = Modifier.testTag("session_annoter_fin")) { Text("Fin") }
         }
-        Tool.POLYGON -> {
-            FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
-            labels()
-        }
+        Tool.POLYGON -> FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
         Tool.ANNOTATION -> {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Details.ANNOTATIONS.forEach { a -> FilterChip(d.annotationType == a, { d.annotationType = a }, { Text(a) }, modifier = Modifier.testTag("session_annoter_type_" + a.lowercase().replace(Regex("[^a-z0-9]+"), "_"))) }
             }
-            labels()
-            Text("Touchez la carte pour poser l'annotation « ${d.annotationType} ».", style = MaterialTheme.typography.bodySmall)
+            Text("Touchez la carte pour poser « ${d.annotationType} ».", style = MaterialTheme.typography.bodySmall)
         }
         Tool.COMMENT -> {
             Text("Commentaire attaché au relevé sélectionné sur la carte, ou à la forme sélectionnée.", style = MaterialTheme.typography.bodySmall)
@@ -305,7 +323,7 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
         }
         Tool.SELECT -> {
             val s = shapes.firstOrNull { it.id == d.selected }
-            if (s == null) Text("Sélection : touchez une forme sur la carte ou dans la liste (un doigt déplace la carte).", style = MaterialTheme.typography.bodySmall)
+            if (s == null) Text("Touchez un objet sur la carte ou dans la liste : son menu s'ouvre. Appui long sur la carte : ajouter ici.", style = MaterialTheme.typography.bodySmall)
             else when (d.editPanel) {
                 DrawState.EditPanel.EDIT -> SelectedShape(c, d, s)
                 DrawState.EditPanel.MOVE -> ShapeMover(c, d, s, center)
@@ -314,18 +332,40 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
         }
     }
     if (d.tool in setOf(Tool.SHAPE, Tool.LINE, Tool.POLYGON, Tool.ANNOTATION)) {
-        TextButton({ showStyle = !showStyle }) { Text(if (showStyle) "Masquer le style" else "Style du tracé") }
-        if (showStyle) StyleSheet(d)
+        // Une note « Texte » sans texte n'a pas de sens : ses champs sont toujours là.
+        val textNote = d.tool == Tool.ANNOTATION && d.annotationType == "Texte"
+        TextButton({ more = !more }, modifier = Modifier.testTag("session_annoter_texte_et_style")) { Text(if (more) "Masquer le texte et le style" else "Texte et style…") }
+        if (more || textNote) labels()
+        if (more) StyleSheet(d)
     }
-    Text("Objets du relevé", style = MaterialTheme.typography.labelLarge)
+    // Outils secondaires sous les réglages de l'outil actif : ceux-ci restent visibles sans faire défiler le panneau.
+    if (!choosingType) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SmallTool("↶ Annuler", "session_annoter_annuler", false) { if (d.pts.isEmpty()) c.undo() else d.pts.clear() }
+        if (canRedo) SmallTool("↷ Refaire", "session_annoter_refaire", false) { c.redo() }
+        listOf(Tool.SHAPE to "Forme", Tool.COMMENT to "Commentaire", Tool.SELECT to "Sélection").forEach { (t, w) ->
+            SmallTool(w, t.tag, d.tool == t) { d.editPanel = null; d.request(t) }
+        }
+    }
     val surveys = app.lumisite.core.compute.SurveyPositions.current(events)
+    Text("Objets du relevé (${surveys.size + shapes.size})", style = MaterialTheme.typography.labelLarge)
     if (shapes.isEmpty() && surveys.isEmpty()) Text("Aucun objet sur ce relevé", style = MaterialTheme.typography.bodySmall)
     Column {
-        surveys.forEachIndexed { i, sv -> Text("• ${c.lsItem(sv.kind)?.label ?: sv.kind}${sv.note?.let { " · $it" } ?: ""}", Modifier.fillMaxWidth().testTag("session_objets_releve_" + (i + 1)).clickable { onSelectSurvey(sv.id); d.select(null) }.padding(4.dp),
-            color = if (sv.id == selectedSurvey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
-        shapes.forEach { sh -> Text("◇ ${sh.annotationType ?: sh.geometryType}${sh.label?.let { " · $it" } ?: ""}${sh.comment?.let { " · $it" } ?: ""}",
-            Modifier.fillMaxWidth().clickable { d.select(sh.id); d.tool = Tool.SELECT; onSelectSurvey(null) }.padding(4.dp),
-            color = if (sh.id == d.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+        surveys.forEachIndexed { i, sv ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("• ${c.lsItem(sv.kind)?.label ?: sv.kind}${sv.note?.let { " · $it" } ?: ""}", Modifier.weight(1f).testTag("session_objets_releve_" + (i + 1)).clickable { onSelectSurvey(sv.id); d.select(null) }.padding(4.dp),
+                    color = if (sv.id == selectedSurvey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                // Suppression logique : « Annuler » la rétablit.
+                TextButton({ c.editSurvey(sv.id, delete = true); if (selectedSurvey == sv.id) onSelectSurvey(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_objets_releve_supprimer_" + (i + 1))) { Text("🗑") }
+            }
+        }
+        shapes.forEachIndexed { i, sh ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("◇ ${sh.annotationType ?: sh.geometryType}${sh.label?.let { " · $it" } ?: ""}${sh.comment?.let { " · $it" } ?: ""}",
+                    Modifier.weight(1f).clickable { d.select(sh.id); d.tool = Tool.SELECT; onSelectSurvey(null) }.padding(4.dp),
+                    color = if (sh.id == d.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                TextButton({ c.editShape(sh.id, delete = true); if (d.selected == sh.id) d.select(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_objets_forme_supprimer_" + (i + 1))) { Text("🗑") }
+            }
+        }
     }
 }
 

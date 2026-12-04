@@ -69,6 +69,9 @@ private fun persistedCodes(prefs: SharedPreferences, key: String): List<String> 
 object LsQuickStore {
     fun read(prefs: SharedPreferences): List<String> = persistedCodes(prefs, RECENTS_KEY).take(QUICK_COUNT)
 
+    /** Dernier type posé sur ce téléphone (toutes sessions) : l'outil « Symbole » repart avec lui. */
+    fun last(ctx: Context): String? = read(ctx.getSharedPreferences(QUICK_PREFS, Context.MODE_PRIVATE)).firstOrNull()
+
     fun push(ctx: Context, code: String) {
         if (code.isBlank()) return
         val prefs = ctx.getSharedPreferences(QUICK_PREFS, Context.MODE_PRIVATE)

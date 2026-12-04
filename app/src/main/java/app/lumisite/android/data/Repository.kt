@@ -12,6 +12,8 @@ import app.lumisite.core.model.BBox
 import app.lumisite.core.osm.AddressHistory
 import app.lumisite.core.osm.Bboxes
 import app.lumisite.core.osm.SavedAddress
+import app.lumisite.core.position.TargetNetwork
+import app.lumisite.core.position.TargetNetworks
 import app.lumisite.core.export.ExportPackage
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonPrimitive
@@ -66,6 +68,60 @@ class Repository(private val ctx: Context) {
     fun site(id: String): Site? = sites().firstOrNull { it.id == id }
 
     fun sessionDir(sessionId: String) = File(sessionsDir, sessionId)
+
+    // ---- Réseau de cibles du site (04/12) : positions de référence des cibles imprimées, gardées avec le SITE ----
+
+    private fun siteTargetsFile(siteId: String) = File(File(sitesDir, siteId).apply { mkdirs() }, TargetNetworks.FILE)
+
+    /**
+     * Réseau de cibles du site. Terrain du 03/12 : le calage des cibles n'était gardé que dans la session, il fallait le redonner au
+     * doigt à chaque nouvelle session. Au premier appel sur un site sans réseau, il est repris de la session la plus récente qui a
+     * calé des cibles (son `cibles.json`) : le calage d'une visite sert aux suivantes.
+     */
+    fun siteTargets(siteId: String): TargetNetwork {
+        val f = siteTargetsFile(siteId)
+        if (f.isFile) {
+            runCatching { TargetNetworks.decode(f.readText()) }.onSuccess { return it.copy(siteId = siteId) }.onFailure {
+                // Fichier illisible : mis de côté (jamais supprimé), puis reprise depuis les sessions comme pour un site sans réseau.
+                DiagLog.e("CIBLE", "Réseau de cibles du site illisible, mis de côté (${f.name}.illisible)", it)
+                f.renameTo(File(f.parentFile, f.name + ".illisible"))
+            }
+        }
+        val seed = sessions(siteId).firstNotNullOfOrNull { h ->
+            File(sessionDir(h.id), TargetNetworks.FILE).takeIf { it.isFile }
+                ?.let { s -> runCatching { TargetNetworks.decode(s.readText()) }.getOrNull() }
+                ?.takeIf { it.targets.isNotEmpty() }?.let { h to it }
+        } ?: return TargetNetwork(siteId = siteId)
+        val (h, n) = seed
+        val net = n.copy(siteId = siteId, updatedUtcMs = h.createdUtcMs, origin = "session ${h.id}",
+            targets = n.targets.map { it.copy(sessionId = h.id, updatedUtcMs = h.createdUtcMs) })
+        runCatching { saveSiteTargets(siteId, net) }.onFailure { DiagLog.e("CIBLE", "Réseau de cibles du site non enregistré", it) }
+        DiagLog.i("CIBLE", "Réseau de cibles du site repris de la session ${h.id} : ${net.targets.size} cible(s) posée(s) au doigt")
+        return net
+    }
+
+    /** Écriture atomique (fichier temporaire synchronisé, puis renommage). */
+    fun saveSiteTargets(siteId: String, n: TargetNetwork) {
+        val f = siteTargetsFile(siteId)
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        java.io.FileOutputStream(tmp).use { out -> out.write(TargetNetworks.encode(n.copy(siteId = siteId)).toByteArray()); out.fd.sync() }
+        if (!tmp.renameTo(f)) throw java.io.IOException("renommage impossible : ${tmp.path} -> ${f.name}")
+    }
+
+    /**
+     * Site > « Importer le réseau de cibles… » : réseau calculé ailleurs (cotes mesurées, ajustement en bloc), au format de
+     * [TargetNetworks]. Les cibles importées remplacent celles de même numéro. [IllegalArgumentException] si le fichier ne convient pas.
+     */
+    fun importSiteTargets(siteId: String, text: String, origin: String): TargetNetworks.Merge {
+        val imported = runCatching { TargetNetworks.decode(text) }.getOrElse { throw IllegalArgumentException("ce fichier n'est pas un réseau de cibles LumiSite") }
+        if (imported.targets.isEmpty()) throw IllegalArgumentException("ce fichier ne contient aucune cible")
+        TargetNetworks.problems(imported).let { p -> if (p.isNotEmpty()) throw IllegalArgumentException(p.take(3).joinToString(" ; ")) }
+        if (imported.siteId != null && imported.siteId != siteId) throw IllegalArgumentException("ce réseau a été calculé pour un autre site")
+        val m = TargetNetworks.merge(siteTargets(siteId), imported, System.currentTimeMillis(), origin)
+        saveSiteTargets(siteId, m.network)
+        DiagLog.i("CIBLE", "Réseau de cibles importé ($origin) : ${m.added.size} ajoutée(s), ${m.replaced.size} remplacée(s), ${m.kept.size} gardée(s), ${m.network.lockedCount} verrouillée(s)")
+        return m
+    }
 
     fun sessions(siteId: String): List<SessionHeader> = sessionsDir.listFiles().orEmpty()
         .mapNotNull { d -> File(d, Streams.HEADER).takeIf { it.exists() } }

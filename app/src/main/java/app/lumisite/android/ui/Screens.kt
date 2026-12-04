@@ -595,6 +595,21 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
         if (uri != null) planImportToast(ctx, plan, plan.import(ctx, uri, pdfDisplayName(ctx, uri) ?: "plan.pdf"))
     }
     if (planDialog) PlanSettingsDialog(plan, onCalibrate = { planDialog = false; plan.calibRequested = true }) { planDialog = false }
+    // 04/12 : réseau de cibles du site (positions de référence des cibles imprimées), commun à toutes les sessions du site.
+    val repo = remember { app.lumisite.android.data.Repository(ctx.applicationContext) }
+    var targetsVersion by remember { mutableStateOf(0) }
+    val targets = remember(site.id, targetsVersion) { repo.siteTargets(site.id) }
+    val targetsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val msg = runCatching {
+                val text = readTextLimited(ctx, uri, 1_000_000) ?: throw IllegalArgumentException("fichier illisible, ou trop gros pour un réseau de cibles")
+                val m = repo.importSiteTargets(site.id, text, "import " + (pdfDisplayName(ctx, uri) ?: "fichier"))
+                targetsVersion++
+                "Réseau de cibles importé : ${m.network.targets.size} cible(s), dont ${m.network.lockedCount} verrouillée(s)."
+            }.getOrElse { "Import du réseau de cibles impossible : " + (it.message ?: it.javaClass.simpleName) }
+            android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     // Site: phone portrait (< 600 dp) → single column (map on top, details full width); wider → map | details side by side.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 600.dp
@@ -649,6 +664,11 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
                     }
                 }
             }
+            // En bas de la colonne : la place de « Nouvelle session terrain » et des sessions ne change pas.
+            HorizontalDivider()
+            Text(siteTargetsSummary(targets), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("site_reseau_cibles"))
+            OutlinedButton(onClick = { targetsPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                modifier = Modifier.testTag("site_reseau_cibles_importer")) { Text("Importer le réseau de cibles…") }
             }
         }
         if (narrow) Column(Modifier.fillMaxSize()) {
@@ -660,6 +680,30 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
         }
     }
 }
+
+/** Site : état du réseau de cibles (04/12). Une cible verrouillée a une position de référence (cotée ou ajustée). */
+fun siteTargetsSummary(n: app.lumisite.core.position.TargetNetwork): String {
+    if (n.targets.isEmpty()) return "Réseau de cibles : aucune cible connue sur ce site. Elles s'enregistrent en les calant dans une session, ou par import."
+    val taps = n.targets.size - n.lockedCount
+    val ids = n.targets.map { it.id }.sorted().let { if (it.size <= 8) it.joinToString(", ") else it.take(8).joinToString(", ") + "…" }
+    return "Réseau de cibles : ${n.targets.size} cible(s) ($ids) — ${n.lockedCount} verrouillée(s), $taps posée(s) au doigt." +
+        " Une session s'y cale seule en les voyant."
+}
+
+/** Texte UTF-8 d'un document choisi, ou null s'il est illisible ou dépasse [maxBytes]. */
+fun readTextLimited(ctx: android.content.Context, uri: android.net.Uri, maxBytes: Int): String? = runCatching {
+    ctx.contentResolver.openInputStream(uri)?.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (true) {
+            val r = input.read(buf)
+            if (r < 0) break
+            out.write(buf, 0, r)
+            if (out.size() > maxBytes) return@runCatching null
+        }
+        out.toByteArray().toString(Charsets.UTF_8)
+    }
+}.getOrNull()
 
 /** Réglages > À propos: « v0.3.0-alpha (build <versionCode>) ». */
 fun appVersionLabel(): String = "v${app.lumisite.android.BuildConfig.VERSION_NAME} (build ${app.lumisite.android.BuildConfig.VERSION_CODE})"

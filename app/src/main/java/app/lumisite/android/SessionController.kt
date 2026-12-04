@@ -16,6 +16,9 @@ import app.lumisite.core.position.CalibrationSolver
 import app.lumisite.core.position.CalibrationQuality
 import app.lumisite.core.position.ControlPointCheck
 import app.lumisite.core.position.TwoMarkerRecal
+import app.lumisite.core.position.SiteTarget
+import app.lumisite.core.position.TargetNetwork
+import app.lumisite.core.position.TargetNetworks
 import android.content.Context
 import android.util.AtomicFile
 import app.lumisite.android.capture.ArTracker
@@ -702,7 +705,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val site = e.observation.reference.site
         // v176c: AR side = the point aimed at with the reticle (its anchor once ARCore reports it), else the phone pose.
         val local = anchorPoses[e.id]?.let { PoseGeometry.plane(it) } ?: e.aimSession?.let { Vec2(it[0], -it[2]) } ?: PoseGeometry.plane(pose)
-        val targetRot = app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { id -> savedTargets()[id]?.yawMapRad }
+        // Points automatiques d'un début de session (startPairIds) : le cap vient de la ligne de base entre deux cibles, jamais de
+        // l'orientation mémorisée d'une seule.
+        val targetRot = if (e.id in startPairIds) null else app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { id -> savedTargets()[id]?.yawMapRad }
             ?.let { ym -> targetAxisYaw[e.id]?.let { yl -> Angles.wrapPi(ym - yl) } }
         return ControlPoint(e.id, e.t.monotonicNs, local, Vec2(site.e, site.n), e.kind == "RELOCALIZATION",
             e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) } ?: targetRot, forced = e.forcedCause != null)
@@ -723,7 +728,10 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     /** Session > Calibrer > « Valider le point » and Session > Recaler > « Je suis ici : recaler »: one more row, transform solved again. */
-    fun addControlPoint(kind: String, ref: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null) {
+    fun addControlPoint(kind: String, tapped: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null) {
+        // 04/12 : cible verrouillée du réseau du site en vue → sa position de référence fait foi, jamais le point touché au doigt.
+        val ref = (if (simThread == null) ar.visibleTarget() else null)?.let { t -> targetNetwork()[t.id]?.takeIf { it.locked } }
+            ?.let { tapped.copy(site = Enu(it.e, it.n), latLon = null, source = "TARGET", uncertaintyM = null) } ?: tapped
         val reloc = kind == "RELOCALIZATION"
         val st = _state.value
         val pose = trackedPose() ?: return fail(poseUnavailable(if (reloc) "Recalage" else "Calibrage"))
@@ -779,50 +787,60 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     private val targetFixNs = HashMap<String, Long>()
 
-    /** Terrain 01/12 : « il faut sauvegarder le calage des cibles ». Position plan + orientation plan de l'axe x du QR. */
-    data class SavedTarget(val id: String, val e: Double, val n: Double, val yawMapRad: Double?, val rmsM: Double?)
     /** Orientation (rad, repère plan local AR (x, -z)) de l'axe x du QR au moment de chaque point pris sur une cible. */
     private val targetAxisYaw = HashMap<String, Double>()
-    private var savedTargetsCache: LinkedHashMap<String, SavedTarget>? = null
-    private fun targetsFile() = AtomicFile(java.io.File(sessionDir(), "cibles.json"))
+    /** Points de contrôle automatiques pris sur une cible du réseau au début d'une session neuve (calage sur deux cibles). */
+    private val startPairIds = HashSet<String>()
 
-    fun savedTargets(): Map<String, SavedTarget> = savedTargetsCache ?: LinkedHashMap<String, SavedTarget>().also { m ->
-        runCatching {
-            org.json.JSONObject(targetsFile().readFully().toString(Charsets.UTF_8)).let { o ->
-                o.keys().forEach { k -> val t = o.getJSONObject(k)
-                    m[k] = SavedTarget(k, t.getDouble("e"), t.getDouble("n"), t.optDouble("yawMapRad").takeIf { !it.isNaN() }, t.optDouble("rmsM").takeIf { !it.isNaN() }) }
-            }
-        }.onFailure {
-            if (it !is java.io.FileNotFoundException) DiagLog.e("CIBLE", "Lecture du calage des cibles impossible", it)
-        }
-        savedTargetsCache = m
+    /**
+     * Terrain 01/12 : « il faut sauvegarder le calage des cibles ». 04/12 : il est gardé avec le SITE (réseau de cibles : position plan
+     * + orientation plan de l'axe x du QR), plus avec la session — il fallait le redonner au doigt à chaque nouvelle session et sur
+     * chaque téléphone. Le dossier de la session en reçoit une copie au format d'origine (exports, versions antérieures).
+     */
+    private var targetNetworkCache: TargetNetwork? = null
+
+    fun targetNetwork(): TargetNetwork = targetNetworkCache ?: repo.siteTargets(site.id).also { n ->
+        targetNetworkCache = n
+        if (n.targets.isEmpty()) return@also
+        DiagLog.i("CIBLE", "Réseau de cibles du site : ${n.targets.size} cible(s), ${n.lockedCount} verrouillée(s)" + (n.origin?.let { " — $it" } ?: ""))
+        // La session garde la copie du réseau dont elle est partie (exports) ; une copie déjà présente n'est pas écrasée ici.
+        runCatching { java.io.File(sessionDir(), TargetNetworks.FILE).takeIf { !it.exists() }?.writeText(TargetNetworks.encodeLegacy(n)) }
     }
 
-    private fun saveTarget(t: SavedTarget): Boolean {
-        val m = LinkedHashMap(savedTargets()).apply { put(t.id, t) }
-        val file = targetsFile()
-        var stream: java.io.FileOutputStream? = null
+    fun savedTargets(): Map<String, SiteTarget> = targetNetwork().byId()
+
+    /** Enregistre le réseau modifié ([n] différent du réseau courant) ; faux s'il n'a pas changé ou si l'écriture a échoué. */
+    private fun saveNetwork(n: TargetNetwork, what: String): Boolean {
+        if (n === targetNetwork()) return false
         return try {
-            val o = org.json.JSONObject()
-            m.values.forEach { s -> o.put(s.id, org.json.JSONObject().put("e", s.e).put("n", s.n).apply { s.yawMapRad?.let { put("yawMapRad", it) }; s.rmsM?.let { put("rmsM", it) } }) }
-            val output = file.startWrite()
-            stream = output
-            output.write(o.toString(2).toByteArray(Charsets.UTF_8))
-            file.finishWrite(output)
-            savedTargetsCache = m
+            repo.saveSiteTargets(site.id, n)
+            targetNetworkCache = n
+            runCatching { java.io.File(sessionDir(), TargetNetworks.FILE).writeText(TargetNetworks.encodeLegacy(n)) }
+                .onFailure { DiagLog.e("CIBLE", "Copie du calage des cibles dans la session impossible", it) }
             true
         } catch (e: Exception) {
-            stream?.let { file.failWrite(it) }
-            DiagLog.e("CIBLE", "Impossible de sauvegarder le calage de ${t.id}", e)
+            DiagLog.e("CIBLE", "Impossible de sauvegarder $what", e)
             false
         }
     }
 
-    /** Une cible posée sur le plan (calibrage ou recalage manuel) : position enregistrée ; orientation gardée si elle n'a pas bougé. */
+    /**
+     * Une cible posée sur le plan (calibrage ou recalage manuel) : position enregistrée ; orientation gardée si elle n'a pas bougé.
+     * Une cible verrouillée du réseau (cotée, ou issue d'un ajustement) garde sa position de référence.
+     */
     private fun registerTarget(id: String, site: Enu) {
-        val old = savedTargets()[id]
-        val same = old != null && kotlin.math.hypot(old.e - site.e, old.n - site.n) < 0.3
-        saveTarget(SavedTarget(id, site.e, site.n, if (same) old!!.yawMapRad else null, if (same) old!!.rmsM else null))
+        saveNetwork(TargetNetworks.withTap(targetNetwork(), id, site.e, site.n, System.currentTimeMillis(), sessionId), "le calage de $id")
+    }
+
+    /**
+     * Cible visible dont la position est verrouillée dans le réseau du site : sa place sur le plan est connue, aucun point n'est à
+     * toucher sur la carte pour s'y caler (Session > Calibrer / Recaler).
+     */
+    fun lockedTargetReference(): ReferencePoint? {
+        if (simThread != null) return null
+        val t = ar.visibleTarget() ?: return null
+        val s = targetNetwork()[t.id]?.takeIf { it.locked } ?: return null
+        return ReferencePoint("Cible ${t.id}", Enu(s.e, s.n), source = "TARGET")
     }
 
     private fun axisYaw(a: app.lumisite.core.compute.V3): Double? =
@@ -835,9 +853,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             val id = app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource) ?: return@forEach
             val yl = targetAxisYaw[e.id] ?: return@forEach
             if ((sol.residualsM[e.id] ?: 9.0) > 0.5 || e.id in sol.rejected) return@forEach
-            val s = savedTargets()[id] ?: return@forEach
-            if (s.yawMapRad != null && (s.rmsM ?: 9.0) <= sol.rmsM) return@forEach
-            if (saveTarget(s.copy(yawMapRad = Angles.wrapPi(tr.rotationRad + yl), rmsM = sol.rmsM))) {
+            // Gardée seulement si elle est meilleure que celle déjà connue (TargetNetworks.withYaw), et si la cible est dans le réseau.
+            if (saveNetwork(TargetNetworks.withYaw(targetNetwork(), id, Angles.wrapPi(tr.rotationRad + yl), sol.rmsM, System.currentTimeMillis()), "l'orientation de $id")) {
                 DiagLog.i("CIBLE", "orientation de la cible $id sauvegardée (résidu %.2f m)".format(java.util.Locale.ROOT, sol.rmsM))
             }
         }
@@ -866,14 +883,44 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
     }
 
+    /**
+     * Calage sur deux cibles (début de session, reprise) : la cible [t] en vue et la dernière cible déjà prise dans le repère AR
+     * courant doivent être à la même distance l'une de l'autre dans l'AR et dans le réseau du site. Sinon l'une a été déplacée, ou
+     * mal placée sur le plan : message à afficher, et pas de calage automatique. Null si tout concorde (ou s'il n'y a rien à comparer).
+     */
+    private fun startPairProblem(t: app.lumisite.android.capture.ArTracker.TargetSeen, active: List<ControlPointEvent>): String? {
+        val net = targetNetwork()
+        val b = net[t.id] ?: return null
+        // Seulement une cible prise dans le MÊME repère AR : après une perte de suivi ou un saut, les positions AR d'avant ne se
+        // comparent plus à celles d'après (le nouveau point rouvre alors la fenêtre de calibrage, ControlPointPolicy).
+        val lastLoss = _state.value.events.asReversed().takeWhile { it !is TimeBaseAdded }
+            .firstOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs ?: Long.MIN_VALUE
+        val other = active.lastOrNull { e ->
+            e.t.monotonicNs > lastLoss && e.aimSession != null &&
+                app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { it != t.id && net[it] != null } == true
+        } ?: return null
+        val a = net[app.lumisite.core.compute.Targets.idOfAimSource(other.aimSource)!!]!!
+        val localA = anchorPoses[other.id]?.let { PoseGeometry.plane(it) } ?: other.aimSession!!.let { Vec2(it[0], -it[2]) }
+        val localB = Vec2(t.center.x, -t.center.z)
+        if (TargetNetworks.pairMismatchM(a, localA, b, localB) <= TargetNetworks.pairToleranceM(a, b)) return null
+        return "Cibles ${a.id} et ${b.id} : %.2f m mesurés, %.2f m dans le réseau du site. L'une a été déplacée ou mal placée : pas de calage automatique (Calibrer pour la replacer)."
+            .format(java.util.Locale.FRANCE, (localA - localB).norm(), (a.plan - b.plan).norm())
+    }
+
     private fun autoTargetFix() {
         val st = _state.value
         if (st.tracking != TrackingState.TRACKING || simThread != null) return
         val seg = activeSegment()
         val reopened = seg == null && needsReposition()
-        if (seg == null && !reopened) return
         val t = ar.visibleTarget(800) ?: return
         val site = registeredTargets()[t.id] ?: return
+        // 04/12 : session pas encore calée et cible connue (réseau du site) → calage automatique, comme à une reprise : plus rien à
+        // toucher sur la carte en début de session.
+        val fresh = seg == null && !reopened
+        // Une session neuve ne se cale seule que sur DEUX cibles du réseau (contrôle de leur distance, cap donné par leur ligne de base) :
+        // une feuille déplacée depuis la dernière visite ne peut pas la tromper. Un réseau d'une seule cible ne déclenche rien.
+        if (fresh && targetNetwork().targets.size < 2) return
+        val starting = reopened || fresh
         val pred = seg?.let { Aim.toSite(t.center, it.transform) }
         val dev = pred?.let { kotlin.math.hypot(it.e - site.e, it.n - site.n) } ?: 0.0
         val now = stamps.now().monotonicNs
@@ -883,9 +930,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val lostSince = seg != null && st.events.asReversed().takeWhile { it !is TimeBaseAdded }.any {
             it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > since
         }
-        val recovering = reopened || lostSince
+        val recovering = starting || lostSince
         val localYaw = axisYaw(t.xAxis)
-        val yawKnown = savedTargets()[t.id]?.yawMapRad != null && localYaw != null
+        val yawKnown = !fresh && savedTargets()[t.id]?.yawMapRad != null && localYaw != null
         // Terrain 03/12 : après une perte, si la cible est retrouvée à sa place avec l'ancien calage, le repère AR n'a pas bougé :
         // on garde le calage à plusieurs points (plus précis qu'un recalage sur une seule cible).
         if (lostSince && dev < FRAME_KEPT_M) {
@@ -895,9 +942,25 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             _state.update { it.copy(message = "Cible ${t.id} retrouvée à sa place : calage conservé.", aimCue = AimCue("Cible ${t.id} · calage confirmé", complete = true)) }
             return
         }
-        if (reopened && !yawKnown) {
-            _state.update { it.copy(message = "Cible ${t.id} reconnue. Recalez sur deux repères pour confirmer l’orientation.") }
-            return
+        // Reprise : une cible dont l'orientation est connue suffit. Session neuve, ou orientation inconnue : deux cibles différentes
+        // du site donnent le calage (04/12 ; avant, il fallait passer par « Recaler sur deux repères »).
+        if (starting) {
+            val active = activeControlEvents()
+            val waiting = "Cible ${t.id} reconnue · montrez une 2e cible du site, à plus de 2 m, pour finir le calage."
+            if (!yawKnown && active.any { app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }) {
+                // Déjà prise : on attend une AUTRE cible. Le message n'est affiché que si le réseau du site en connaît une autre.
+                if (st.message != waiting && targetNetwork().targets.any { it.id != t.id })
+                    _state.update { it.copy(message = waiting, aimCue = AimCue("Cible ${t.id} · montrez une 2e cible", complete = false)) }
+                return
+            }
+            startPairProblem(t, active)?.let { problem ->
+                if (now - (movedLogNs[t.id] ?: 0L) > 10_000_000_000L) {
+                    movedLogNs[t.id] = now
+                    DiagLog.i("CIBLE", "pas de calage automatique : $problem")
+                    _state.update { it.copy(message = problem) }
+                }
+                return
+            }
         }
         // Après une perte : un seul point repris sans orientation connue → la 2e cible vue (différente) donne l'orientation, quel que soit l'écart.
         val pending = seg != null && orientationPending() &&
@@ -930,6 +993,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), "RELOCALIZATION", LocalObservation(pose, ref), null, null,
             forcedCause = "cible ${t.id} revue", aimSession = aimed.p, aimSource = app.lumisite.core.compute.Targets.aimSource(t.id), independentControl = false)
         val why = when {
+            fresh -> "au début de la session"
             reopened -> "à la reprise de la visite"
             lostSince -> "après une perte de suivi"
             pending -> "2e cible, orientation confirmée"
@@ -937,9 +1001,18 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         record(e)
         localYaw?.let { targetAxisYaw[e.id] = it }
+        if (fresh) startPairIds += e.id
         ar.requestAnchor(e.id, aimed, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, seg, null, "recalage automatique sur la cible ${t.id}")
-        val resolved = activeSegment() ?: return
+        val resolved = activeSegment() ?: run {
+            // 1re cible d'un début de session ou d'une reprise, sans orientation connue : en attente de la 2e.
+            if (starting) {
+                DiagLog.i("CIBLE", "cible ${t.id} prise ($why), en attente d'une 2e cible pour le calage")
+                _state.update { it.copy(message = "Cible ${t.id} reconnue · montrez une 2e cible du site, à plus de 2 m, pour finir le calage.",
+                    aimCue = AimCue("Cible ${t.id} · montrez une 2e cible", complete = false)) }
+            }
+            return
+        }
         if (resolved.eventId == seg?.eventId) return
         targetFixNs[t.id] = now
         movedIds.clear()

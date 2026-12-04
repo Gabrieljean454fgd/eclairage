@@ -537,18 +537,21 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     onDone = { selectedSurvey = null; movingId = null })
             }
             val pickedTxt = picked?.let { val e = c.ltp.toEnu(it); "Point choisi : E %.2f, N %.2f m".format(e.e, e.n) } ?: "Touchez la carte pour choisir le point de référence."
+            // 04/12 : cible verrouillée du réseau du site en vue → sa place sur le plan est connue, rien à toucher sur la carte
+            // (Calibrer et Recaler seulement : un relevé en position manuelle garde le point touché).
+            val controlRef: (String) -> ReferencePoint? = { label -> c.lockedTargetReference() ?: refPoint(label) }
             when (mode) {
                 Mode.CALIBRATE -> {
                     if (recal2) Recal2Panel(c, prevReperes, recal2Order, recal2Done) { recal2 = false; c.recal2Reset() }
                     else {
-                        CalibratePanel(c, pickedTxt, ::refPoint)
+                        CalibratePanel(c, pickedTxt, controlRef)
                         st.calibMark?.let { k -> Text("Repère posé sur le plan (orange) — ${k.label} : téléphone en E %.2f, N %.2f m".format(k.site.e, k.site.n) +
                             (k.headingDeg?.let { " ; caméra vers %.0f° (depuis le nord)".format(it) } ?: ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_calibrer_repere")) }
                     }
                 }
                 Mode.RELOCALIZE -> {
                     val est = st.currentSite
-                    RelocPanel(c, pickedTxt, ::refPoint) { Text(when {
+                    RelocPanel(c, pickedTxt, controlRef) { Text(when {
                         relocTarget == null -> "Touchez la carte au point où vous êtes : le décalage s'affichera avant de valider."
                         est == null -> "Décalage inconnu : suivi AR ou calibration manquant."
                         else -> "Décalage à corriger (orange) : %.2f m (E %+.2f m, N %+.2f m)".format(kotlin.math.hypot(relocTarget.e - est.e, relocTarget.n - est.n), relocTarget.e - est.e, relocTarget.n - est.n)
@@ -747,6 +750,11 @@ private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String
     }, modifier = Modifier.fillMaxWidth().testTag("session_calibrer_valider_la_calibration")) { Text("Valider le point ${rows.size + 1}") }
     Text("Calibrage multi-points : touchez sur la carte le point où vous êtes, validez ; 1er point avec le cap de visée, puis 2e, 3e… point.", style = MaterialTheme.typography.labelLarge)
     Text(pickedTxt, style = MaterialTheme.typography.bodySmall)
+    // 04/12 : rappel du réseau de cibles du site (seulement si le site a des cibles connues : la mise en page ne change pas sinon).
+    c.targetNetwork().takeIf { it.targets.isNotEmpty() }?.let { n ->
+        Text("Réseau de cibles du site : ${n.targets.size} cible(s), ${n.lockedCount} verrouillée(s). Montrez une cible connue : le calage se fait seul, sans toucher la carte.",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("session_calibrer_reseau_cibles"))
+    }
     TiltText(c)
     if (rows.isEmpty()) {
         OutlinedTextField(heading, { heading = it }, label = { Text("Cap de visée du 1er point (°)") }, modifier = Modifier.testTag("session_calibrer_cap_de_visee"))

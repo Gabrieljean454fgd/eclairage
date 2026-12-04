@@ -489,9 +489,15 @@ class ArTracker(
         }
         val world = result?.resultPoints.orEmpty().take(3).mapNotNull { p -> hitAtImagePixel(frame, p.x * step, p.y * step) }
         val pose = if (world.size == 3) app.lumisite.core.compute.Targets.pose(world[0], world[1], world[2]) else null
+        // 04/12 : position de la cible par le calcul (PlanarPose), en OBSERVATION seulement — journalisée à côté de celle que donne
+        // hitTest, pour être validée sur le terrain avant de servir au calage. Elle ne dépend pas des surfaces détectées par ARCore.
+        val computed = runCatching { computedTarget(frame, result?.resultPoints.orEmpty(), step) }.getOrNull()
         if (pose == null) {
-            if (targetRead.value?.phase != TargetPhase.WAITING_FOR_GEOMETRY || targetRead.value?.id != id)
+            if (targetRead.value?.phase != TargetPhase.WAITING_FOR_GEOMETRY || targetRead.value?.id != id) {
                 DiagLog.i("CIBLE", "QR $id lu, géométrie 3D indisponible")
+                computed?.let { c -> DiagLog.i("CIBLE", "cible $id par le calcul (sans géométrie ARCore) : centre (%.2f, %.2f, %.2f) à %.2f m de la caméra, lecture %.1f px"
+                    .format(java.util.Locale.ROOT, c.center.x, c.center.y, c.center.z, c.distanceM, c.reprojectionPx)) }
+            }
             targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY)
             return
         }
@@ -502,7 +508,30 @@ class ArTracker(
         if (nowMs - lastTargetLogMs > 3_000) {
             lastTargetLogMs = nowMs
             DiagLog.i("CIBLE", "cible $id vue : centre (%.2f, %.2f, %.2f) côté %.2f m".format(java.util.Locale.ROOT, center.x, center.y, center.z, pose.sizeM))
+            computed?.let { c -> DiagLog.i("CIBLE", "cible $id par le calcul : centre (%.2f, %.2f, %.2f) à %.2f m de la caméra, écart au point projeté %.2f m, lecture %.1f px"
+                .format(java.util.Locale.ROOT, c.center.x, c.center.y, c.center.z, c.distanceM, c.center.distanceTo(center), c.reprojectionPx)) }
         }
+    }
+
+    /** Centre de la cible dans le repère de session, calculé depuis l'image ; distance à la caméra et écart de lecture en pixels. */
+    private class ComputedTarget(val center: V3, val distanceM: Double, val reprojectionPx: Double)
+
+    /**
+     * Les quatre points du QR rendus par ZXing (bas-gauche, haut-gauche, haut-droite, motif d'alignement), en pixels de l'image CPU
+     * une fois multipliés par [step], les intrinsèques de cette image et la pose physique de la caméra donnent le centre du QR
+     * dans le repère de session. Null sans motif d'alignement (QR trop petit ou trop incliné) ou si le calcul échoue.
+     */
+    private fun computedTarget(frame: Frame, points: Array<out com.google.zxing.ResultPoint>, step: Int): ComputedTarget? {
+        if (points.size < 4) return null
+        val cam = frame.camera
+        val intr = cam.imageIntrinsics
+        val f = intr.focalLength; val c = intr.principalPoint
+        val k = app.lumisite.core.compute.PlanarPose.Intrinsics(f[0].toDouble(), f[1].toDouble(), c[0].toDouble(), c[1].toDouble())
+        val img = points.take(4).map { (it.x * step).toDouble() to (it.y * step).toDouble() }
+        val p = app.lumisite.core.compute.PlanarPose.solve(app.lumisite.core.compute.PlanarPose.Sheet.qrPoints, img, k) ?: return null
+        val local = app.lumisite.core.compute.PlanarPose.toArCamera(p.center)
+        val w = cam.pose.transformPoint(floatArrayOf(local.x.toFloat(), local.y.toFloat(), local.z.toFloat()))
+        return ComputedTarget(V3(w[0].toDouble(), w[1].toDouble(), w[2].toDouble()), p.distanceM, p.reprojectionPx)
     }
 
     /** Pixel de l'image CPU → vue → hitTest ARCore (plan ou point de profondeur) ; null si rien n'est touché. */

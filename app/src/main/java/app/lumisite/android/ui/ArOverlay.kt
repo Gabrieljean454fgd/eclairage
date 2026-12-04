@@ -83,8 +83,10 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
         aimCue != null -> aimCue.text to aimCue.complete
         read?.phase == ArTracker.TargetPhase.WAITING_FOR_GEOMETRY -> "QR ${read.id} lu · Visez la cible de face" to false
         read?.phase == ArTracker.TargetPhase.STABILIZING -> "Cible ${read.id} · Gardez la visée" to false
-        target != null && target.id in c.registeredTargets() ->
-            "Cible ${target.id} localisée" + (if (c.savedTargets()[target.id]?.yawMapRad != null) " · orientation sauvegardée" else " · orientation à confirmer (calez sur 2 cibles)") to true
+        // 04/12 : session calée → écart en direct entre la place connue de la cible et l'endroit où le calage la voit (vert sous 10 cm).
+        target != null && target.id in c.registeredTargets() -> c.targetDeviationM(target)?.let { d ->
+            "Cible ${target.id} · à %.0f cm de sa place".format(d * 100) to (d <= 0.10)
+        } ?: ("Cible ${target.id} localisée" + (if (c.savedTargets()[target.id]?.yawMapRad != null) " · orientation sauvegardée" else " · orientation à confirmer (calez sur 2 cibles)") to true)
         target != null -> "Cible ${target.id} vue · Calibrer : touchez sa place sur le plan" to true
         c.positionUncertain() -> "Position à recaler · montrez une cible (ou Recaler)" to false
         aim == AimResult.Grazing -> "Visée rasante · Inclinez" to false

@@ -169,4 +169,13 @@ object TargetNetworks {
         abs((localA - localB).norm() - (a.plan - b.plan).norm())
 
     fun pairToleranceM(a: SiteTarget, b: SiteTarget): Double = if (a.locked && b.locked) PAIR_TOLERANCE_LOCKED_M else PAIR_TOLERANCE_TAP_M
+
+    /** Écart (m) à partir duquel une cible verrouillée revue recale la position : sa place est sûre, on vise les 10 cm. */
+    const val RECAL_LOCKED_M = 0.10
+
+    /**
+     * Écart (m) entre la place connue d'une cible et l'endroit où le calage courant la voit, au-delà duquel on recale sur elle :
+     * [RECAL_LOCKED_M] pour une cible verrouillée, [tapThresholdM] (25 cm) pour un point touché, imprécis par nature.
+     */
+    fun recalThresholdM(t: SiteTarget?, tapThresholdM: Double): Double = if (t != null && t.locked) RECAL_LOCKED_M else tapThresholdM
 }

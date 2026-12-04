@@ -149,6 +149,12 @@ class TargetNetworkTest {
         assertEquals(TargetNetworks.PAIR_TOLERANCE_TAP_M, TargetNetworks.pairToleranceM(c01, c06))
     }
 
+    @Test fun lockedTargetsRecalFromTenCentimetres() {
+        assertEquals(0.10, TargetNetworks.recalThresholdM(c01.copy(locked = true), 0.25))
+        assertEquals(0.25, TargetNetworks.recalThresholdM(c01, 0.25))
+        assertEquals(0.25, TargetNetworks.recalThresholdM(null, 0.25))
+    }
+
     @Test fun aMovedTargetIsBeyondEveryTolerance() {
         // C06 réutilisée dans une autre pièce : 9,5 m mesurés contre 2,3 m dans le réseau
         val d = TargetNetworks.pairMismatchM(c01, Vec2(0.0, 0.0), c06, Vec2(9.5, 0.0))

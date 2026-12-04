@@ -907,6 +907,17 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             .format(java.util.Locale.FRANCE, (localA - localB).norm(), (a.plan - b.plan).norm())
     }
 
+    /**
+     * Contrôle en direct de la précision : écart (m) entre la place connue d'une cible en vue et l'endroit où le calage courant la
+     * voit. Null tant que la session n'est pas calée ou que la cible est inconnue.
+     */
+    fun targetDeviationM(t: app.lumisite.android.capture.ArTracker.TargetSeen): Double? {
+        val seg = activeSegment() ?: return null
+        val site = registeredTargets()[t.id] ?: return null
+        val p = Aim.toSite(t.center, seg.transform)
+        return kotlin.math.hypot(p.e - site.e, p.n - site.n)
+    }
+
     private fun autoTargetFix() {
         val st = _state.value
         if (st.tracking != TrackingState.TRACKING || simThread != null) return
@@ -984,7 +995,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             }
             return
         }
-        if (!forced && dev < app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M) return
+        // 04/12 : une cible verrouillée du réseau (place sûre) recale dès 10 cm d'écart ; un point touché, à partir de 25 cm.
+        if (!forced && dev < TargetNetworks.recalThresholdM(targetNetwork()[t.id], app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M)) return
         val pose = trackedPose() ?: return
         // Terrain 02/12 : un seul point (et un seul drapeau) par cible : le nouveau remplace tous les anciens de cette cible.
         removeTargetPoints(t.id)

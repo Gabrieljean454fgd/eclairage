@@ -30,6 +30,7 @@ import app.lumisite.core.export.ResumableManifest
 import app.lumisite.android.ExportWorker
 import app.lumisite.core.export.SessionManifest
 import app.lumisite.core.journal.LumiJson
+import app.lumisite.core.journal.Segments
 import app.lumisite.core.journal.Streams
 import app.lumisite.core.model.SessionHeader
 import app.lumisite.core.model.Site
@@ -66,6 +67,22 @@ class Repository(private val ctx: Context) {
         .sortedByDescending { it.createdUtcMs }
 
     fun site(id: String): Site? = sites().firstOrNull { it.id == id }
+
+    /**
+     * Accueil (05/12) : le relevé sur lequel on a travaillé en dernier est en haut, sans date affichée. La date retenue est celle
+     * de la dernière écriture du journal d'une de ses sessions ; un relevé sans session garde sa date de création.
+     */
+    fun sitesByLastWork(): List<Site> {
+        val last = HashMap<String, Long>()
+        sessionsDir.listFiles().orEmpty().forEach { d ->
+            val h = File(d, Streams.HEADER).takeIf { it.exists() }
+                ?.let { runCatching { LumiJson.decodeFromString(SessionHeader.serializer(), it.readText()) }.getOrNull() } ?: return@forEach
+            val written = (File(d, Segments.DIR).listFiles { f -> f.name.startsWith("events.") }.orEmpty().toList() + File(d, Streams.EVENTS))
+                .maxOfOrNull { it.lastModified() } ?: 0L
+            last.merge(h.siteId, maxOf(h.createdUtcMs, written), ::maxOf)
+        }
+        return sites().sortedByDescending { maxOf(it.createdUtcMs, last[it.id] ?: 0L) }
+    }
 
     fun sessionDir(sessionId: String) = File(sessionsDir, sessionId)
 

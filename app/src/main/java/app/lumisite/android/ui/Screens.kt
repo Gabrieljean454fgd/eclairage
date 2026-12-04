@@ -100,7 +100,7 @@ internal fun placeName(full: String): String {
 
 @Composable
 fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSettings: () -> Unit = {}, onSync: () -> Unit = {}) {
-    val sites = remember { repo.sites() }
+    val sites = remember { repo.sitesByLastWork() }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     // build 199 point 1e: badge showing the Nearby synchro still runs after leaving Accueil > Sync.

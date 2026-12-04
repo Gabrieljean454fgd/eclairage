@@ -55,5 +55,12 @@ name: "Scénario 1.4 — Réglages, Stockage, Réimporter"
     visible: { id: "reglages_stockage_resultat" }
     timeout: 900000
 - assertVisible: ".*réimportée.*"
+# 04/12 (3e passe) : « Retour » est en haut de l'écran, sorti de la vue quand on a fait monter « Réimporter ».
+- repeat:
+    while: { notVisible: { id: "reglages_retour" } }
+    times: 6
+    commands:
+      - swipe: { start: "50%, 40%", end: "50%, 70%", duration: 500 }
+- swipe: { start: "50%, 40%", end: "50%, 70%", duration: 500 }
 - tapOn: { id: "reglages_retour" }
 - assertVisible: "Maestro bureau"

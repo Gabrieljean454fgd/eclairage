@@ -99,7 +99,9 @@ name: "Calibrage recaler quand meme"
       - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 # Marge : le bouton doit être entièrement sous la carte, sinon l'appui tombe sur la carte.
 - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-- tapOn: { point: "30%,50%" }
+# 04/12 (3e passe) : la carte est entre 60 % et 74 % de la hauteur ; « 30%,50% » tombait sur le bloc caméra. On touche
+# un point libre de la carte, à gauche de la croix (ni bouton, ni marqueur).
+- tapOn: { id: "session_carte", point: "40%,75%" }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 - extendedWaitUntil:
     visible: ".*Correspondance contradictoire.*"

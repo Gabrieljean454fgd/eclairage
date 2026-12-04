@@ -8,6 +8,9 @@ name: Session carte cadastre IGN
 - runFlow: scenario1_1_creer_releve.yaml
 # Cas 1 : fond OSM standard
 - assertVisible: "Fond : OSM standard"
+# 04/12 (3e passe) : sur l'écran 1080 px la carte de la session ne fait que 340 px de haut et « Centrer / Suivre »
+# recouvre « Fond : … » : l'appui au centre du bouton basculait le suivi. En plein écran les boutons sont séparés.
+- tapOn: { id: "session_carte_plein_ecran" }
 - tapOn: { id: "carte_fond" }
 - tapOn: "Cadastre IGN \\(Parcellaire Express\\) par-dessus"
 - assertVisible: { id: "carte_attribution_cadastre" }

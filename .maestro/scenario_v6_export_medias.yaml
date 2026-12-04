@@ -92,20 +92,9 @@ name: "Export medias photo wav sidecar"
 - assertVisible: { id: "session_terminer_la_session" }
 - runFlow: maj/v6_calibrer_2_points.yaml
 - tapOn: { id: "session_releve" }
-# build 244 : Éclairage est la 1re famille du sélecteur (visible sans défiler) ; le type n'a pas besoin d'être Sonorisation.
-- tapOn: { id: "session_releve_categorie_ECLAIRAGE" }
-- repeat:
-    while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
-    times: 8
-    commands:
-      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
-- tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
-- repeat:
-    while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
-    times: 8
-    commands:
-      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
-- swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
+# 04/12 (3e passe) : « Enregistrer le relevé » est en haut du panneau et le sélecteur commence sous son bord ;
+# le sous-parcours choisit Éclairage › Downlight puis revient en haut (voir commun/releve_choisir_downlight.yaml).
+- runFlow: commun/releve_choisir_downlight.yaml
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 # Appareil photo externe : AOSP (émulateur) ou Google Camera (Pixel). Déclencheur puis validation.
 - extendedWaitUntil:

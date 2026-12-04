@@ -10,30 +10,11 @@ name: "Releve apres calibrage"
     while: { notVisible: "(Position estimée|Position du téléphone) \\(repère site\\).*" }
     times: 10
     commands:
-      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: "(Position estimée|Position du téléphone) \\(repère site\\).*"
-- repeat:
-    while: { notVisible: { id: "session_releve_categorie_ECLAIRAGE" } }
-    times: 10
-    commands:
-      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-# Le haut du panneau défile sous la carte : deux glissements de plus pour amener la puce dans la partie visible du panneau.
-# build 244 : Éclairage est la 1re famille du sélecteur ; le type n'a pas besoin d'être Sonorisation.
-- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-- tapOn: { id: "session_releve_categorie_ECLAIRAGE" }
-- repeat:
-    while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
-    times: 8
-    commands:
-      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
-- tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
-- repeat:
-    while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
-    times: 8
-    commands:
-      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
-- swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
+# 04/12 (3e passe) : « Enregistrer le relevé » est en haut du panneau et le sélecteur commence sous son bord ;
+# le sous-parcours choisit Éclairage › Downlight puis revient en haut (voir commun/releve_choisir_downlight.yaml).
+- runFlow: ../commun/releve_choisir_downlight.yaml
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 - waitForAnimationToEnd
 - runFlow:

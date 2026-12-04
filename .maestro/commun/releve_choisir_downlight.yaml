@@ -1,0 +1,31 @@
+# Sous-parcours : Session > « Relevé », choisir Éclairage › Downlight, puis revenir en haut du panneau.
+# 04/12 (3e passe), disposition du panneau Relevé : « Enregistrer le relevé » est EN HAUT, puis le texte du catalogue, le
+# champ de recherche, les familles (ou « ‹ Familles » et les types), le détail, le commentaire et la case « Position
+# manuelle » tout en bas. Sur l'écran 1080 x 2400 de la CI le sélecteur commence sous le bord du panneau.
+# Les boucles attendent le LIBELLÉ de la puce (enfant texte, découpé exactement) : une puce dont seul le bord dépasse
+# est « visible » pour Maestro, mais l'appui au centre de son cadre tombe dans la marge.
+appId: app.lumisite.android
+---
+- runFlow: panneau_haut.yaml
+- swipe: { start: "50%,76%", end: "50%,62%", duration: 600 }
+# Le sélecteur est resté dans une famille (2e relevé) : « ‹ Familles » ramène à la liste ; la rangée « Récents » qui
+# apparaît alors pousse les familles vers le bas, d'où le petit balayage.
+- runFlow:
+    when:
+      visible: { id: "session_releve_retour_familles" }
+    commands:
+      - tapOn: { id: "session_releve_retour_familles" }
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 600 }
+- repeat:
+    while: { notVisible: { text: ".+", childOf: { id: "session_releve_categorie_ECLAIRAGE" } } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- tapOn: { id: "session_releve_categorie_ECLAIRAGE" }
+- repeat:
+    while: { notVisible: { text: ".+", childOf: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
+- runFlow: panneau_haut.yaml

@@ -1,0 +1,11 @@
+# Sous-parcours : ramène le panneau de la session tout en haut (rangée « ← Retour | Replier le panneau »).
+# Le balayage de plus, après la boucle, amène la rangée entièrement sous la carte : les boutons du haut du panneau
+# (« Enregistrer le relevé », « Valider le point N ») sont alors à leur place habituelle, en pleine vue.
+appId: app.lumisite.android
+---
+- repeat:
+    while: { notVisible: { id: "session_panneau_replier" } }
+    times: 14
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }

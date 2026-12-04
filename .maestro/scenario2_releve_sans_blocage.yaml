@@ -92,6 +92,9 @@ name: "Scénario 2 — Un petit relevé sans blocage"
     visible: { id: "site_nouvelle_session_terrain" }
     timeout: 30000
 - tapOn: { id: "site_nouvelle_session_terrain" }
+# 04/12 (3e passe) : la position est refusée au lancement ; à l'ouverture de la session Android repose la question
+# (2e demande : bouton « Don't allow » d'identifiant permission_deny_and_dont_ask_again_button). On refuse encore.
+- tapOn: { id: ".*:id/permission_deny(_and_dont_ask_again)?_button", optional: true }
 - assertVisible: { id: "session_carte_source" }
 - tapOn: { id: "session_annoter" }
 - tapOn: { id: "session_annoter_polygon" }

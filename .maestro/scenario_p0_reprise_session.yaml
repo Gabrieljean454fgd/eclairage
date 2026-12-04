@@ -93,13 +93,14 @@ name: "Session reprise donnees affichees"
 - assertVisible: { id: "session_terminer_la_session" }
 # Calibrage 1 point (cap 0°).
 - tapOn: { id: "session_calibrer" }
-# 9cd8e6f : la croix n'existe plus hors calibrage ; toucher le centre de la carte place le même point.
-- tapOn: { id: "session_carte" }
+# 04/12 (3e passe) : en mode Calibrer on reprend « Point à la croix ». Le centre de la carte est occupé par le
+# marqueur « Origine du site », qui garde l'appui pour lui (bulle) : aucun point n'était choisi.
+- tapOn: { id: "session_point_a_la_croix" }
 - repeat:
     while: { notVisible: { id: "session_calibrer_cap_de_visee" } }
     times: 8
     commands:
-      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard
@@ -126,39 +127,9 @@ name: "Session reprise donnees affichees"
 - repeat:
     times: 2
     commands:
-      # On remonte d'abord le panneau en haut (le champ recherche est le 1er élément du sélecteur),
-      # sinon « ‹ Familles » et les puces de familles restent hors écran après le défilement précédent.
-      - repeat:
-          while: { notVisible: { id: "session_releve_recherche" } }
-          times: 10
-          commands:
-            - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-      # 2e passage : le sélecteur est resté dans la famille ouverte → « ‹ Familles » ramène à la liste.
-      - runFlow:
-          when:
-            visible: { id: "session_releve_retour_familles" }
-          commands:
-            - tapOn: { id: "session_releve_retour_familles" }
-      - repeat:
-          while: { notVisible: { id: "session_releve_categorie_ECLAIRAGE" } }
-          times: 6
-          commands:
-            - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
-      - tapOn: { id: "session_releve_categorie_ECLAIRAGE" }
-      - repeat:
-          while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
-          times: 8
-          commands:
-            - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
-      - tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
-      - repeat:
-          while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
-          times: 8
-          commands:
-            - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
-      # Le bouton est en bas du panneau, sous le dernier message : on le remonte entièrement avant l'appui au centre.
-      - swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
-      - swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
+      # 04/12 (3e passe) : « Enregistrer le relevé » est en haut du panneau et le sélecteur commence sous son bord ;
+      # le sous-parcours choisit Éclairage › Downlight puis revient en haut (voir commun/releve_choisir_downlight.yaml).
+      - runFlow: commun/releve_choisir_downlight.yaml
       - tapOn: { id: "session_releve_enregistrer_le_releve" }
       - waitForAnimationToEnd
       # Photo automatique : l'appli photo externe passe au premier plan ; Retour la ferme (jamais quand LumiSite est visible).

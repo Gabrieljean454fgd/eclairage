@@ -90,14 +90,15 @@ name: "Calibrage meme point carte refuse"
 - tapOn: { id: "site_nouvelle_session_terrain" }
 - assertVisible: { id: "session_terminer_la_session" }
 - tapOn: { id: "session_calibrer" }
-# 9cd8e6f : la croix n'existe plus hors calibrage ; toucher le centre de la carte place le même point.
-- tapOn: { id: "session_carte" }
+# 04/12 (3e passe) : en mode Calibrer on reprend « Point à la croix ». Le centre de la carte est occupé par le
+# marqueur « Origine du site », qui garde l'appui pour lui (bulle) : aucun point n'était choisi.
+- tapOn: { id: "session_point_a_la_croix" }
 # Cap de visée du 1er point (sans lui, un seul point ne donne pas de transformation : retour test Pixel du 09/11).
 - repeat:
     while: { notVisible: { id: "session_calibrer_cap_de_visee" } }
     times: 8
     commands:
-      - swipe: { start: "50%,80%", end: "50%,68%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard

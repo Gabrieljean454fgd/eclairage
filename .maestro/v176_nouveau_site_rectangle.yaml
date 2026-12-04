@@ -84,13 +84,14 @@ name: "v176a-bis Nouveau site rectangles"
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_tracer_le_rectangle" }
 - assertVisible: "Tracer rectangle : actif"
-# Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 (3e passe) : on ne descend plus jusqu'à « Créer ». Avec les données OSM, la liste des bâtiments sélectionnés
+# allonge le formulaire et l'aide du tracé sortait de l'écran. On s'arrête dès que le libellé « URL du service OSM… »
+# est en vue : l'aide, « Rectangles : N » et la ligne du rectangle sélectionné sont juste au-dessus.
 - repeat:
-    while: { notVisible: { id: "nouveau_site_creer" } }
+    while: { notVisible: { text: ".+", childOf: { id: "nouveau_site_api_osm_v0_6" } } }
     times: 12
     commands:
-      - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
-- swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
+      - swipe: { start: "50%, 90%", end: "50%, 82%", duration: 500 }
 - assertVisible: { id: "nouveau_site_aide_rectangle" }
 # Rectangle 1 puis rectangle 2 (un doigt sur la carte, en haut de l'écran).
 - swipe: { start: "12%, 18%", end: "38%, 28%", duration: 1200 }
@@ -109,16 +110,17 @@ name: "v176a-bis Nouveau site rectangles"
     times: 12
     commands:
       - swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
-- swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
+- swipe: { start: "50%, 66%", end: "50%, 72%", duration: 500 }
 - tapOn: { id: "nouveau_site_tracer_le_rectangle" }
 - assertVisible: "Tracer rectangle"
-# Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 (3e passe) : on ne descend plus jusqu'à « Créer ». Avec les données OSM, la liste des bâtiments sélectionnés
+# allonge le formulaire et « Rectangles : N » sortait de l'écran. On s'arrête dès que le libellé « URL du service OSM… »
+# est en vue : l'aide, « Rectangles : N » et la ligne du rectangle sélectionné sont juste au-dessus.
 - repeat:
-    while: { notVisible: { id: "nouveau_site_creer" } }
+    while: { notVisible: { text: ".+", childOf: { id: "nouveau_site_api_osm_v0_6" } } }
     times: 12
     commands:
-      - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
-- swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
+      - swipe: { start: "50%, 90%", end: "50%, 82%", duration: 500 }
 - assertNotVisible: { id: "nouveau_site_aide_rectangle" }
 - swipe: { start: "50%, 38%", end: "50%, 31%", duration: 1200 }
 - assertVisible: { id: "nouveau_site_rectangles", text: "Rectangles : 2, .*" }
@@ -129,20 +131,27 @@ name: "v176a-bis Nouveau site rectangles"
     times: 12
     commands:
       - swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
-- swipe: { start: "50%, 66%", end: "50%, 78%", duration: 500 }
+- swipe: { start: "50%, 66%", end: "50%, 72%", duration: 500 }
 - tapOn: { id: "nouveau_site_tracer_le_rectangle" }
 - assertVisible: "Tracer rectangle : actif"
-# Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 (3e passe) : on ne descend plus jusqu'à « Créer ». Avec les données OSM, la liste des bâtiments sélectionnés
+# allonge le formulaire et « Rectangles : N » sortait de l'écran. On s'arrête dès que le libellé « URL du service OSM… »
+# est en vue : l'aide, « Rectangles : N » et la ligne du rectangle sélectionné sont juste au-dessus.
 - repeat:
-    while: { notVisible: { id: "nouveau_site_creer" } }
+    while: { notVisible: { text: ".+", childOf: { id: "nouveau_site_api_osm_v0_6" } } }
     times: 12
     commands:
-      - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
-- swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
+      - swipe: { start: "50%, 90%", end: "50%, 82%", duration: 500 }
 - swipe: { start: "30%, 32%", end: "50%, 39%", duration: 1200 }
 - extendedWaitUntil:
     visible: { id: "nouveau_site_rectangles", text: "Rectangles : 3, .*" }
     timeout: 5000
+# 04/12 (3e passe) : la ligne du rectangle sélectionné et « Supprimer » viennent de s'ajouter ; même repère.
+- repeat:
+    while: { notVisible: { text: ".+", childOf: { id: "nouveau_site_api_osm_v0_6" } } }
+    times: 8
+    commands:
+      - swipe: { start: "50%, 90%", end: "50%, 82%", duration: 500 }
 - assertVisible: { id: "nouveau_site_rectangle_selection", text: "Rectangle 3 sélectionné : .*" }
 - copyTextFrom: { id: "nouveau_site_rectangle_selection" }
 - swipe: { start: "50%, 39%", end: "62%, 42%", duration: 1200 }

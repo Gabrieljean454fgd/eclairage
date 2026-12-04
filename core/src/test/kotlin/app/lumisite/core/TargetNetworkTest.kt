@@ -134,6 +134,21 @@ class TargetNetworkTest {
         assertEquals(n, TargetNetworks.decode(TargetNetworks.encode(n)))
     }
 
+    @Test fun networkWrittenByThePcScriptIsImportable() {
+        // Sortie de reseau_cibles.py --ecrire (ajustement en bloc sur le PC) : pas de siteId, origine du site, cibles verrouillées.
+        val n = TargetNetworks.decode("""{"version": 1, "updatedUtcMs": 1796367218095, "origin": "ajustement en bloc du 04/12/2026 (4 cibles, cohérence 1 cm)",
+            "originLat": 43.586898, "originLon": 1.442024,
+            "targets": [{"id": "C01", "e": -18.286, "n": 4.166, "source": "ADJUSTED", "locked": true, "updatedUtcMs": 1796367218095, "note": "écart AR max 0.01 m"},
+                        {"id": "C06", "e": -16.23, "n": 5.05, "source": "MEASURED", "locked": true, "updatedUtcMs": 1796367218095}]}""")
+        assertTrue(TargetNetworks.problems(n).isEmpty())
+        assertNull(n.siteId); assertEquals(2, n.lockedCount)
+        assertEquals(0.0, TargetNetworks.originOffsetM(n, 43.586898, 1.442024)!!, 1e-6)
+        val m = TargetNetworks.merge(net(c01, c06), n, now, "import reseau.json")
+        assertEquals(listOf("C01", "C06"), m.replaced)
+        assertEquals(0.40, m.network["C01"]!!.yawMapRad)   // orientation déjà apprise gardée : la cible n'a pas changé de place
+        assertEquals(TargetNetworks.SOURCE_MEASURED, m.network["C06"]!!.source)
+    }
+
     @Test fun problemsOfAnImportedFile() {
         assertTrue(TargetNetworks.problems(net(c01, c06)).isEmpty())
         val bad = net(SiteTarget("c 1", 0.0, 0.0), SiteTarget("C02", Double.NaN, 0.0), SiteTarget("C03", 0.0, 2e6), SiteTarget("C04", 0.0, 0.0), SiteTarget("C04", 1.0, 0.0),

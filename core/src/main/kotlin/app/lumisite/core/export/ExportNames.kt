@@ -10,6 +10,14 @@ import java.time.format.DateTimeFormatter
  */
 object ExportNames {
     private val FMT = DateTimeFormatter.ofPattern("MM-dd_HH'h'mm'm'ss's'")
+    private val PACKAGE = Regex("""^LumiSite_.*(_projet|_captation|_synchro_\d{8}-\d{6})\.zip$""")
+
+    /**
+     * ZIP de projet ou de captation (« Exporter », « Tout exporter »), y compris l'ancien nom « …_synchro_AAAAMMJJ-HHMMSS.zip ».
+     * Leur copie privée ne sert qu'au partage qui suit l'export et peut être supprimée ensuite (04/12 : 22 Go de ces copies
+     * avaient rempli le Pixel 7). Les exports de visite (« …_visite-3751.zip »), gérés à part, ne sont pas concernés.
+     */
+    fun isPackageZip(name: String): Boolean = PACKAGE.matches(name)
 
     /** « 12-02_16h11m04s » (mois-jour_heure h minute m seconde s). */
     fun stamp(utcMs: Long, zone: ZoneId = ZoneId.systemDefault()): String = FMT.format(Instant.ofEpochMilli(utcMs).atZone(zone))

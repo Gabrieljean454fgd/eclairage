@@ -40,8 +40,6 @@ import java.util.Locale
 /** Local-only storage: everything lives under the app private files dir, no network needed. */
 /** Âge minimal d'un ZIP d'export privé avant son nettoyage automatique (le partage qui suit l'export en a besoin). */
 const val EXPORT_KEEP_MS = 3_600_000L
-/** ZIP de projet, de captation, ou ancien nom « …_synchro_AAAAMMJJ-HHMMSS.zip ». */
-private val STALE_ZIP = Regex("""(_projet|_captation|_synchro_\d{8}-\d{6})\.zip$""")
 
 class Repository(private val ctx: Context) {
     private val root = ctx.filesDir
@@ -153,7 +151,7 @@ class Repository(private val ctx: Context) {
         val before = System.currentTimeMillis() - minAgeMs
         return exportsDir.listFiles().orEmpty().filter { f ->
             f.lastModified() < before && (
-                (f.isFile && f.name.startsWith("LumiSite_") && STALE_ZIP.containsMatchIn(f.name)) ||
+                (f.isFile && app.lumisite.core.export.ExportNames.isPackageZip(f.name)) ||
                     (f.isDirectory && (f.name.startsWith("project_") || f.name.startsWith("synchro_"))))
         }
     }

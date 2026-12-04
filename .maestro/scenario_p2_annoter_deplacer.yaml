@@ -1,6 +1,8 @@
 # Session > Relevé : un objet posé en position manuelle au centre de la carte (« Point à la croix »), puis
 # Session > Annoter : sélection directe de l'objet en le touchant sur la carte, Session > Annoter > objet > « Déplacer »,
 # glisser au doigt (la carte ne bouge pas), « Valider le déplacement » ; les coordonnées affichées ont changé.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: Session annoter selection directe et deplacement
 ---
@@ -14,7 +16,7 @@ name: Session annoter selection directe et deplacement
     while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
 # Sans suivi AR (émulateur), « Position manuelle » est déjà cochée. Le panneau défile par glissement (au centre, on déplacerait la carte).
 # Le panneau du bas défile jusqu'au bouton (la longueur de la grille des familles varie).
@@ -22,11 +24,11 @@ name: Session annoter selection directe et deplacement
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - assertVisible: { id: "session_releve_checkbox", checked: true }
-- swipe: { start: "50%,74%", end: "50%,56%", duration: 600 }
-- swipe: { start: "50%,74%", end: "50%,56%", duration: 600 }
-- swipe: { start: "50%,74%", end: "50%,56%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 # Session > Relevé > photo automatique (activée par défaut) : l'appareil photo s'ouvre, retour sans photo, « Passer ».
 - back

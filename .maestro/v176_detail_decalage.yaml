@@ -1,5 +1,7 @@
 # v176a A4 : Relevé > Détails > croix « Ajuster la position (10 cm / 50 cm) » : ↑ augmente N de 0,10 m, valeur visible ;
 # en 50 cm, → augmente E de 0,50 m. Les détails restent ouverts après chaque appui.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: "v176a Detail croix de decalage"
 ---
@@ -9,7 +11,7 @@ name: "v176a Detail croix de decalage"
     while: { notVisible: { id: "session_objet_bas" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: "Ajuster la position \\(10 cm / 50 cm\\)"
 - copyTextFrom: { id: "session_objet_decalage_valeur" }
 - evalScript: ${output.n0 = parseFloat(maestro.copiedText.split('N ')[1].replace(',', '.')); output.e0 = parseFloat(maestro.copiedText.split('E ')[1].replace(',', '.'))}

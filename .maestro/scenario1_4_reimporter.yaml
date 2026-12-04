@@ -30,6 +30,9 @@ name: "Scénario 1.4 — Réglages, Stockage, Réimporter"
     timeout: 90000
 - tapOn: { id: "accueil_reglages" }
 - assertVisible: { id: "reglages_stockage_chemin" }
+# 04/12 : sur l'émulateur la barre de navigation à 3 boutons recouvre le bas de l'écran ; le centre du bouton était
+# dessous et l'appui était absorbé par la barre. On remonte le bas de la page avant d'appuyer.
+- swipe: { start: "50%, 70%", end: "50%, 40%", duration: 500 }
 - tapOn: { id: "reglages_stockage_reimporter" }
 # Le sélecteur charge la liste avant d'activer son bouton : un appui trop tôt est perdu (vu en CI, navigation à 3 boutons).
 - extendedWaitUntil:

@@ -2,6 +2,8 @@
 # > appareil photo (une vraie photo) > « Terminé » ; Session > « Synchro » > « Synchroniser » (enregistre sync_*.wav) ;
 # Session > « Export » > « Exporter la session » : le résultat relu dans le ZIP indique 1 photo, sa fiche JSON (sidecar),
 # 1 WAV et la photo référencée dans releves.geojson. La CI relit aussi le ZIP (media/, sidecar, chemins du GeoJSON).
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: "Export medias photo wav sidecar"
 ---
@@ -18,6 +20,16 @@ name: "Export medias photo wav sidecar"
 - eraseText: 100
 - inputText: "Maestro medias"
 - hideKeyboard
+# 04/12 : le nom proposé d'après l'adresse peut arriver pendant la saisie et se coller derrière le nom tapé ;
+# on vérifie le champ et on resaisit au besoin (une fois le champ modifié à la main, l'appli ne propose plus rien).
+- repeat:
+    while: { notVisible: { id: "nouveau_site_nom_du_site", text: "Maestro medias" } }
+    times: 3
+    commands:
+      - tapOn: { id: "nouveau_site_nom_du_site" }
+      - eraseText: 100
+      - inputText: "Maestro medias"
+      - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
 - repeat:
     while: { notVisible: { id: "nouveau_site_latitude_wgs84" } }
@@ -34,6 +46,12 @@ name: "Export medias photo wav sidecar"
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_longitude" } }
     times: 12
@@ -49,6 +67,12 @@ name: "Export medias photo wav sidecar"
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_utiliser_ces_coordonnees" } }
     times: 12
@@ -74,14 +98,14 @@ name: "Export medias photo wav sidecar"
     while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
 - repeat:
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
-- swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 # Appareil photo externe : AOSP (émulateur) ou Google Camera (Pixel). Déclencheur puis validation.
 - extendedWaitUntil:
@@ -109,7 +133,7 @@ name: "Export medias photo wav sidecar"
     while: { notVisible: ".*chirp\\(s\\) entendu\\(s\\).*|Échec audio.*" }
     times: 40
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: ".*chirp\\(s\\) entendu\\(s\\).*"
 - tapOn: { id: "session_export" }
 - tapOn: { id: "session_export_exporter_la_session" }
@@ -121,7 +145,7 @@ name: "Export medias photo wav sidecar"
     while: { notVisible: { id: "session_export_medias" } }
     times: 10
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: { id: "session_export_medias" }
 - assertVisible: "Médias : 1 photo\\(s\\), 1 fiche\\(s\\) JSON, 1 WAV ; GeoJSON : 1 photo\\(s\\) référencée\\(s\\)"
 - assertNotVisible: { id: "session_export_erreur" }

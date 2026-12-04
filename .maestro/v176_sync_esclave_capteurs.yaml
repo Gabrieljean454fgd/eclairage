@@ -11,8 +11,14 @@ name: "v176d esclave - liste des capteurs"
     visible: { id: "accueil_synchro" }
     timeout: 90000
 - tapOn: { id: "accueil_synchro" }
-# 04/12 : esclave automatique — le mode est déjà actif à l'ouverture de Sync, le bouton n'est alors pas affiché.
-- tapOn: { id: "synchro_mode_esclave", optional: true }
+# 04/12 : esclave automatique — à l'ouverture de Sync le téléphone attend déjà un maître, capteurs à l'arrêt (ils ne
+# démarrent qu'à la connexion d'un maître, impossible sur l'émulateur). Pour vérifier la liste des capteurs, on arrête
+# cette attente puis on lance le mode esclave à la main, qui démarre les capteurs tout de suite.
+- runFlow:
+    when: { visible: { id: "synchro_attente_maitre" } }
+    commands:
+      - tapOn: { id: "synchro_arreter" }
+- tapOn: { id: "synchro_mode_esclave" }
 - tapOn: { text: "(?i)autoriser|allow|while using the app|lors de l'utilisation", optional: true }
 - extendedWaitUntil:
     visible: { id: "synchro_mode_actif" }

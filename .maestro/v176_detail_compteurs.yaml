@@ -1,5 +1,7 @@
 # v176a A3/A5/A6 : Relevé > Détails : « Photo étiquette (0) », « Photo vue (0) », « Note vocale (0) », puis une vraie photo
 # « vue » (appareil photo de l'émulateur) → « Photo vue (1) » et « Photos et sons (1) » ; famille et type actuels affichés.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: "v176a Detail compteurs et famille actuelle"
 ---
@@ -28,6 +30,6 @@ name: "v176a Detail compteurs et famille actuelle"
     while: { notVisible: { id: "session_objet_famille_actuelle" } }
     times: 10
     commands:
-      - swipe: { start: "50%,74%", end: "50%,62%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: { id: "session_objet_famille_actuelle", text: "Famille et type actuels : Sonorisation › Amplificateur" }
 - takeScreenshot: maestro-out/captures/v176_detail_compteurs

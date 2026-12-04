@@ -1,5 +1,7 @@
 # Sous-parcours v176a : site sans OSM, session, Relevé « Amplificateur » au point de la croix (centre de la carte),
 # photo automatique : l'appareil photo s'ouvre, retour sans photo, « Passer ». Puis l'objet est sélectionné sur la carte.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 ---
 - runFlow: ../scenario1_1_creer_releve.yaml
@@ -12,20 +14,20 @@ appId: app.lumisite.android
     while: { notVisible: { id: "session_releve_categorie_SON" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_categorie_SON" }
 - repeat:
     while: { notVisible: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" }
 - repeat:
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
-- swipe: { start: "50%,74%", end: "50%,56%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,58%", duration: 600 }
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 - back
 - extendedWaitUntil:

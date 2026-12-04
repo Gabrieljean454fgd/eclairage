@@ -1,6 +1,8 @@
 # Session > Relevé > « Enregistrer le relevé » : l'appareil photo s'ouvre aussitôt (photo facultative).
 # Retour sans photo, puis panneau « Prendre la photo / Reprendre / Passer » ; « Passer » le ferme.
 # Ensuite Accueil > Réglages > Relevé > « Photo automatique à l'implantation » : désactivée, le panneau n'apparaît plus.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: Session releve photo automatique a l implantation
 ---
@@ -14,14 +16,14 @@ name: Session releve photo automatique a l implantation
     while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
 # Le panneau du bas défile jusqu'au bouton (la longueur de la grille des familles varie).
 - repeat:
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - assertVisible: { id: "session_releve_checkbox", checked: true }
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 - assertNotVisible: { id: "session_terminer_la_session" }

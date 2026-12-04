@@ -1,5 +1,7 @@
 # Session > « Relevé » : position du téléphone calibrée affichée, puis un relevé enregistré (pose AR).
 # Libellé « Position estimée » jusqu'à la v161, « Position du téléphone » ensuite (même vérification sur les deux versions).
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: "Releve apres calibrage"
 ---
@@ -14,17 +16,17 @@ name: "Releve apres calibrage"
     while: { notVisible: { id: "session_releve_categorie_ECLAIRAGE" } }
     times: 10
     commands:
-      - swipe: { start: "50%,68%", end: "50%,80%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 # Le haut du panneau défile sous la carte : deux glissements de plus pour amener la puce dans la partie visible du panneau.
 # build 244 : Éclairage est la 1re famille du sélecteur ; le type n'a pas besoin d'être Sonorisation.
-- swipe: { start: "50%,68%", end: "50%,80%", duration: 600 }
-- swipe: { start: "50%,68%", end: "50%,80%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 - tapOn: { id: "session_releve_categorie_ECLAIRAGE" }
 - repeat:
     while: { notVisible: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - tapOn: { id: "session_releve_type_LS_ECLAIRAGE_DOWNLIGHT" }
 - repeat:
     while: { notVisible: { id: "session_releve_enregistrer_le_releve" } }

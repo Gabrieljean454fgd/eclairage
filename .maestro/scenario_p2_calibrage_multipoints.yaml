@@ -2,6 +2,8 @@
 # « Supprimer » sur la ligne 1 → 1 ligne. L'émulateur n'a pas ARCore : l'argument de lancement simuler_pose_ar (APK de débogage
 # uniquement) fournit des poses AR synthétiques. Les défilements se font par glissement dans le panneau (au centre de l'écran, un
 # glissement déplacerait la carte). Ce parcours vérifie l'interface et le tableau, pas la précision du suivi AR réel.
+# 04/12 : les balayages du panneau de session partent à 76 % de la hauteur. À 74 % le geste tombait dans la marge entre
+# la carte et le panneau (sans effet) ; à 80 %, après une reprise, il tombe sur le bandeau fixe.
 appId: app.lumisite.android
 name: "Session calibrage multipoints"
 ---
@@ -18,6 +20,16 @@ name: "Session calibrage multipoints"
 - eraseText: 100
 - inputText: "Maestro calibrage"
 - hideKeyboard
+# 04/12 : le nom proposé d'après l'adresse peut arriver pendant la saisie et se coller derrière le nom tapé ;
+# on vérifie le champ et on resaisit au besoin (une fois le champ modifié à la main, l'appli ne propose plus rien).
+- repeat:
+    while: { notVisible: { id: "nouveau_site_nom_du_site", text: "Maestro calibrage" } }
+    times: 3
+    commands:
+      - tapOn: { id: "nouveau_site_nom_du_site" }
+      - eraseText: 100
+      - inputText: "Maestro calibrage"
+      - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
 - repeat:
     while: { notVisible: { id: "nouveau_site_latitude_wgs84" } }
@@ -34,6 +46,12 @@ name: "Session calibrage multipoints"
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_longitude" } }
     times: 12
@@ -49,6 +67,12 @@ name: "Session calibrage multipoints"
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_utiliser_ces_coordonnees" } }
     times: 12
@@ -82,7 +106,9 @@ name: "Session calibrage multipoints"
     while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,86%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
+# 04/12, marge : un balayage de plus remet le panneau tout en haut, le bouton est alors entièrement sous la carte.
+- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 # Un seul balayage ne suffisait pas toujours (CI 09/11 essai 1, Pixel v173 : point retenu, ligne 1 hors écran) ;
 # même boucle que scenario_p0_reprise_session, qui passe à cette étape sur le Pixel.
@@ -90,15 +116,15 @@ name: "Session calibrage multipoints"
     while: { notVisible: { id: "session_calibrer_ligne_1" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,58%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,60%", duration: 600 }
 - assertVisible: { id: "session_calibrer_ligne_1" }
 - repeat:
     while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,86%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 # Marge : le bouton doit être entièrement sous la carte, sinon l'appui tombe sur la carte.
-- swipe: { start: "50%,74%", end: "50%,86%", duration: 600 }
+- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 # 2e point carte = position actuelle du téléphone (Centrer / Suivre puis Point à la croix), calibrée par le point 1 + cap, choisie juste avant Valider (le téléphone simulé avance de 0,6 m/s) :
 # correspondance cohérente avec les poses simulées. Un point arbitraire de la carte est refusé comme contradictoire (paquet v6).
 - tapOn: { id: "session_trajectoire_estimee_vert_non_gar" }
@@ -118,7 +144,7 @@ name: "Session calibrage multipoints"
     while: { notVisible: { id: "session_calibrer_ligne_1" } }
     times: 8
     commands:
-      - swipe: { start: "50%,74%", end: "50%,80%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,82%", duration: 600 }
 - assertVisible: { id: "session_calibrer_ligne_1" }
 - tapOn: { id: "session_calibrer_supprimer_1" }
 - assertVisible: { id: "session_calibrer_ligne_1" }

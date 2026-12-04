@@ -3,7 +3,23 @@ appId: app.lumisite.android
 name: Session synchro audio toujours garde
 ---
 - runFlow: scenario1_1_creer_releve.yaml
-- tapOn: { id: "session_synchro" }
+# 04/12 : la session s'ouvre sur l'onglet Synchro (retours du build 230) ; un appui sur « Synchro » le refermerait.
+- runFlow:
+    when: { notVisible: { id: "session_synchro_synchroniser" } }
+    commands:
+      - tapOn: { id: "session_synchro" }
+# Le texte est plus bas dans le panneau : on fait défiler le panneau (départ à 76 %, sous la carte).
+- repeat:
+    while: { notVisible: "L'enregistrement audio \\(WAV\\) est toujours gardé dans le dossier de la session\\." }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
 - assertVisible: "L'enregistrement audio \\(WAV\\) est toujours gardé dans le dossier de la session\\."
+# Retour en haut du panneau pour les vérifications suivantes.
+- repeat:
+    while: { notVisible: { id: "session_synchro_synchroniser" } }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 - assertNotVisible: { id: "session_synchro_checkbox" }
 - assertVisible: { id: "session_synchro_synchroniser" }

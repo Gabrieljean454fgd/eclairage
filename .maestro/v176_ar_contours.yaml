@@ -11,9 +11,10 @@ name: "v176c contours AR"
 - assertVisible: "Plans : sol [0-9]+ · murs [0-9]+ · plafond [0-9]+"
 - assertVisible: { id: "session_ar_support_auto", text: "Visée : (sol|mur|plafond) \\(auto\\).*" }
 - assertNotVisible: { id: "session_ar_surface_tous" }
-- assertVisible: "Contours : affichés"
+# 04/12 : libellés actuels de l'interrupteur (« Contours du site » quand ils sont affichés, « Contours masqués » sinon).
+- assertVisible: "Contours du site"
 - tapOn: { id: "session_ar_contours" }
-- assertVisible: "Contours : masqués"
+- assertVisible: "Contours masqués"
 - tapOn: { id: "session_ar_contours" }
-- assertVisible: "Contours : affichés"
+- assertVisible: "Contours du site"
 - takeScreenshot: maestro-out/captures/v176_ar_contours

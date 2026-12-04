@@ -36,6 +36,12 @@ name: "Scénario 2 — Un petit relevé sans blocage"
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_longitude" } }
     times: 12
@@ -51,6 +57,12 @@ name: "Scénario 2 — Un petit relevé sans blocage"
 - inputText: "1.4440"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
+# 04/12 : on repart du haut du formulaire, pour que la boucle et le balayage de marge laissent l'élément en pleine vue
+# (collé sous la carte, son cadre déborde de la zone visible et l'appui au centre tombe dans la marge).
+- repeat:
+    times: 5
+    commands:
+      - swipe: { start: "50%, 78%", end: "50%, 90%", duration: 500 }
 - repeat:
     while: { notVisible: { id: "nouveau_site_utiliser_ces_coordonnees" } }
     times: 12

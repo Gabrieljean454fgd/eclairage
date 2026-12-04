@@ -23,6 +23,10 @@ name: "v176a Nouveau site OSM recupere"
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - tapOn: { id: "nouveau_site_latitude_wgs84" }
 - eraseText: 24
+# 04/12 : champ prérempli par la position du téléphone — le premier effacement ne retire que ce qui précède le
+# curseur (posé au milieu du texte par l'appui) ; au second passage le reste est court, le curseur tombe en fin de texte.
+- tapOn: { id: "nouveau_site_latitude_wgs84" }
+- eraseText: 24
 - inputText: "43.6045"
 - hideKeyboard
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
@@ -32,6 +36,10 @@ name: "v176a Nouveau site OSM recupere"
     commands:
       - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
 - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
+- tapOn: { id: "nouveau_site_longitude" }
+- eraseText: 24
+# 04/12 : champ prérempli par la position du téléphone — le premier effacement ne retire que ce qui précède le
+# curseur (posé au milieu du texte par l'appui) ; au second passage le reste est court, le curseur tombe en fin de texte.
 - tapOn: { id: "nouveau_site_longitude" }
 - eraseText: 24
 - inputText: "1.4440"
@@ -55,9 +63,13 @@ name: "v176a Nouveau site OSM recupere"
 - tapOn: { id: "nouveau_site_autour_de_l_origine" }
 # Retour terrain 22/11 : plus de bouton « Récupérer », les contours OSM partent seuls une fois le rectangle posé.
 # La réponse OSM allonge le formulaire : descendre jusqu'à ce que le bandeau vert soit visible (bas du formulaire).
-- scrollUntilVisible:
-    element: { id: "nouveau_site_osm_etat", text: "Données OSM récupérées : [0-9]+ objets" }
-    timeout: 90000
+# 04/12 : « scrollUntilVisible » glissait au centre de l'écran, donc sur la carte (qui se déplaçait) ; on glisse dans le formulaire.
+- repeat:
+    while: { notVisible: { id: "nouveau_site_osm_etat", text: "Données OSM récupérées : [0-9]+ objets" } }
+    times: 40
+    commands:
+      - swipe: { start: "50%, 90%", end: "50%, 78%", duration: 500 }
+- assertVisible: { id: "nouveau_site_osm_etat", text: "Données OSM récupérées : [0-9]+ objets" }
 # Nouveau site : la carte occupe le haut de l'écran (58 %) ; on fait défiler le formulaire en glissant DANS le formulaire.
 - repeat:
     while: { notVisible: { id: "nouveau_site_creer" } }

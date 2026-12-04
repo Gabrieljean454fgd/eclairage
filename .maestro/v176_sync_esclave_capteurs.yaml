@@ -11,7 +11,8 @@ name: "v176d esclave - liste des capteurs"
     visible: { id: "accueil_synchro" }
     timeout: 90000
 - tapOn: { id: "accueil_synchro" }
-- tapOn: { id: "synchro_mode_esclave" }
+# 04/12 : esclave automatique — le mode est déjà actif à l'ouverture de Sync, le bouton n'est alors pas affiché.
+- tapOn: { id: "synchro_mode_esclave", optional: true }
 - tapOn: { text: "(?i)autoriser|allow|while using the app|lors de l'utilisation", optional: true }
 - extendedWaitUntil:
     visible: { id: "synchro_mode_actif" }

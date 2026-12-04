@@ -13,6 +13,12 @@ name: "Calibrer deux points"
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard
+# 04/12 : le balayage vers « Cap de visée » a fait sortir « Valider le point 1 » par le haut du panneau ; on le ramène.
+- repeat:
+    while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,74%", end: "50%,86%", duration: 600 }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 - repeat:
     while: { notVisible: { id: "session_calibrer_ligne_1" } }
@@ -33,7 +39,7 @@ name: "Calibrer deux points"
           while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
           times: 8
           commands:
-            - swipe: { start: "50%,68%", end: "50%,80%", duration: 600 }
+            - swipe: { start: "50%,74%", end: "50%,86%", duration: 600 }
       # 2e point carte = position actuelle du téléphone (Centrer / Suivre puis Point à la croix), calibrée par le point 1
       # + cap, choisie juste avant Valider. Un point arbitraire de la carte est refusé comme contradictoire (paquet v6).
       - tapOn: { id: "session_trajectoire_estimee_vert_non_gar" }

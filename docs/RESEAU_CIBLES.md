@@ -18,6 +18,8 @@ Les cibles ont maintenant une position par **site**, gardée d'une session à l'
 {
   "version": 1,
   "siteId": "site-…",
+  "originLat": 43.6045,
+  "originLon": 1.4440,
   "updatedUtcMs": 1796400000000,
   "origin": "import reseau_site.json",
   "targets": [
@@ -27,6 +29,7 @@ Les cibles ont maintenant une position par **site**, gardée d'une session à l'
 }
 ```
 
+- `originLat`, `originLon` : origine du site, qui fixe le repère des positions.
 - `e`, `n` : position plan (repère ENU du site, mètres).
 - `yawMapRad`, `rmsM` : orientation plan de l'axe x du QR, apprise après un calage fiable, et résidu de ce calage.
 - `source` : `TAP` (point touché), `MEASURED` (cotes relevées), `ADJUSTED` (réseau ajusté en bloc).
@@ -50,7 +53,10 @@ garde dans son dossier une copie à ce format du réseau dont elle est partie.
 
 Site > « Importer le réseau de cibles… » (en bas de l'écran) lit un fichier au format ci-dessus. Les cibles importées
 remplacent celles de même numéro, les autres sont gardées. Le fichier est refusé s'il contient un numéro invalide, une
-position non finie, un doublon, ou un `siteId` d'un autre site.
+position non finie ou un doublon, ou si son origine est à plus d'un mètre de celle du site.
+
+Chaque téléphone a son propre identifiant de site : `siteId` n'est donc pas contrôlé. C'est l'origine du site qui fixe le
+repère des positions ; le même réseau s'importe sur tous les téléphones dont le site a la même origine.
 
 Le réseau se calcule hors de l'application à partir des sessions (`reseau_cibles.py`, sur le PC) : la géométrie entre cibles
 vient de l'AR, l'ajustement sur le plan se fait en bloc sur tous les points touchés ou sur des cotes mesurées.

@@ -598,12 +598,12 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
     // 04/12 : réseau de cibles du site (positions de référence des cibles imprimées), commun à toutes les sessions du site.
     val repo = remember { app.lumisite.android.data.Repository(ctx.applicationContext) }
     var targetsVersion by remember { mutableStateOf(0) }
-    val targets = remember(site.id, targetsVersion) { repo.siteTargets(site.id) }
+    val targets = remember(site.id, targetsVersion) { repo.siteTargets(site) }
     val targetsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val msg = runCatching {
                 val text = readTextLimited(ctx, uri, 1_000_000) ?: throw IllegalArgumentException("fichier illisible, ou trop gros pour un réseau de cibles")
-                val m = repo.importSiteTargets(site.id, text, "import " + (pdfDisplayName(ctx, uri) ?: "fichier"))
+                val m = repo.importSiteTargets(site, text, "import " + (pdfDisplayName(ctx, uri) ?: "fichier"))
                 targetsVersion++
                 "Réseau de cibles importé : ${m.network.targets.size} cible(s), dont ${m.network.lockedCount} verrouillée(s)."
             }.getOrElse { "Import du réseau de cibles impossible : " + (it.message ?: it.javaClass.simpleName) }

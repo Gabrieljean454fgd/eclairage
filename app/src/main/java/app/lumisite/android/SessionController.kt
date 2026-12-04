@@ -799,7 +799,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
      */
     private var targetNetworkCache: TargetNetwork? = null
 
-    fun targetNetwork(): TargetNetwork = targetNetworkCache ?: repo.siteTargets(site.id).also { n ->
+    fun targetNetwork(): TargetNetwork = targetNetworkCache ?: repo.siteTargets(site).also { n ->
         targetNetworkCache = n
         if (n.targets.isEmpty()) return@also
         DiagLog.i("CIBLE", "Réseau de cibles du site : ${n.targets.size} cible(s), ${n.lockedCount} verrouillée(s)" + (n.origin?.let { " — $it" } ?: ""))
@@ -813,7 +813,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     private fun saveNetwork(n: TargetNetwork, what: String): Boolean {
         if (n === targetNetwork()) return false
         return try {
-            repo.saveSiteTargets(site.id, n)
+            repo.saveSiteTargets(site, n)
             targetNetworkCache = n
             runCatching { java.io.File(sessionDir(), TargetNetworks.FILE).writeText(TargetNetworks.encodeLegacy(n)) }
                 .onFailure { DiagLog.e("CIBLE", "Copie du calage des cibles dans la session impossible", it) }

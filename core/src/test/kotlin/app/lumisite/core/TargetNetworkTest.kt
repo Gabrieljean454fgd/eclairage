@@ -123,6 +123,17 @@ class TargetNetworkTest {
         assertEquals(1.5, m.network["C01"]!!.yawMapRad)
     }
 
+    @Test fun originOfAnImportedNetworkIsComparedToTheSite() {
+        val n = net(c01).copy(originLat = 42.6014, originLon = 2.59547)
+        assertEquals(0.0, TargetNetworks.originOffsetM(n, 42.6014, 2.59547)!!, 1e-6)
+        // 1e-5 degré de latitude ≈ 1,11 m ; un autre site est à des kilomètres
+        assertEquals(1.11, TargetNetworks.originOffsetM(n, 42.60141, 2.59547)!!, 0.01)
+        assertTrue(TargetNetworks.originOffsetM(n, 43.586898, 1.442024)!! > 100_000)
+        // sans origine dans le fichier : rien à comparer
+        assertNull(TargetNetworks.originOffsetM(net(c01), 42.6014, 2.59547))
+        assertEquals(n, TargetNetworks.decode(TargetNetworks.encode(n)))
+    }
+
     @Test fun problemsOfAnImportedFile() {
         assertTrue(TargetNetworks.problems(net(c01, c06)).isEmpty())
         val bad = net(SiteTarget("c 1", 0.0, 0.0), SiteTarget("C02", Double.NaN, 0.0), SiteTarget("C03", 0.0, 2e6), SiteTarget("C04", 0.0, 0.0), SiteTarget("C04", 1.0, 0.0),

@@ -47,6 +47,12 @@ data class TargetNetwork(
     val updatedUtcMs: Long = 0,
     /** D'où vient le réseau : « session ses-… », « import reseau.json »… */
     val origin: String? = null,
+    /**
+     * Origine (WGS84) du repère plan dans lequel sont données les positions. Deux téléphones ont chacun leur identifiant de site,
+     * mais les mêmes coordonnées plan dès que l'origine du site est la même : c'est elle qui est contrôlée à l'import.
+     */
+    val originLat: Double? = null,
+    val originLon: Double? = null,
 ) {
     fun byId(): Map<String, SiteTarget> = targets.associateBy { it.id }
     operator fun get(id: String): SiteTarget? = targets.firstOrNull { it.id == id }
@@ -67,6 +73,21 @@ object TargetNetworks {
     const val MOVED_M = 3.0
     /** Coordonnée plan maximale admise à l'import (m autour de l'origine du site). */
     const val MAX_COORD_M = 100_000.0
+    /** Écart admis (m) entre l'origine d'un réseau importé et celle du site. */
+    const val ORIGIN_TOLERANCE_M = 1.0
+
+    /**
+     * Distance (m) entre l'origine du réseau [n] et l'origine ([lat], [lon]) du site qui le reçoit ; null si le réseau ne dit pas
+     * son origine (fichier d'origine par session, réseau écrit à la main). Au-delà de [ORIGIN_TOLERANCE_M], les positions du
+     * réseau ne sont pas dans le repère du site : import à refuser.
+     */
+    fun originOffsetM(n: TargetNetwork, lat: Double, lon: Double): Double? {
+        val la = n.originLat ?: return null
+        val lo = n.originLon ?: return null
+        val north = (la - lat) * 111_320.0
+        val east = (lo - lon) * 111_320.0 * kotlin.math.cos(Math.toRadians(lat))
+        return hypot(east, north)
+    }
 
     private val ID = Regex("^[A-Z0-9_-]{1,16}$")
     private val pretty = Json(LumiJson) { prettyPrint = true }

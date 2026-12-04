@@ -78,7 +78,8 @@ class Repository(private val ctx: Context) {
      * doigt à chaque nouvelle session. Au premier appel sur un site sans réseau, il est repris de la session la plus récente qui a
      * calé des cibles (son `cibles.json`) : le calage d'une visite sert aux suivantes.
      */
-    fun siteTargets(siteId: String): TargetNetwork {
+    fun siteTargets(site: Site): TargetNetwork {
+        val siteId = site.id
         val f = siteTargetsFile(siteId)
         if (f.isFile) {
             runCatching { TargetNetworks.decode(f.readText()) }.onSuccess { return it.copy(siteId = siteId) }.onFailure {
@@ -95,16 +96,17 @@ class Repository(private val ctx: Context) {
         val (h, n) = seed
         val net = n.copy(siteId = siteId, updatedUtcMs = h.createdUtcMs, origin = "session ${h.id}",
             targets = n.targets.map { it.copy(sessionId = h.id, updatedUtcMs = h.createdUtcMs) })
-        runCatching { saveSiteTargets(siteId, net) }.onFailure { DiagLog.e("CIBLE", "Réseau de cibles du site non enregistré", it) }
+        runCatching { saveSiteTargets(site, net) }.onFailure { DiagLog.e("CIBLE", "Réseau de cibles du site non enregistré", it) }
         DiagLog.i("CIBLE", "Réseau de cibles du site repris de la session ${h.id} : ${net.targets.size} cible(s) posée(s) au doigt")
         return net
     }
 
-    /** Écriture atomique (fichier temporaire synchronisé, puis renommage). */
-    fun saveSiteTargets(siteId: String, n: TargetNetwork) {
-        val f = siteTargetsFile(siteId)
+    /** Écriture atomique (fichier temporaire synchronisé, puis renommage) ; le réseau porte l'origine du site (repère de ses positions). */
+    fun saveSiteTargets(site: Site, n: TargetNetwork) {
+        val f = siteTargetsFile(site.id)
         val tmp = File(f.parentFile, f.name + ".tmp")
-        java.io.FileOutputStream(tmp).use { out -> out.write(TargetNetworks.encode(n.copy(siteId = siteId)).toByteArray()); out.fd.sync() }
+        val doc = n.copy(siteId = site.id, originLat = site.origin.lat, originLon = site.origin.lon)
+        java.io.FileOutputStream(tmp).use { out -> out.write(TargetNetworks.encode(doc).toByteArray()); out.fd.sync() }
         if (!tmp.renameTo(f)) throw java.io.IOException("renommage impossible : ${tmp.path} -> ${f.name}")
     }
 
@@ -112,13 +114,16 @@ class Repository(private val ctx: Context) {
      * Site > « Importer le réseau de cibles… » : réseau calculé ailleurs (cotes mesurées, ajustement en bloc), au format de
      * [TargetNetworks]. Les cibles importées remplacent celles de même numéro. [IllegalArgumentException] si le fichier ne convient pas.
      */
-    fun importSiteTargets(siteId: String, text: String, origin: String): TargetNetworks.Merge {
+    fun importSiteTargets(site: Site, text: String, origin: String): TargetNetworks.Merge {
         val imported = runCatching { TargetNetworks.decode(text) }.getOrElse { throw IllegalArgumentException("ce fichier n'est pas un réseau de cibles LumiSite") }
         if (imported.targets.isEmpty()) throw IllegalArgumentException("ce fichier ne contient aucune cible")
         TargetNetworks.problems(imported).let { p -> if (p.isNotEmpty()) throw IllegalArgumentException(p.take(3).joinToString(" ; ")) }
-        if (imported.siteId != null && imported.siteId != siteId) throw IllegalArgumentException("ce réseau a été calculé pour un autre site")
-        val m = TargetNetworks.merge(siteTargets(siteId), imported, System.currentTimeMillis(), origin)
-        saveSiteTargets(siteId, m.network)
+        // Chaque téléphone a son identifiant de site : ce qui compte est l'origine du site, qui fixe le repère des positions.
+        TargetNetworks.originOffsetM(imported, site.origin.lat, site.origin.lon)?.let { d ->
+            if (d > TargetNetworks.ORIGIN_TOLERANCE_M) throw IllegalArgumentException("ce réseau est calculé pour une autre origine de site (à %.0f m de celle-ci)".format(d))
+        }
+        val m = TargetNetworks.merge(siteTargets(site), imported, System.currentTimeMillis(), origin)
+        saveSiteTargets(site, m.network)
         DiagLog.i("CIBLE", "Réseau de cibles importé ($origin) : ${m.added.size} ajoutée(s), ${m.replaced.size} remplacée(s), ${m.kept.size} gardée(s), ${m.network.lockedCount} verrouillée(s)")
         return m
     }

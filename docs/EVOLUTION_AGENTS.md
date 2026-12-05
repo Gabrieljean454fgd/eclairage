@@ -92,3 +92,7 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 ### 05/12 — v296 (f766591) : Accueil, relevé travaillé en dernier en haut
 - `Repository.sitesByLastWork()` : tri par dernière écriture des `events.*` des sessions du relevé (à défaut date de création), aucune date affichée. `HomeScreen` l'utilise ; `sites()` inchangé.
 - Compilé, `:core:test` vert. Non vérifié sur téléphone.
+
+### 05/12 — CI f766591 (v296)
+- parcours-1 13/16, parcours-2 13/16 : mêmes 6 rouges qu'avant (5 `session_photo_proposee`/photo_implantation, 1 chirp). `scenario1_2_annoter` vert au 2e essai (1er : `accueil_nouveau_releve` pas visible au lancement). Rien de cassé par v294/v295/v296.
+- mises-a-jour : `maj` rouge sur l'étape « avant » (v213), `v6_apres` rouge comme avant.

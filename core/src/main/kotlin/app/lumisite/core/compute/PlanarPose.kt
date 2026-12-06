@@ -66,6 +66,43 @@ object PlanarPose {
         return refine(obj, img, k, r1, r2, c3)
     }
 
+    /**
+     * Les deux positions possibles d'une cible plane (06/12). Vue de loin ou presque de face, une feuille penchée d'un côté ou de
+     * l'autre donne presque la même image : le calcul a deux solutions, et la mauvaise peut avoir l'écart le plus faible si les
+     * coins sont lus à un pixel près. La seconde est cherchée en repartant de la première, feuille basculée en miroir autour de la
+     * ligne de visée (principe de la bibliothèque AprilTag). Liste triée par écart croissant ; une seule si elles se confondent.
+     */
+    fun solveBoth(obj: List<Pair<Double, Double>>, img: List<Pair<Double, Double>>, k: Intrinsics): List<Pose> {
+        val first = solve(obj, img, k) ?: return emptyList()
+        val v = first.center.unit()
+        val mirrored = (v * (2 * (first.normal dot v)) - first.normal).unit()
+        val axis = first.normal cross mirrored
+        val sinA = axis.norm()
+        if (sinA < 0.03) return listOf(first)   // feuille vue de face à moins de 1° près : une seule solution
+        val w = axis * (kotlin.math.atan2(sinA, first.normal dot mirrored) / sinA)
+        val second = refine(obj, img, k, rotate(w, first.xAxis), rotate(w, first.yAxis), first.center) ?: return listOf(first)
+        if ((second.normal dot first.normal) > 0.9962) return listOf(first)   // moins de 5° d'écart : même solution
+        return listOf(first, second).sortedBy { it.reprojectionPx }
+    }
+
+    /**
+     * Choix entre les deux solutions de [solveBoth]. Si l'une recolle nettement mieux aux points lus, c'est elle. Sinon, et si la
+     * verticale est connue ([up], dans le repère des poses), on garde celle dont la feuille est la plus proche d'un mur (normale
+     * horizontale) ou d'un sol ou plafond (normale verticale) : une cible est collée sur une surface du bâtiment.
+     * [ambiguous] dit que la verticale a servi (ou qu'elle manquait) : lecture à confirmer par d'autres.
+     */
+    data class Choice(val pose: Pose, val ambiguous: Boolean)
+
+    fun choose(poses: List<Pose>, up: V3?): Choice? {
+        val a = poses.getOrNull(0) ?: return null
+        val b = poses.getOrNull(1) ?: return Choice(a, false)
+        if (b.reprojectionPx > 2 * a.reprojectionPx + 0.3) return Choice(a, false)
+        if (up == null) return Choice(a, true)
+        val u = up.unit()
+        fun offSurface(p: Pose): Double { val c = abs(p.normal dot u); return kotlin.math.min(c, 1 - c) }
+        return Choice(if (offSurface(b) < offSurface(a)) b else a, true)
+    }
+
     /** Écarts (pixels) entre les points vus et les points recalculés pour la pose (axes [r1], [r2], centre [t]) ; null si un point passe derrière. */
     private fun residuals(obj: List<Pair<Double, Double>>, img: List<Pair<Double, Double>>, k: Intrinsics, r1: V3, r2: V3, t: V3): DoubleArray? {
         val out = DoubleArray(obj.size * 2)

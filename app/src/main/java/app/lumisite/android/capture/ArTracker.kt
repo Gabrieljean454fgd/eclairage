@@ -177,6 +177,8 @@ class ArTracker(
     }
 
     companion object {
+        /** Un seul fil pour la lecture des cibles, commun à toutes les vues AR (la vue est recréée à chaque rotation d'écran). */
+        private val tagExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "lumisite-cibles").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 } }
         fun availability(ctx: Context): ArCoreApk.Availability = ArCoreApk.getInstance().checkAvailability(ctx)
 
         /** Returns true when ARCore is installed and ready; may launch the Play Store install flow. */
@@ -392,6 +394,88 @@ class ArTracker(
     private var lastTargetLogMs = 0L
     private val targetSightings = app.lumisite.core.compute.Targets.Sightings()
     private val qrReader = com.google.zxing.qrcode.QRCodeReader()
+
+    // ---- Cibles lues par leur AprilTag (06/12) : 4 à 5 fois plus loin que le QR, sans dépendre des surfaces vues par ARCore ----
+    /** Cible située par le calcul, dans le repère de session ; [ms] : durée de la lecture. */
+    private class TagSeen(val id: String, val center: V3, val xAxis: V3, val sizeM: Double, val distanceM: Double, val reprojectionPx: Double,
+                          val ambiguous: Boolean, val atMs: Long, val ms: Long)
+    private val tagBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var tagSeen: TagSeen? = null
+    private val tagPrefs by lazy { ctx.getSharedPreferences("cibles", Context.MODE_PRIVATE) }
+    /**
+     * La lecture par le calcul ne sert au calage qu'une fois vérifiée sur ce téléphone : trois fois de suite, elle doit tomber à moins
+     * de 10 cm de la position que donne la lecture d'origine (QR projeté sur les surfaces d'ARCore). Mémorisé : c'est une propriété de
+     * l'appareil (sens des axes de sa caméra), pas de la session. Avant cela, elle est seulement écrite au journal.
+     */
+    @Volatile private var tagTrusted: Boolean? = null
+    private var tagAgreements = 0
+    private var lastTagLogMs = 0L
+    private fun tagIsTrusted(): Boolean = tagTrusted ?: tagPrefs.getBoolean("calcul_valide", false).also { tagTrusted = it }
+
+    /** Image entière → fil d'arrière-plan : lecture des tags, position de la cible la plus grande à l'image. Une lecture à la fois. */
+    private fun submitTagScan(y: ByteArray, w: Int, h: Int, frame: Frame, nowMs: Long) {
+        val cam = frame.camera
+        val pose = cam.pose
+        val f = cam.imageIntrinsics.focalLength; val c = cam.imageIntrinsics.principalPoint
+        val k = app.lumisite.core.compute.PlanarPose.Intrinsics(f[0].toDouble(), f[1].toDouble(), c[0].toDouble(), c[1].toDouble())
+        // Verticale du monde vue par la caméra, dans le repère image (x à droite, y bas, z avant).
+        val upCam = pose.inverse().rotateVector(floatArrayOf(0f, 1f, 0f))
+        val up = V3(upCam[0].toDouble(), -upCam[1].toDouble(), -upCam[2].toDouble())
+        tagExecutor.execute {
+            try {
+                val t0 = SystemClock.elapsedRealtime()
+                val reading = app.lumisite.core.compute.AprilTagDetector.detect(app.lumisite.core.compute.AprilTagDetector.Gray(w, h, y))
+                    .sortedByDescending { it.sidePx }.firstNotNullOfOrNull { app.lumisite.core.compute.TagTargets.read(it, k, up) }
+                tagSeen = reading?.let { r ->
+                    val p = app.lumisite.core.compute.PlanarPose.toArCamera(r.reference)
+                    val x = app.lumisite.core.compute.PlanarPose.toArCamera(r.xAxis)
+                    val wp = pose.transformPoint(floatArrayOf(p.x.toFloat(), p.y.toFloat(), p.z.toFloat()))
+                    val wx = pose.rotateVector(floatArrayOf(x.x.toFloat(), x.y.toFloat(), x.z.toFloat()))
+                    TagSeen(r.targetId, V3(wp[0].toDouble(), wp[1].toDouble(), wp[2].toDouble()), V3(wx[0].toDouble(), wx[1].toDouble(), wx[2].toDouble()),
+                        app.lumisite.core.compute.TagTargets.sideM(r.tagId), r.distanceM, r.reprojectionPx, r.ambiguous, nowMs, SystemClock.elapsedRealtime() - t0)
+                }
+            } catch (e: Throwable) { DiagLog.e("CIBLE", "lecture AprilTag", e) } finally { tagBusy.set(false) }
+        }
+    }
+
+    /** Compare la lecture par le calcul à la position d'origine de la même cible ; trois accords de suite l'autorisent pour le calage. */
+    private fun checkTagAgainst(id: String, center: V3, nowMs: Long) {
+        val t = tagSeen?.takeIf { it.id == id && nowMs - it.atMs <= 1_000 } ?: return
+        val gap = t.center.distanceTo(center)
+        if (tagIsTrusted()) {
+            if (nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
+                DiagLog.i("CIBLE", "cible $id par son AprilTag : à %.2f m, écart à la lecture d'origine %.2f m, lecture %.1f px, %d ms".format(java.util.Locale.ROOT, t.distanceM, gap, t.reprojectionPx, t.ms)) }
+            return
+        }
+        tagAgreements = if (gap < 0.10) tagAgreements + 1 else 0
+        DiagLog.i("CIBLE", "cible $id par son AprilTag : à %.2f m, écart à la lecture d'origine %.2f m (%d accord(s) sur 3), lecture %.1f px, %d ms"
+            .format(java.util.Locale.ROOT, t.distanceM, gap, tagAgreements, t.reprojectionPx, t.ms))
+        if (tagAgreements >= 3) {
+            tagTrusted = true; tagPrefs.edit().putBoolean("calcul_valide", true).apply()
+            DiagLog.i("CIBLE", "Lecture des cibles par le calcul VALIDÉE sur ce téléphone : elle sert désormais au calage quand le QR est trop loin")
+        }
+    }
+
+    /**
+     * Le QR n'est pas lu ou pas situé (trop loin, pas de surface vue par ARCore) : la cible lue par son AprilTag prend le relais,
+     * si cette lecture a été validée sur ce téléphone. Sinon, simple ligne au journal. Vrai si une cible a été publiée.
+     */
+    private fun tagFallback(nowMs: Long, tracking: Boolean): Boolean {
+        val t = tagSeen?.takeIf { nowMs - it.atMs <= 700 } ?: return false
+        if (!tracking) return false
+        if (!tagIsTrusted()) {
+            if (nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
+                DiagLog.i("CIBLE", "cible ${t.id} lue par son AprilTag à %.2f m (lecture %.1f px, %d ms) : observation seulement, lecture par le calcul pas encore validée sur ce téléphone (lire une fois une cible à moins de 1,5 m)"
+                    .format(java.util.Locale.ROOT, t.distanceM, t.reprojectionPx, t.ms)) }
+            return false
+        }
+        val center = targetSightings.add(t.id, t.center, nowMs)
+        targetRead.value = if (center == null) TargetRead(t.id, TargetPhase.STABILIZING) else TargetRead(t.id, TargetPhase.LOCALIZED, TargetSeen(t.id, center, t.xAxis, t.sizeM, nowMs))
+        if (center != null && nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
+            DiagLog.i("CIBLE", "cible ${t.id} située par son AprilTag à %.2f m : centre (%.2f, %.2f, %.2f), lecture %.1f px%s, %d ms"
+                .format(java.util.Locale.ROOT, t.distanceM, center.x, center.y, center.z, t.reprojectionPx, if (t.ambiguous) ", orientation incertaine" else "", t.ms)) }
+        return true
+    }
     private val qrHints = mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true)
 
     /**
@@ -472,13 +556,23 @@ class ArTracker(
             val dw = img.width / step; val dh = img.height / step
             val y = ByteArray(dw * dh)
             for (j in 0 until dh) { val row = j * step * rs; for (i in 0 until dw) y[j * dw + i] = buf.get(row + i * step * ps) }
+            if (tracking && tagBusy.compareAndSet(false, true)) {
+                val ok = runCatching {
+                    val fw = img.width; val fh = img.height
+                    val full = ByteArray(fw * fh)
+                    if (ps == 1) for (j in 0 until fh) { buf.position(j * rs); buf.get(full, j * fw, fw) }
+                    else for (j in 0 until fh) { val row = j * rs; for (i in 0 until fw) full[j * fw + i] = buf.get(row + i * ps) }
+                    submitTagScan(full, fw, fh, frame, nowMs)
+                }.isSuccess
+                if (!ok) tagBusy.set(false)
+            }
             val src = com.google.zxing.PlanarYUVLuminanceSource(y, dw, dh, 0, 0, dw, dh, false)
             runCatching { qrReader.decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(src)), qrHints) }.getOrNull()
         } finally { runCatching { img.close() } }
         qrReader.reset()
         val id = app.lumisite.core.compute.Targets.parse(result?.text)
         if (id == null) {
-            targetRead.value = null
+            if (!tagFallback(nowMs, tracking)) targetRead.value = null
             return
         }
         if (!tracking) {
@@ -498,13 +592,14 @@ class ArTracker(
                 computed?.let { c -> DiagLog.i("CIBLE", "cible $id par le calcul (sans géométrie ARCore) : centre (%.2f, %.2f, %.2f) à %.2f m de la caméra, lecture %.1f px"
                     .format(java.util.Locale.ROOT, c.center.x, c.center.y, c.center.z, c.distanceM, c.reprojectionPx)) }
             }
-            targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY)
+            if (!tagFallback(nowMs, tracking)) targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY)
             return
         }
         val center = targetSightings.add(id, pose.center, nowMs)
         targetRead.value = if (center == null) TargetRead(id, TargetPhase.STABILIZING)
             else TargetRead(id, TargetPhase.LOCALIZED, TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs))
         if (center == null) return
+        checkTagAgainst(id, center, nowMs)
         if (nowMs - lastTargetLogMs > 3_000) {
             lastTargetLogMs = nowMs
             DiagLog.i("CIBLE", "cible $id vue : centre (%.2f, %.2f, %.2f) côté %.2f m".format(java.util.Locale.ROOT, center.x, center.y, center.z, pose.sizeM))

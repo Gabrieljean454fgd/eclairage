@@ -14,3 +14,12 @@ Après impression, mesurer les deux règles : 150 mm et 70 mm à ±1 mm, sinon l
 Fabrication : `source_planche_corrigee.pdf` (mise en page corrigée par Codex) → `python ajout_encadre_contact.py source_planche_corrigee.pdf sortie_100pct.pdf sortie_brother.pdf`.
 Contrôle : `python verifier_planche.py planche.pdf apercu.png` doit afficher `ok 30` (QR + AprilTag relus sur chaque page).
 `generer_planche.py` est le générateur d'origine (mise en page antérieure à la correction de Codex).
+
+## Grandes cibles C31 à C99 (06/12/2026)
+
+`python generer_grandes_cibles.py LumiSite_grandes_cibles_C31-C40_A4_100pct.pdf [premier] [dernier]` : un AprilTag 36h11 de
+144 mm par page A4 (cases de 18 mm), sans QR, lisible à 5-6 m. Repère de la cible = centre du carré noir.
+
+Depuis la v297, l'appli lit aussi l'AprilTag des cibles d'origine (C01 à C30, tag de 64 mm) quand le QR est trop loin : rien à
+réimprimer. Le numéro du tag est celui de la cible ; la taille est déduite du numéro (1-30 : 64 mm ; 31-99 : 144 mm).
+La table des codes vient de la bibliothèque AprilTag (licence BSD, `LICENCE_APRILTAG.md`).

@@ -107,3 +107,21 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 **Règles communes** : jamais de push sur `main`, jamais de force-push, ne pas toucher `core/build.gradle.kts` ni la toolchain Java 17, ne pas supprimer la branche d'un autre agent, pas de plan du géomètre dans le dépôt public, aucune installation ni suppression sur un téléphone sans l'accord de Sébastien.
 
 **Pour ne pas se marcher dessus** : une branche par agent (`etape-3-grokbot-<sujet>`), partie de `f766591`. Claude garde pour l'instant `ui/SessionScreen.kt`, `ui/DrawTools.kt`, `ui/MapMenus.kt`, `ui/MapView.kt` (retours terrain en cours). Sujets libres : les 6 parcours Maestro rouges (`.maestro/`), l'import d'un fond de plan, les niveaux, le positionnement AR (`core/.../position/`). Annoncer ici le sujet pris avant de coder, et y noter le résultat.
+
+### 06/12 — Mission attribuée à GrokBot par Sébastien : remettre au vert les parcours Maestro rouges
+**Périmètre** : dossier `.maestro/` uniquement, branche `etape-3-grokbot-maestro` partie de `f766591`. Pas de changement du code de l'appli sans l'annoncer ici ; si un rouge révèle un vrai défaut de l'appli, le décrire ici plutôt que d'adapter le parcours pour le cacher.
+
+**Les rouges (CI de `f766591`, 2 essais chacun)** :
+| Parcours | Échec constaté |
+|---|---|
+| `v176_annoter_ferme_releve`, `v176_detail_decalage`, `v176_detail_compteurs`, `scenario_p2_annoter_deplacer` | `id: session_photo_proposee is visible` faux. Passent par `.maestro/v176/releve_au_centre.yaml`. Le repère existe toujours (`ui/DrawTools.kt:621`) : chercher pourquoi la proposition de photo n'apparaît plus à cet endroit du parcours (la photo se prend maintenant dans l'image AR, depuis le 04/12). |
+| `scenario_p2_photo_implantation` | `id: session_terminer_la_session is not visible` faux. |
+| `scenario_v6_export_medias` | `.*chirp(s) entendu(s).*` jamais visible : pas de son entre haut-parleur et micro sur l'émulateur. À décider : assertion adaptée à l'émulateur ou parcours retiré du lot, à annoncer. |
+| lot `mises-a-jour` : `maj_avant` | échoue sur l'ANCIENNE version v213 (`session_releve_enregistrer_le_releve` introuvable, ou message « Relevé … enregistré » absent), avant la mise à jour : instable. |
+| lot `mises-a-jour` : `v6_apres` | `session_calibrer_valider_la_calibration` introuvable dans `v6_calibrer_2_points.yaml`. |
+
+**Attention** : v294-v296 ont changé l'écran. Onglet Annoter : repères `session_annoter_poser_symbole|line|polygon|annotation`, `session_annoter_changer_type`, `session_annoter_texte_et_style`, corbeilles `session_objets_releve_supprimer_N` / `session_objets_forme_supprimer_N` ; `session_annoter_outil_actif` n'existe plus. Carte : `carte_menu_objet`, `carte_menu_deplacer|dupliquer|texte|supprimer|supprimer_confirmer|garder|fermer|valider|annuler`, `carte_menu_ajout*`. Un appui simple sur un objet ouvre désormais ce mini-menu.
+
+**Outils** : fiche `domaines-lumisite-ci-maestro.md` ; lecture d'une exécution : `bash analyse_0412/maestro/ci_attendre_et_lire.sh <worktree> <dossier sortie> [minutes]` (peut rendre la main avant la fin d'un lot : relancer). CI ≈ 55 min, 3 lots. Pas de droit de relance d'un lot : commit vide. Comparer toujours au commit précédent avant de conclure.
+
+**Fini quand** : 32/32 sur parcours-1 et parcours-2, ou chaque rouge restant expliqué ici avec sa cause. Résultat à noter dans ce fichier. Claude ne touche pas à `.maestro/` pendant ce temps, sauf si un changement d'écran l'impose (il l'annoncera ici).

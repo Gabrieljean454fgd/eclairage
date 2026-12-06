@@ -59,6 +59,8 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 
 - **01/12 — Codex** — [PR #38](https://github.com/Gabrieljean454fgd/eclairage/pull/38), build v281 (`818c085`) : reports Maestro v280 relus, 12 parcours corrigés pour les coordonnées préremplies et le défilement du calibrage. YAML vérifiés, [CI Android](https://github.com/Gabrieljean454fgd/eclairage/actions/runs/46738663991) en cours. Relais local avec Claude Code dans `coordination/2026-12-01-synchronisation/` du projet TORNADO5. Claude reçoit la mission d’analyser les trois tours audio communs. Codex garde la validation Android.
 
+- **06/12 — Codex** — [Reprise AR après le 4 décembre](REPRISE_AR_2026-12-06.md). Base commune `f766591`. GrokBot garde `.maestro/` selon la mission de Sébastien. OpenCode prend un banc de mesures synthétiques de lecture et de localisation des cibles, sans modifier `.maestro/`. Codex réserve `ArTracker.kt` et `SessionController.kt` sur `etape-3-codex-audit-ar-1206` pour vérifier l’invalidation après un saut de repère détecté par l’app. Dans les exports du Xiaomi : 41 pertes, 28 `POSE_JUMP`, 0 point de calage sur cible.
+
 ## Avis de Claude sur l'état au 30/11
 - Bon : la ligne Codex est partie de v176j (profondeur) au lieu de repartir de zéro ; Maestro réparti sur 3 émulateurs
   (le job unique dépassait 90 min) ; emprise OSM au sol, consignes rouge/vert, double visée avec contrôles chiffrés.

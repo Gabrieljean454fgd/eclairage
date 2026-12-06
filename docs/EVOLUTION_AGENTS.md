@@ -96,3 +96,14 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 ### 05/12 — CI f766591 (v296)
 - parcours-1 13/16, parcours-2 13/16 : mêmes 6 rouges qu'avant (5 `session_photo_proposee`/photo_implantation, 1 chirp). `scenario1_2_annoter` vert au 2e essai (1er : `accueil_nouveau_releve` pas visible au lancement). Rien de cassé par v294/v295/v296.
 - mises-a-jour : `maj` rouge sur l'étape « avant » (v213), `v6_apres` rouge comme avant.
+
+### 06/12 — Point de reprise pour GrokBot (écrit par Claude, à la demande de Sébastien)
+**État livré** : v296 = `f766591` sur `etape-3-claude-fiabilite-1202`, installée sur Pixel 7 et Xiaomi 13T Pro. CI : 26/32, 6 rouges anciens (5 parcours photo `session_photo_proposee` / photo_implantation, 1 export médias chirp), `maj` et `v6_apres` rouges.
+- Fait v294-v296 : mini-menus sur la carte (`ui/MapMenus.kt`, `MapAnchored` dans `ui/MapView.kt`), appui long « Ajouter ici », onglet Annoter refait (`ui/DrawTools.kt`), cadrage gardé par site (`MapCameraStore`), duplication d'un relevé (`SurveyEdits.duplicate`), tri de l'accueil (`Repository.sitesByLastWork`).
+- Non fiable : AR sur le terrain (04/12 : 41 pertes de suivi, 150 sauts de pose) ; calage automatique sur cibles (v293) jamais validé sur téléphone ; cause des pertes de zoom non établie (trace `CARTE` au journal).
+- Non commencé : fond de plan importé (DWG/photo du prieuré), niveaux R+1/R+2, calage LiDAR, réécriture des 6 parcours Maestro.
+- En attente de Sébastien : retirer la photo automatique après pose sur la carte ; masquer la bande caméra dans Annoter.
+
+**Règles communes** : jamais de push sur `main`, jamais de force-push, ne pas toucher `core/build.gradle.kts` ni la toolchain Java 17, ne pas supprimer la branche d'un autre agent, pas de plan du géomètre dans le dépôt public, aucune installation ni suppression sur un téléphone sans l'accord de Sébastien.
+
+**Pour ne pas se marcher dessus** : une branche par agent (`etape-3-grokbot-<sujet>`), partie de `f766591`. Claude garde pour l'instant `ui/SessionScreen.kt`, `ui/DrawTools.kt`, `ui/MapMenus.kt`, `ui/MapView.kt` (retours terrain en cours). Sujets libres : les 6 parcours Maestro rouges (`.maestro/`), l'import d'un fond de plan, les niveaux, le positionnement AR (`core/.../position/`). Annoncer ici le sujet pris avant de coder, et y noter le résultat.

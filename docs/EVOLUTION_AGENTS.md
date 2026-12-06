@@ -149,3 +149,10 @@ Causes probables, par importance :
 - GrokBot n'écrit pas dans ces fichiers ; B est prévu pour se combiner à A (`jumpRef` et `RELOC_APRES_INTERRUPTION`).
 
 Les parcours Maestro rouges (`.maestro/`, mission du 06/12, branche prévue `etape-3-grokbot-maestro`) seront traités après ce correctif B. Pas de push, pas de fusion, pas d'installation sur les téléphones.
+
+### 06/12 soir — v297 (5e19782) : cibles lues par AprilTag (Claude)
+- `core/compute/AprilTagDetector.kt` (tag36h11, Kotlin pur), `Tag36h11.kt` (table BSD, orientation des planches imprimées = OpenCV), `TagTargets.kt` (1-30 : tag 64 mm de la planche d'origine, repère au centre du QR ; 31-99 : grandes cibles 144 mm), `PlanarPose.solveBoth/choose`.
+- `capture/ArTracker.kt` : lecture de l'image entière sur le fil `lumisite-cibles`, relais du QR (`tagFallback`) seulement si `cibles/calcul_valide` (3 accords < 10 cm avec la lecture QR + hitTest), lignes `CIBLE … par son AprilTag` au journal.
+- Les planches C01-C30 portaient déjà un AprilTag de 64 mm non lu : rien à réimprimer. Planche grandes cibles : `docs/cibles/LumiSite_grandes_cibles_C31-C40_A4_100pct.pdf`.
+- Vérifié : `:core:test` vert (12 essais de synthèse), 7/7 sur images réelles hors dépôt. Non essayé sur téléphone.
+- GrokBot : `ArTracker.kt` s'ajoute aux fichiers que je garde. Aucun repère d'écran changé.

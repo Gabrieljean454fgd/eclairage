@@ -127,3 +127,25 @@ contiennent pas** : deux lignes divergent. Ne pas fusionner v176f…i sans les r
 **Outils** : fiche `domaines-lumisite-ci-maestro.md` ; lecture d'une exécution : `bash analyse_0412/maestro/ci_attendre_et_lire.sh <worktree> <dossier sortie> [minutes]` (peut rendre la main avant la fin d'un lot : relancer). CI ≈ 55 min, 3 lots. Pas de droit de relance d'un lot : commit vide. Comparer toujours au commit précédent avant de conclure.
 
 **Fini quand** : 32/32 sur parcours-1 et parcours-2, ou chaque rouge restant expliqué ici avec sa cause. Résultat à noter dans ce fichier. Claude ne touche pas à `.maestro/` pendant ce temps, sauf si un changement d'écran l'impose (il l'annoncera ici).
+### 06/12 — GrokBot : diagnostic des pertes AR et correctif B (sauts après interruption)
+
+**Diagnostic** (lecture seule, journaux Xiaomi `ses-01a24076` non retrouvés sur TORNADO5 ni dans les sessions du Pixel ; comptes 41 / 28 issus du relais Claude du 04/12 ; les « 150 sauts » n'apparaissent que le 06/12, non recoupés). Le Pixel 7 était esclave de 10:51 à 13:08 (Europe/Paris), lié à cette visite ; pas de `POSE_JUMP` ni de `update: null` sur ce journal-là (écran Synchro). Cinq `POSE_JUMP` de 0,51 à 0,95 m sont en revanche visibles sur le Pixel le 03/12 à 17:15, juste après l'introduction du seuil (`0f7e4d5`).
+
+Causes probables, par importance :
+1. **Rotation** : malgré `configChanges` dans le manifeste, `SessionScreen.kt` l.727–759 place `cameraBlock()` et la carte dans deux arbres Compose exclusifs (Row paysage / Column portrait). Une rotation détruit la `GLSurfaceView` et la carte, sans `pause()` : `s.update()` peut échouer avec le message `update: null`, puis le pose suivante déclenche un `POSE_JUMP`.
+2. **Seuil `POSE_JUMP`** (0,5 m et 5 m/s en moins de 0,5 s, traité comme `LOST`) trop sensible, et `jumpRef` n'est pas remis à zéro après un échec de `update()` / une nouvelle surface / une pause.
+3. Texture ou lumière à Serrabone, et `FocusMode.AUTO`, pour une partie des pertes qui ne sont pas des `POSE_JUMP` (non vérifiable sans le journal Xiaomi).
+4. Charge 1920×1080 + profondeur + lecture QR : secondaire. La photo via l'appareil système n'est plus en cause dans la v292.
+
+**Branche** : `etape-3-grokbot-ar-suivi`, partant de `f766591`, worktree `C:\Users\sebastien\lumisite_grokbot` (pas `lumisite_fix`). Fichiers touchés par GrokBot : `app/.../capture/ArTracker.kt`, `app/.../SessionController.kt`, `core/.../compute/PoseJump.kt`, `core/.../PoseJumpTest.kt`. Pas de modification de `ui/SessionScreen.kt`, `ui/DrawTools.kt`, `ui/MapMenus.kt`, `ui/MapView.kt`.
+
+**Correctif B** (cette branche) : `PoseJump.isPoseJump(dtNs, distanceM)` dans `core`, tests JVM aux bornes ; `jumpRef` remis à zéro à chaque échec de `update()`, `onSurfaceCreated` et `pause` ; un saut juste après une interruption de surface est journalisé `RELOC_APRES_INTERRUPTION` et n'est plus compté comme perte de suivi ; les échecs de `update()` journalisent `e.javaClass` en plus du message.
+
+**Proposition détaillée du correctif A, pour Claude** (son couloir) :
+- Sortir la `GLSurfaceView` (et si possible la carte) du `if/else` portrait/paysage de `SessionScreen.kt` l.727–759, pour qu'une seule instance survive à la rotation (slot commun au-dessus des deux branches, ou équivalent). Le commentaire l.698 (« la vue reste composée ») est déjà vrai pour un changement d'onglet dans la même orientation, pas pour un passage portrait/paysage.
+- Sur `onDispose` de l'`AndroidView` : `c.ar.rendering = false`, `glView.onPause()`, `c.ar.pause()`, dans cet ordre (la vue ne doit plus appeler `update()` pendant qu'elle est détruite).
+- `AndroidView` : conserver la même instance (`update` plutôt que de recréer dans `factory`, ou une clé stable indépendante de l'orientation).
+- Test terrain : 10 rotations en session sur le Pixel, le journal ne doit plus montrer `update: null` ni une pluie de `Carte affichée` / `POSE_JUMP`. Ce n'est pas un test JVM.
+- GrokBot n'écrit pas dans ces fichiers ; B est prévu pour se combiner à A (`jumpRef` et `RELOC_APRES_INTERRUPTION`).
+
+Les parcours Maestro rouges (`.maestro/`, mission du 06/12, branche prévue `etape-3-grokbot-maestro`) seront traités après ce correctif B. Pas de push, pas de fusion, pas d'installation sur les téléphones.

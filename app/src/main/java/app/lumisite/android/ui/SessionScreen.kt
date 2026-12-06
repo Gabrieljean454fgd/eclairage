@@ -4,6 +4,7 @@ package app.lumisite.android.ui
 
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.contentDescription
 
@@ -724,37 +725,68 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 Text("Panneau replié : $tabLabel — toucher pour rouvrir", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (maxWidth > maxHeight) {
-            val mapW = SessionLayout.landscapeMapWeight(mapFull)
-            Row(Modifier.fillMaxSize()) {
-                map(Modifier.weight(mapW).fillMaxHeight())
-                Column(Modifier.weight(1f - mapW).fillMaxHeight()) {
-                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { statusRow(); cameraBlock() }
-                    HorizontalDivider()
-                    if (split.panelStrip) panelStrip() else if (split.panel > 0f) panel(Modifier.weight(1f).padding(horizontal = 8.dp)) else Spacer(Modifier.weight(1f))
-                    resumeBanner()
-                    messageBar()
-                    actionBar()
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { statusRow() }
-                cameraBlock()
-                val hasPanel = !split.panelStrip && split.panel > 0f
-                val (mapW, panelW) = when {
-                    !hasPanel -> 1f to 0f
-                    short -> 0.25f to 0.75f
-                    else -> split.map to split.panel
-                }
-                map(Modifier.fillMaxWidth().weight(mapW))
+        // 06/12 (correctif A) : UNE seule structure pour le portrait et le paysage. Avant, deux arbres distincts (Row en paysage,
+        // Column en portrait) : chaque rotation détruisait puis recréait la vue AR (GLSurfaceView) et la carte — « update: null »,
+        // sauts de pose, carte qui repart ailleurs. Ici les six blocs gardent leur place dans la composition ; seule leur
+        // disposition (mesure et placement) change avec l'orientation.
+        val land = maxWidth > maxHeight
+        val hasPanel = !split.panelStrip && split.panel > 0f
+        val mapShare = when { land -> SessionLayout.landscapeMapWeight(mapFull); !hasPanel -> 1f; short -> 0.25f; else -> split.map / (split.map + split.panel) }
+        androidx.compose.ui.layout.Layout(modifier = Modifier.fillMaxSize(), content = {
+            Box(Modifier.layoutId("map")) { map(Modifier.fillMaxSize()) }
+            Column(Modifier.layoutId("status").padding(horizontal = 8.dp, vertical = if (land) 4.dp else 2.dp)) { statusRow() }
+            Box(Modifier.layoutId("camera").then(if (land) Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp) else Modifier)) { cameraBlock() }
+            Box(Modifier.layoutId("divider")) { if (land) HorizontalDivider() }
+            Box(Modifier.layoutId("panel")) {
                 if (split.panelStrip) panelStrip()
-                else if (hasPanel) {
-                    panel(Modifier.weight(panelW).padding(horizontal = 8.dp, vertical = 4.dp))
+                else if (hasPanel) panel(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = if (land) 0.dp else 4.dp))
+            }
+            Column(Modifier.layoutId("bottom")) { resumeBanner(); messageBar(); actionBar() }
+        }) { measurables, constraints ->
+            val w = constraints.maxWidth; val h = constraints.maxHeight
+            fun of(id: String) = measurables.first { it.layoutId == id }
+            fun wrap(id: String, width: Int, left: Int) = of(id).measure(androidx.compose.ui.unit.Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = left.coerceAtLeast(0)))
+            fun exact(id: String, width: Int, height: Int) = of(id).measure(androidx.compose.ui.unit.Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0)))
+            if (land) {
+                // Carte à gauche sur toute la hauteur ; à droite : état, caméra, trait, panneau (le reste), bandeaux et barre d'actions.
+                val mapW = (w * mapShare).toInt(); val sideW = w - mapW
+                val mapP = exact("map", mapW, h)
+                val status = wrap("status", sideW, h)
+                val camera = wrap("camera", sideW, h - status.height)
+                val divider = wrap("divider", sideW, h)
+                val bottom = wrap("bottom", sideW, h - status.height - camera.height - divider.height)
+                val left = h - status.height - camera.height - divider.height - bottom.height
+                val panelP = if (hasPanel) exact("panel", sideW, left) else wrap("panel", sideW, left)
+                layout(w, h) {
+                    mapP.place(0, 0)
+                    var y = 0
+                    status.place(mapW, y); y += status.height
+                    camera.place(mapW, y); y += camera.height
+                    divider.place(mapW, y); y += divider.height
+                    panelP.place(mapW, y)
+                    // Panneau replié : la suite vient juste dessous ; sinon elle est en bas (le panneau ou un vide prend le reste).
+                    bottom.place(mapW, if (split.panelStrip) y + panelP.height else h - bottom.height)
                 }
-                resumeBanner()
-                messageBar()
-                actionBar()
+            } else {
+                // De haut en bas : état, caméra, carte et panneau (qui se partagent le reste), bandeaux et barre d'actions.
+                val status = wrap("status", w, h)
+                val camera = wrap("camera", w, h - status.height)
+                val divider = exact("divider", w, 0)
+                val bottom = wrap("bottom", w, h - status.height - camera.height)
+                val strip = if (split.panelStrip) wrap("panel", w, h - status.height - camera.height - bottom.height) else null
+                val left = (h - status.height - camera.height - bottom.height - (strip?.height ?: 0)).coerceAtLeast(0)
+                val mapH = if (hasPanel) (left * mapShare).toInt() else left
+                val mapP = exact("map", w, mapH)
+                val panelP = strip ?: exact("panel", w, left - mapH)
+                layout(w, h) {
+                    var y = 0
+                    status.place(0, y); y += status.height
+                    camera.place(0, y); y += camera.height
+                    divider.place(0, y)
+                    mapP.place(0, y); y += mapH
+                    panelP.place(0, y); y += panelP.height
+                    bottom.place(0, y)
+                }
             }
         }
     }

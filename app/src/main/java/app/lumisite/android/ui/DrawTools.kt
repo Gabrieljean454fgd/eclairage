@@ -105,12 +105,16 @@ class DrawState {
 
     /** Polygon guidance, shown over the map (the tool panel below may be scrolled out of view in portrait). */
     fun polygonHint(): String? = if (tool != Tool.POLYGON) null
+        else if (polyPreset != null) "Touchez la carte : la forme est posée à cet endroit."
         else if (pts.size < 3) "${pts.size} sommet(s). Un doigt pose un sommet (l'aperçu suit le doigt), deux doigts déplacent la carte."
         else "${pts.size} sommets. Touchez à nouveau le dernier sommet pour fermer."
     var shapeKind by mutableStateOf("rectangle")
     var arrow by mutableStateOf(false)
     var freehand by mutableStateOf(false)
     var zone by mutableStateOf(false)
+    /** Forme toute prête du polygone (triangle, carre, losange, hexagone, etoile) ; null = polygone libre sommet par sommet. */
+    var polyPreset by mutableStateOf<String?>(null)
+    var presetSizeM by mutableStateOf(2.0)
     var annotationType by mutableStateOf(Details.ANNOTATIONS[0])
     var label by mutableStateOf("")
     var comment by mutableStateOf("")
@@ -188,7 +192,8 @@ class DrawState {
                 }
             }
             Tool.LINE -> pts.add(p)
-            Tool.POLYGON -> when (Sketch.polygonTap(pts, p, tolM)) {
+            Tool.POLYGON -> if (polyPreset != null) commit(c, if (zone) "zone" else "shape", "polygon", Shapes.preset(polyPreset!!, p, presetSizeM))
+            else when (Sketch.polygonTap(pts, p, tolM)) {
                 Sketch.PolygonTap.ADD -> pts.add(p)
                 Sketch.PolygonTap.CLOSE -> commit(c, if (zone) "zone" else "shape", "polygon", pts.toList())
                 Sketch.PolygonTap.IGNORE -> c.notify("Il faut au moins 3 sommets pour fermer le polygone.")
@@ -215,14 +220,14 @@ fun shapeLines(c: SessionController, shapes: List<ShapeEvent>, selected: String?
 
 fun shapePoints(c: SessionController, shapes: List<ShapeEvent>, d: DrawState): List<MapPoint> =
     shapes.filter { Shapes.outline(it).size == 1 }.map { s ->
-        MapPoint(c.ltp.toLatLon(s.points[0]), listOfNotNull(s.annotationType, s.label, s.comment).joinToString(" · "),
+        MapPoint(c.ltp.toLatLon(s.points[0]), "✎ " + listOfNotNull(s.annotationType, s.label, s.comment).joinToString(" · "),
             if (s.id == d.selected) android.graphics.Color.rgb(255, 0, 255) else NAMED_COLORS[s.style.stroke] ?: android.graphics.Color.RED, "shape:${s.id}")
     } + if (d.drawsFreehand()) emptyList() else d.pts.mapIndexed { i, p -> MapPoint(c.ltp.toLatLon(p), "Point ${i + 1} du tracé", android.graphics.Color.DKGRAY) }
 
 /** Outil principal de l'onglet Annoter : icône et mot, un quart de la largeur, au moins 64 dp de haut. */
 @Composable
-private fun BigTool(t: Tool, word: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.testTag(t.tag).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp))
+private fun BigTool(t: Tool, word: String, selected: Boolean, modifier: Modifier, tag: String = t.tag, onClick: () -> Unit) {
+    Column(modifier.testTag(tag).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp))
         .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
         .clickable(onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -259,8 +264,13 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
     // Pendant le choix d'un type, la seconde ligne d'outils s'efface : le sélecteur a besoin de la place.
     val choosingType = d.tool == Tool.PLACE && (d.family == null || pickType)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(Tool.PLACE to "Symbole", Tool.LINE to "Ligne", Tool.POLYGON to "Polygone", Tool.ANNOTATION to "Note").forEach { (t, w) ->
-            BigTool(t, w, d.tool == t, Modifier.weight(1f)) { d.editPanel = null; d.request(if (d.tool == t) Tool.SELECT else t) }
+        // Annoter ne connaît pas les symboles de relevé : dessin à main levée, ligne/flèche, formes, notes.
+        listOf(Triple(Tool.LINE, "Tracé libre", true), Triple(Tool.LINE, "Ligne", false), Triple(Tool.POLYGON, "Formes", false), Triple(Tool.ANNOTATION, "Note", false)).forEach { (t, w, free) ->
+            val on = d.tool == t && (t != Tool.LINE || d.freehand == free)
+            BigTool(t, w, on, Modifier.weight(1f), t.tag + if (t == Tool.LINE && free) "_libre" else "") {
+                d.editPanel = null
+                if (on) d.request(Tool.SELECT) else { if (t == Tool.LINE) { if (d.pts.isEmpty()) d.freehand = free }; d.request(t) }
+            }
         }
     }
     // Edition: only when an object is selected (touched on the map or in the list below).
@@ -305,7 +315,19 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
             }
             Text(if (d.freehand) "Dessinez d’un doigt. Relâchez pour enregistrer." else "${d.pts.size} point(s). Touchez les points successifs, puis « Fin ».", style = MaterialTheme.typography.bodySmall)
         }
-        Tool.POLYGON -> FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
+        Tool.POLYGON -> {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(d.polyPreset == null, { d.polyPreset = null; d.pts.clear() }, { Text("Libre") }, modifier = Modifier.testTag("session_annoter_forme_libre"))
+                listOf("triangle" to "Triangle", "carre" to "Carré", "losange" to "Losange", "hexagone" to "Hexagone", "etoile" to "Étoile").forEach { (k, w) ->
+                    FilterChip(d.polyPreset == k, { d.polyPreset = k; d.pts.clear() }, { Text(w) }, modifier = Modifier.testTag("session_annoter_forme_$k"))
+                }
+            }
+            if (d.polyPreset != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Taille", style = MaterialTheme.typography.bodySmall)
+                listOf(1.0, 2.0, 5.0, 10.0).forEach { m -> FilterChip(d.presetSizeM == m, { d.presetSizeM = m }, { Text("${m.toInt()} m") }) }
+            }
+            FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
+        }
         Tool.ANNOTATION -> {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Details.ANNOTATIONS.forEach { a -> FilterChip(d.annotationType == a, { d.annotationType = a }, { Text(a) }, modifier = Modifier.testTag("session_annoter_type_" + a.lowercase().replace(Regex("[^a-z0-9]+"), "_"))) }
@@ -346,18 +368,10 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
             SmallTool(w, t.tag, d.tool == t) { d.editPanel = null; d.request(t) }
         }
     }
-    val surveys = app.lumisite.core.compute.SurveyPositions.current(events)
-    Text("Objets du relevé (${surveys.size + shapes.size})", style = MaterialTheme.typography.labelLarge)
-    if (shapes.isEmpty() && surveys.isEmpty()) Text("Aucun objet sur ce relevé", style = MaterialTheme.typography.bodySmall)
+    // La liste d'Annoter ne répertorie que les annotations : les objets de relevé sont dans l'onglet Relevé.
+    Text("Annotations (${shapes.size})", style = MaterialTheme.typography.labelLarge)
+    if (shapes.isEmpty()) Text("Aucune annotation sur ce relevé", style = MaterialTheme.typography.bodySmall)
     Column {
-        surveys.forEachIndexed { i, sv ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("• ${c.lsItem(sv.kind)?.label ?: sv.kind}${sv.note?.let { " · $it" } ?: ""}", Modifier.weight(1f).testTag("session_objets_releve_" + (i + 1)).clickable { onSelectSurvey(sv.id); d.select(null) }.padding(4.dp),
-                    color = if (sv.id == selectedSurvey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                // Suppression logique : « Annuler » la rétablit.
-                TextButton({ c.editSurvey(sv.id, delete = true); if (selectedSurvey == sv.id) onSelectSurvey(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_objets_releve_supprimer_" + (i + 1))) { Text("🗑") }
-            }
-        }
         shapes.forEachIndexed { i, sh ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("◇ ${sh.annotationType ?: sh.geometryType}${sh.label?.let { " · $it" } ?: ""}${sh.comment?.let { " · $it" } ?: ""}",

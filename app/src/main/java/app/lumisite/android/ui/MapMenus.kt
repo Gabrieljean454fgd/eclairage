@@ -40,7 +40,8 @@ import app.lumisite.core.survey.Details
  */
 @Composable
 private fun MenuBox(tag: String, content: @Composable RowScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 6.dp, tonalElevation = 2.dp, modifier = Modifier.testTag(tag)) {
+    // Discret : fond translucide, ombre légère (la carte reste lisible dessous), même taille de boutons.
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f), shadowElevation = 2.dp, tonalElevation = 0.dp, modifier = Modifier.testTag(tag)) {
         Row(Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }

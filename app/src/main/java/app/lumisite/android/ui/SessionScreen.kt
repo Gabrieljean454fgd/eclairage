@@ -637,6 +637,12 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             if (mode != Mode.NONE) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ mode = Mode.NONE }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_retour")) { Text("← Retour") }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                // Verrouillage vertical proposé à la saisie : la rotation ne dérange plus la visée.
+                var portraitLock by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                TextButton({
+                    portraitLock = !portraitLock
+                    activity.requestedOrientation = if (portraitLock) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_verrou_vertical")) { Text(if (portraitLock) "🔒 Vertical" else "🔓 Vertical") }
                 TextButton({ panelCollapsed = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_panneau_replier")) { Text("Replier le panneau") }
             }
             if (arAvail == ArCoreApk.Availability.SUPPORTED_NOT_INSTALLED || arAvail == ArCoreApk.Availability.SUPPORTED_APK_TOO_OLD) {
@@ -669,7 +675,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                         else -> "Décalage à corriger (orange) : %.2f m (E %+.2f m, N %+.2f m)".format(kotlin.math.hypot(relocTarget.e - est.e, relocTarget.n - est.n), relocTarget.e - est.e, relocTarget.n - est.n)
                     }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("session_recaler_decalage")) }
                 }
-                Mode.SURVEY -> SurveyPanel(c, st.tracking, picked != null, ::refPoint, c.needsReposition())
+                Mode.SURVEY -> SurveyPanel(c, st.tracking, picked != null, ::refPoint, c.needsReposition(), selectedSurvey) { selectedSurvey = it }
                 Mode.DRAW -> DrawPanel(c, draw, mapCenter?.let { c.ltp.toEnu(it).copy(u = 0.0) }, selectedSurvey) { selectedSurvey = it }
                 Mode.SYNC -> SyncPanel(activity, c)
                 Mode.EXPORT -> ExportPanel(activity, repo, c)
@@ -978,7 +984,8 @@ private fun RelocPanel(c: SessionController, pickedTxt: String, ref: (String) ->
 }
 
 @Composable
-private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: Boolean, ref: (String) -> ReferencePoint?, arBlocked: Boolean = false) {
+private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: Boolean, ref: (String) -> ReferencePoint?, arBlocked: Boolean = false,
+                        selectedPlaced: String? = null, onSelectPlaced: (String?) -> Unit = {}) {
     var family by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var useMap by remember { mutableStateOf(tracking != TrackingState.TRACKING || arBlocked) }
@@ -1024,6 +1031,18 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
     }
     Text("Relevé : type du catalogue $catVersion, position AR calibrée ou point touché sur la carte.", style = MaterialTheme.typography.labelLarge)
     LsCatalogPicker(c, family) { if (firstSight != null) c.clearAimCue(); family = it }
+    // Déjà implanté : liste sous les familles (toucher une ligne sélectionne l'objet sur la carte, la corbeille le supprime — « Annuler » le rétablit).
+    val placed = SurveyPositions.current(c.state.collectAsState().value.events)
+    Text("Déjà implanté (${placed.size})", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("session_releve_implantes"))
+    if (placed.isEmpty()) Text("Rien d'implanté sur ce relevé", style = MaterialTheme.typography.bodySmall)
+    placed.asReversed().forEachIndexed { i, sv ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("• ${c.lsItem(sv.kind)?.label ?: sv.kind}${sv.note?.let { " · $it" } ?: ""}",
+                Modifier.weight(1f).clickable { onSelectPlaced(sv.id) }.padding(vertical = 8.dp).testTag("session_releve_implante_" + (i + 1)),
+                color = if (sv.id == selectedPlaced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            TextButton({ c.editSurvey(sv.id, delete = true); if (selectedPlaced == sv.id) onSelectPlaced(null) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("🗑") }
+        }
+    }
     DetailsForm(family, details)
     OutlinedTextField(note, { note = it }, label = { Text("Commentaire (facultatif)") }, modifier = Modifier.testTag("session_releve_commentaire_facultatif"))
     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(useMap, { if (!arBlocked) { if (firstSight != null) c.clearAimCue(); useMap = it } }, enabled = !arBlocked, modifier = Modifier.testTag("session_releve_checkbox")); Text("Position manuelle (point touché sur la carte)", style = MaterialTheme.typography.bodySmall) }

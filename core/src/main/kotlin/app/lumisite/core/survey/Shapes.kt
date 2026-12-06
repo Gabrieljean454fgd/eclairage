@@ -32,7 +32,35 @@ object Shapes {
         "rectangle" -> if (s.points.size >= 2) { val a = s.points[0]; val b = s.points[1]; listOf(a, Enu(b.e, a.n, 0.0), b, Enu(a.e, b.n, 0.0), a) } else s.points
         "circle" -> s.points.firstOrNull()?.let { c -> val r = s.radiusM ?: 1.0; (0..32).map { i -> val t = 2 * Math.PI * i / 32; Enu(c.e + r * cos(t), c.n + r * sin(t), 0.0) } } ?: emptyList()
         "polygon" -> if (s.points.isNotEmpty()) s.points + s.points.first() else s.points
+        "arrow" -> arrowWithHead(s.points)
         else -> s.points
+    }
+
+    /** Trait + pointe de flèche (deux ailes à 28° de part et d'autre du dernier tronçon), en un seul tracé. */
+    fun arrowWithHead(p: List<Enu>): List<Enu> {
+        if (p.size < 2) return p
+        val tip = p.last(); val from = p[p.size - 2]
+        val dx = tip.e - from.e; val dy = tip.n - from.n
+        val len = hypot(dx, dy)
+        if (len < 1e-6) return p
+        val h = (len * 0.3).coerceIn(0.15, 0.8)
+        val ang = Math.atan2(dy, dx) + Math.PI
+        fun wing(a: Double) = Enu(tip.e + h * cos(ang + a), tip.n + h * sin(ang + a), 0.0)
+        return p + listOf(wing(Math.toRadians(28.0)), tip, wing(-Math.toRadians(28.0)))
+    }
+
+    /** Formes toutes prêtes autour d'un centre : côté [size] m (triangle, carré, losange, étoile à 5 branches). */
+    fun preset(kind: String, c: Enu, size: Double): List<Enu> {
+        val r = size / 2
+        fun ngon(n: Int, rot: Double, rad: Double) = (0 until n).map { i -> val t = rot + 2 * Math.PI * i / n; Enu(c.e + rad * cos(t), c.n + rad * sin(t), 0.0) }
+        return when (kind) {
+            "triangle" -> ngon(3, Math.PI / 2, r * 1.15)
+            "carre" -> ngon(4, Math.PI / 4, r * 1.414)
+            "losange" -> ngon(4, Math.PI / 2, r * 1.2)
+            "hexagone" -> ngon(6, 0.0, r)
+            "etoile" -> (0 until 10).map { i -> val t = Math.PI / 2 + 2 * Math.PI * i / 10; val rad = if (i % 2 == 0) r else r * 0.42; Enu(c.e + rad * cos(t), c.n + rad * sin(t), 0.0) }
+            else -> ngon(4, Math.PI / 4, r * 1.414)
+        }
     }
 
     fun centroid(s: ShapeEvent): Enu = Enu(s.points.map { it.e }.average(), s.points.map { it.n }.average(), 0.0)

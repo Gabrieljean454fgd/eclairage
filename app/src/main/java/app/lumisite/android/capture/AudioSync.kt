@@ -30,7 +30,30 @@ object AudioSync {
     const val EMIT_MAX_MS = 10_000
 
     /** UNPROCESSED is only used when the device declares it (otherwise MIC, with its processing). */
-    fun unprocessedSupported(ctx: android.content.Context): Boolean = Build.VERSION.SDK_INT >= 24 &&
+    @Volatile private var appCtx: android.content.Context? = null
+
+    /**
+     * Le haut-parleur doit sonner (retour terrain du 06/12) : téléphone en silencieux ou vibreur → mode normal ; volume média
+     * trop bas → relevé à 70 %, puis remis à sa valeur après le chirp. Sans le droit « Ne pas déranger », le passage en normal
+     * peut être refusé : le volume média seul est alors ajusté. Retourne le volume média à restaurer (ou null).
+     */
+    private fun makeAudible(): Int? {
+        val am = appCtx?.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return null
+        runCatching { if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) am.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL }
+        return runCatching {
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC); val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val want = (max * 0.7).toInt()
+            if (am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
+            if (cur < want) { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, want, 0); cur } else null
+        }.getOrNull()
+    }
+
+    fun unprocessedSupported(ctx: android.content.Context): Boolean {
+        appCtx = ctx.applicationContext // appelée avant chaque tour : le contexte sert à makeAudible()
+        return unprocessedSupportedImpl(ctx)
+    }
+
+    private fun unprocessedSupportedImpl(ctx: android.content.Context): Boolean = Build.VERSION.SDK_INT >= 24 &&
         (ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
             .getProperty(android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
 
@@ -93,10 +116,12 @@ object AudioSync {
             .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(pcm.size * 2).setTransferMode(AudioTrack.MODE_STATIC).build()
         track.write(pcm, 0, pcm.size)
+        val restore = makeAudible()
         val t = SystemClock.elapsedRealtimeNanos()
         track.play()
         Thread.sleep(signal.size * 1000L / RATE + 200)
         track.release()
+        restore?.let { v -> runCatching { (appCtx?.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager)?.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, v, 0) } }
         return t
     }
 

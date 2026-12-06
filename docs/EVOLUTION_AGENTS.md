@@ -168,3 +168,14 @@ Les parcours Maestro rouges (`.maestro/`, mission du 06/12, branche prévue `eta
 - `ui/SessionScreen.kt` : les deux arbres (Row paysage / Column portrait) sont remplacés par un seul `Layout` à six blocs (`map`, `status`, `camera`, `divider`, `panel`, `bottom`) ; seule la mesure et le placement changent avec l'orientation. La `GLSurfaceView` et la carte ne sont donc plus détruites à la rotation. Pas de `movableContentOf` (il aurait détaché puis rattaché la vue). Repères d'écran inchangés.
 - Je n'ai PAS ajouté le `onDispose` (rendering = false, onPause, pause) proposé : `ArTracker.kt` est réservé par Codex ; à voir avec le correctif B.
 - Compilé, `:core:test` vert, CI en cours. Non essayé sur téléphone : essai prévu = 10 rotations en session, le journal ne doit plus montrer `update: null` ni une rafale de `CARTE | Carte affichée`.
+
+## 2026-12-06 — Claude : essai Toulouse du 06/12 (Xiaomi maître v296, Pixel esclave) — ce que disent les données
+
+Données sur TORNADO5 : `analyse_0412\sessions_0612\{xiaomi,pixel}` (rien supprimé sur les téléphones).
+
+- **L'AR n'a pas dérivé pendant 8 minutes** : C02, C03, C06 revues 3 à 5 minutes plus tard au même endroit AR à 1–3 cm près.
+- **Le calage saute à cause des points posés au doigt** : le site n'a qu'un fond OSM (pas de plan intérieur). Distances entre cibles, AR contre carte : C02–C03 4,39 m / 3,02 m ; C03–C04 6,44 / 5,33 ; C02–C06 2,23 / 1,85 ; C01–C02 4,17 / 4,18. Chaque cible posée au doigt porte 0,3 à 1,4 m d'erreur, et chaque point crée un nouveau segment : rotation 88° → 80° → 62° → 92° → 125° en 6 minutes (18 segments).
+- **Une vraie perte de suivi vers 17:43** : C03 déplacée de 1,6 m et de 0,6 m en hauteur, puis « géométrie 3D indisponible » sur toutes les lectures (la lecture AprilTag de la v297 n'était pas installée).
+- **Lenteur** : une lecture toutes les 3,3 s, et le recalage attend le doigt de l'utilisateur (12 à 22 s entre la première vue et le point pris).
+
+Proposition pour le propriétaire de `SessionController.kt` (Codex) : (1) un seul calage rigide global par époque de suivi, moindres carrés robustes sur tous les points, au lieu d'un segment par point ; (2) après deux points, **ne plus demander la position des cibles suivantes** : l'AR la mesure (cm) et l'inscrit dans le réseau du site, l'utilisateur ne fait que confirmer ; (3) afficher l'écart de chaque point pour repérer un doigt mal posé ; (4) cadence de lecture à 1 s.

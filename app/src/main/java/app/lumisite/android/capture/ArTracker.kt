@@ -148,6 +148,9 @@ class ArTracker(
     var sensorTiltDeg: (() -> Double?)? = null
     private var lastAnchorReportMs = 0L
     @Volatile var onAnchors: ((Map<String, Pair<List<Double>, List<Double>>>) -> Unit)? = null
+    /** Appelé (fil GL ou fil principal) quand la surface ou la session est interrompue : échec de update(), onSurfaceCreated, pause. */
+    @Volatile var onSurfaceInterrupt: (() -> Unit)? = null
+    private fun signalSurfaceInterrupt() { onSurfaceInterrupt?.invoke() }
     fun requestAnchor(id: String, pose: PoseSample, kind: AnchorKind = AnchorKind.GROUP) { anchorAdds += Triple(id, pose, kind) }
     fun dropAnchor(id: String) { anchorDrops += id }
 
@@ -243,7 +246,7 @@ class ArTracker(
                 } catch (e: Exception) { setError("enregistrement $path : ${e.javaClass.simpleName} ${e.message}") }
             }
         }
-        try { s.resume() } catch (e: Exception) { setError("resume: ${e.message}") }
+        try { s.resume() } catch (e: Exception) { setError("resume: ${e.javaClass.simpleName}: ${e.message}") }
     }
 
     fun pause() {
@@ -251,7 +254,8 @@ class ArTracker(
         // Flash back to OFF in the config too, otherwise ARCore relights it on resume while the UI says "off".
         session?.let { s -> runCatching { applyTorchInternal(s, false) } }
         torchOn.value = false
-        try { session?.pause() } catch (e: Exception) { setError("pause: ${e.message}") }
+        try { session?.pause() } catch (e: Exception) { setError("pause: ${e.javaClass.simpleName}: ${e.message}") }
+        signalSurfaceInterrupt()
     }
 
     /** Call only once the GLSurfaceView is paused (no concurrent onDrawFrame). Never throws. */
@@ -269,6 +273,8 @@ class ArTracker(
         bg.create()
         lineRenderer.create()
         session?.setCameraTextureName(bg.textureId)
+        // Nouvelle surface EGL (rotation, AndroidView recréée) : le repère précédent ne doit plus servir de référence à POSE_JUMP.
+        signalSurfaceInterrupt()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -752,7 +758,12 @@ class ArTracker(
         if (viewportChanged) { s.setDisplayGeometry(displayRotation(), viewportW, viewportH); viewportChanged = false }
         s.setCameraTextureName(bg.textureId)
         val generation = targetFrameGeneration
-        val frame: Frame = try { s.update() } catch (e: Exception) { setError("update: ${e.message}"); return }
+        val frame: Frame = try { s.update() } catch (e: Exception) {
+            invalidateTargetGeometry()
+            signalSurfaceInterrupt()
+            setError("update: ${e.javaClass.simpleName}: ${e.message}")
+            return
+        }
         bg.draw(frame)
         val cam = frame.camera
         val nowMs = SystemClock.elapsedRealtime()

@@ -31,6 +31,7 @@ import app.lumisite.core.catalog.EquipmentCatalog
 import app.lumisite.core.catalog.LsCatalog
 import app.lumisite.core.catalog.LsItem
 import app.lumisite.core.compute.SurveyPositions
+import app.lumisite.core.compute.PoseJump
 import app.lumisite.core.compute.ArSiteOverlays
 import app.lumisite.core.compute.ArSymbols
 import app.lumisite.core.compute.Aim
@@ -186,6 +187,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         it.onAnchors = { m -> onAnchors(m) }; it.sensorTiltDeg = { sensors.cameraTiltDeg }; it.ceilingHeightM = site.ceilingHeightM
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
         it.catalog = CatalogStore.getLs(ctx)
+        it.onSurfaceInterrupt = { noteSurfaceInterrupt() }
     }
     val gnss = GnssClassifier()
     val solverSettings = SolverSettings()
@@ -311,7 +313,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     companion object {
         /** Saut de position (m) entre deux images consécutives au-delà duquel le repère AR est considéré comme changé. */
-        const val FRAME_JUMP_M = 0.5
+        const val FRAME_JUMP_M = PoseJump.FRAME_JUMP_M
         /** Après une perte : cible retrouvée à moins de cette distance (m) de sa place = repère AR inchangé, calage conservé. */
         const val FRAME_KEPT_M = 0.35
         /** Sessions being closed off the main thread, by session id (process-wide: survives the screen and the activity). */
@@ -355,13 +357,16 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         // a cru les cibles « déplacées ». Un saut de position > 0,5 m entre deux images (< 0,5 s) est traité comme une perte de suivi :
         // position à recaler, et la prochaine cible vue recale tout (fenêtre de calibrage remise à zéro).
         if (simThread == null && pose != null && state == TrackingState.TRACKING) {
-            val ref = jumpRef
+            // Codex + GrokBot (07/12) : après une interruption on compare à la dernière pose connue ; un saut impose de recaler
+            // (l'ancien calage n'est pas gardé), seule la raison au journal change.
+            val (afterInterrupt, prevInterrupt) = consumeSurfaceInterrupt()
+            val ref = if (afterInterrupt) prevInterrupt else jumpRef
             jumpRef = pose
             if (ref != null) {
                 val dt = pose.t.monotonicNs - ref.t.monotonicNs
                 val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
-                if (dt in 1..500_000_000L && d > FRAME_JUMP_M && d / (dt / 1e9) > 5.0) {
-                    markFrameJump("POSE_JUMP", d)
+                if (PoseJump.isPoseJump(dt, d)) {
+                    markFrameJump(if (afterInterrupt) "RELOC_APRES_INTERRUPTION" else "POSE_JUMP", d)
                     return false
                 }
             }
@@ -383,6 +388,25 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     private var jumpRef: PoseSample? = null
+    private var interruptRef: PoseSample? = null
+    @Volatile private var afterSurfaceInterrupt = false
+    private val jumpLock = Any()
+
+    /** Echec de update(), nouvelle surface EGL, ou pause : ne plus comparer au jumpRef courant. */
+    private fun noteSurfaceInterrupt() {
+        synchronized(jumpLock) {
+            afterSurfaceInterrupt = true
+            if (jumpRef != null) interruptRef = jumpRef
+            jumpRef = null
+        }
+    }
+
+    private fun consumeSurfaceInterrupt(): Pair<Boolean, PoseSample?> = synchronized(jumpLock) {
+        val flag = afterSurfaceInterrupt
+        val prev = if (flag) interruptRef else null
+        if (flag) { afterSurfaceInterrupt = false; interruptRef = null }
+        flag to prev
+    }
 
     /** Le repère AR a changé sans perte de suivi déclarée : journalisé comme une perte (raison explicite), le suivi reprend à l'image suivante. */
     private fun markFrameJump(reason: String, distanceM: Double) {

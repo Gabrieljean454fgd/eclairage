@@ -347,21 +347,24 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     fun markArUnavailable(reason: String) = logTracking(TrackingState.UNAVAILABLE, reason)
 
-    private fun onArFrame(pose: PoseSample?, state: TrackingState, reason: String?) {
-        if (closed) return
+    private fun onArFrame(pose: PoseSample?, state: TrackingState, reason: String?): Boolean {
+        if (closed) return false
         // Debug/CI (simuler_pose_ar): synthetic poses replace the real ARCore frames, also when ARCore runs without tracking.
-        if (simThread != null && pose?.source != "SIMULATED_DEBUG") return
+        if (simThread != null && pose?.source != "SIMULATED_DEBUG") return true
         // Terrain 03/12 : ARCore a recalé son repère de 6,5 m SANS passer par « suivi perdu » ; l'app a gardé l'ancien calage et
         // a cru les cibles « déplacées ». Un saut de position > 0,5 m entre deux images (< 0,5 s) est traité comme une perte de suivi :
         // position à recaler, et la prochaine cible vue recale tout (fenêtre de calibrage remise à zéro).
         if (simThread == null && pose != null && state == TrackingState.TRACKING) {
             val ref = jumpRef
+            jumpRef = pose
             if (ref != null) {
                 val dt = pose.t.monotonicNs - ref.t.monotonicNs
                 val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
-                if (dt in 1..500_000_000L && d > FRAME_JUMP_M && d / (dt / 1e9) > 5.0) markFrameJump("POSE_JUMP", d)
+                if (dt in 1..500_000_000L && d > FRAME_JUMP_M && d / (dt / 1e9) > 5.0) {
+                    markFrameJump("POSE_JUMP", d)
+                    return false
+                }
             }
-            jumpRef = pose
         } else jumpRef = null
         logTracking(state, reason)
         if (pose != null) {
@@ -376,12 +379,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                 _state.update { it.copy(lastPose = pose) }
             }
         }
+        return true
     }
 
     private var jumpRef: PoseSample? = null
 
     /** Le repère AR a changé sans perte de suivi déclarée : journalisé comme une perte (raison explicite), le suivi reprend à l'image suivante. */
     private fun markFrameJump(reason: String, distanceM: Double) {
+        ar.invalidateTargetGeometry()
         DiagLog.i("POSITION", "Repère AR décalé de %.2f m ($reason) : position à recaler, la prochaine cible vue recale".format(java.util.Locale.ROOT, distanceM))
         logTracking(TrackingState.LOST, reason)
         _state.update { it.copy(message = "Repère AR décalé de %.1f m : montrez une cible pour recaler.".format(java.util.Locale.FRANCE, distanceM)) }

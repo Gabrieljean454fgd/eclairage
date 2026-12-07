@@ -34,6 +34,7 @@ Exemple :
 | `audio.chirp_heard` | `emitter_id`, `counter`, `sample_index`, `rate_hz`, `score`, `audio_ts_frame`, `audio_ts_ns`, `audio_ts_base` |
 | `audio.file` | `path`, `rate_hz`, `start_t_mono_ns` (WAV gardé pour recalcul au bureau) |
 | `lidar.depth` | `path` (fichier binaire de profondeur), `width`, `height`, `intrinsics` [fx, fy, cx, cy], `pose_seq` (trame `pose` associée) |
+| `image` | « Mode mesure » iPhone : `path` (`images/img_<t>.jpg`, image capteur en paysage, non tournée), `width`, `height`, `intrinsics` [fx, fy, cx, cy], `p`, `q` (caméra ARKit), `tracking`, `source` (`ARKIT_CAPTURED_IMAGE`) |
 | `scan.mesh` | `path` (maillage OBJ/PLY), `pose_seq`, `anchor_id` |
 | `link.state` | `peer_id`, `state` (`CONNECTED` / `LOST` / `RESUMED`), `transport` |
 | `gap` | `stream`, `from_seq`, `to_seq`, `reason` : coupure signalée, jamais comblée (R1) |

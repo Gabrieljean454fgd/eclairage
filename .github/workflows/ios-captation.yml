@@ -28,7 +28,7 @@ jobs:
         run: |
           cd ios
           mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/LumiSiteCapteur.app Payload/
-          V=$(cat ANDROID_VERSION); zip -qry "LumiSiteCapteur-ios-0.2.2-build${V}-android-v${V}-${GITHUB_SHA::7}-non-signe.ipa" Payload
+          V=$(cat ANDROID_VERSION); zip -qry "LumiSiteCapteur-ios-0.3.0-build${V}-android-v${V}-${GITHUB_SHA::7}-non-signe.ipa" Payload
           shasum -a 256 LumiSiteCapteur-*.ipa
       - uses: actions/upload-artifact@v4
         with:

@@ -332,6 +332,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private let altimeter = CMAltimeter()
     private var arSession: ARSession?
+    let measure = MeasureTap()
+    @Published var measureMode = false { didSet { measure.enabled = measureMode } }
+    var previewSession: ARSession? { arSession }
     @Published var arkitEnabled = true
     @Published var arkitText = "ARKit : —"
     private var lastPoseNs: Int64 = 0
@@ -356,6 +359,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         s.delegate = self
         s.run(cfg)
         arSession = s
+        measure.writer = writer; measure.dir = sessionDir
         arkitText = "ARKit : démarrage…"
     }
 
@@ -445,6 +449,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         if lidarActive { stopLidarSequence() }
         altimeter.stopRelativeAltitudeUpdates()
         arSession?.pause(); arSession = nil
+        measure.writer = nil; measure.dir = nil
     }
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {
@@ -459,6 +464,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         case .limited(let r): state = "PAUSED"; reason = "\(r)"
         }
         let planes = frame.anchors.filter { $0 is ARPlaneAnchor }.count
+        measure.take(frame, t: t, tracking: state,
+                     p: [m.columns.3.x, m.columns.3.y, m.columns.3.z].map { Double($0) },
+                     q: [q.imag.x, q.imag.y, q.imag.z, q.real].map { Double($0) })
         if lidarFlag.on, t - lidarFlag.lastNs >= 200_000_000, let sd = frame.sceneDepth {
             lidarFlag.lastNs = t
             let dm = sd.depthMap

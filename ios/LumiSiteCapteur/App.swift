@@ -54,6 +54,12 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(engine.running ? .red : .blue)
                     Toggle("Pose ARKit (caméra + LiDAR)", isOn: $engine.arkitEnabled).disabled(engine.running)
+                    Toggle("Mode mesure (aperçu + 1 image/s)", isOn: $engine.measureMode).disabled(!engine.arkitEnabled)
+                    if engine.measureMode && engine.running, let session = engine.previewSession {
+                        ARPreview(session: session).frame(height: 360)
+                        Text(engine.arkitText).font(.headline)
+                        Text("Gardez l'application à l'écran. Devant chaque cible : arrêt 2 s à environ 1 m.").font(.caption)
+                    }
                     if engine.lidarSupported {
                         Button(engine.lidarActive ? "Arrêter la séquence LiDAR" : "Démarrer une séquence LiDAR (sur la cible)") { engine.toggleLidarSequence() }
                             .buttonStyle(.borderedProminent).tint(engine.lidarActive ? .red : .purple)

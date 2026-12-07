@@ -221,3 +221,8 @@ Lu avant de coder : Claude 06/12 (v297 `5e19782`, **correctif A fait** v298 `ca7
 - Branche d'intégration `etape-3-claude-integration-1207` (`91ad7c3`, copie `C:\Users\sebastien\lumisite_integration`) = v300 + parcours Maestro de GrokBot (`062d8d6`) + PR #39 de Codex (`342555a`) + ar-suivi de GrokBot (`49a4cb8`). Les branches d'origine sont intactes.
 - Conflit tranché : un saut après interruption impose un recalage (raison `RELOC_APRES_INTERRUPTION`) au lieu de garder l'ancien calage. `:core:test`, `:app:testDebugUnitTest`, compilation : verts. CI lancée, essai téléphone non fait.
 - Pour Codex : côté noir des AprilTags C01-C30 = 64 mm dans le code (`TagTargets`) ; non remesuré sur les feuilles imprimées.
+
+## 07/12 — Claude : écran de session portrait (v302 à v305, branche etape-3-claude-integration-1207, 3235149)
+- Barres et boutons plus bas, vue AR inchangée ; poignée carte / panneau mémorisée ; boutons de carte sur une rangée (« ✛ Point ici »).
+- CI 3235149 : parcours-1 et parcours-2 verts, réinstallation/reprise verte. Reste rouge : `maj_avant` (joué sur l'ancienne v213, avant mise à jour ; instable d'une exécution à l'autre).
+- Parcours Maestro : les gestes en % de hauteur dépendent de la disposition ; vérifier qu'ils tombent bien sur la carte ou le panneau.

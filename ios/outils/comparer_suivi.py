@@ -1,7 +1,7 @@
 """Compare le suivi AR d'un Android et d'un iPhone sur un même parcours devant des cibles AprilTag.
 
 Aucune synchro d'horloge ni calage au site : chaque téléphone est jugé dans son propre repère AR.
-  - incidents de suivi : pertes et sauts de pose, regroupés s'ils sont à moins de 10 s ;
+  - incidents de suivi : pertes, sauts et trous de plus de 2 s dans les poses, regroupés s'ils sont à moins de 10 s ;
   - écart aux cibles : de combien une même cible « bouge » d'un passage à l'autre.
 
 Usage :
@@ -34,9 +34,11 @@ def incidents(times):
 
 def tracking_report(poses):
     """poses : [(t_s, [x, y, z], état)] triées. Mêmes seuils que PoseJump côté Android."""
-    losses, jumps, path, good = [], [], 0.0, 0.0
+    losses, jumps, gaps, path, good = [], [], [], 0.0, 0.0
     for (t0, p0, s0), (t1, p1, s1) in zip(poses, poses[1:]):
         dt, d = t1 - t0, math.dist(p0, p1)
+        if dt > 2:  # application interrompue : invisible autrement
+            gaps.append(t1)
         if s0 == "TRACKING" and s1 != "TRACKING":
             losses.append(t1)
         elif s0 == s1 == "TRACKING" and dt <= 0.5:
@@ -47,7 +49,7 @@ def tracking_report(poses):
                 good += dt
     dur = poses[-1][0] - poses[0][0]
     print(f"  durée {dur / 60:.1f} min, suivi normal {good / 60:.1f} min, chemin {path:.0f} m")
-    print(f"  pertes {len(losses)}, sauts {len(jumps)} → INCIDENTS : {incidents(losses + jumps)}")
+    print(f"  pertes {len(losses)}, sauts {len(jumps)}, trous {len(gaps)} → INCIDENTS : {incidents(losses + jumps + gaps)}")
 
 
 def target_report(sightings):

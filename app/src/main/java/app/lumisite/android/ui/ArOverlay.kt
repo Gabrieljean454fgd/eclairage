@@ -161,11 +161,11 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // « Contours » switch of the stripped AR lines (plane outlines, vertical wall edges).
             androidx.compose.material3.FilterChip(selected = contours, onClick = { c.ar.contoursOn.value = !contours },
-                label = { Text(if (contours) "Contours du site" else "Contours masqués") }, modifier = Modifier.testTag("session_ar_contours"))
+                label = { Text(if (contours) "Contours" else "Contours off") }, modifier = Modifier.testTag("session_ar_contours"))
             androidx.compose.material3.FilterChip(selected = arCoreEdges, onClick = { c.ar.arCoreEdgesOn.value = !arCoreEdges },
-                label = { Text(if (arCoreEdges) "Arêtes ARCore" else "Arêtes ARCore : off") }, modifier = Modifier.testTag("session_ar_aretes_arcore"))
+                label = { Text(if (arCoreEdges) "Arêtes" else "Arêtes off") }, modifier = Modifier.testTag("session_ar_aretes_arcore"))
             // Session > Torche (lamp icon) and Session > Mesure (ruler icon), 48 dp touch targets.
-            OutlinedButton({ c.ar.setTorch(!torch) }, modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
+            OutlinedButton({ c.ar.setTorch(!torch) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
                 Text(if (torch) "🔦●" else "🔦", fontSize = 16.sp)
             }
             OutlinedButton({
@@ -178,7 +178,7 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
                     a = null
                     onMeasureArmed(false)
                 }
-            }, modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
+            }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
         }
         }
         measure?.let { Text(it, style = MaterialTheme.typography.labelSmall) }

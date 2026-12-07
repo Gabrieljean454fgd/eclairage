@@ -767,7 +767,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                         detectVerticalDragGestures(onDragEnd = { sizePrefs.edit().putFloat("part_carte", userShare).apply() }) { change, dy ->
                             change.consume()
                             val from = if (userShare >= 0f) userShare else 0.45f
-                            userShare = (from + dy / shared[0]).coerceIn(0.15f, 0.85f)
+                            userShare = (from + dy / shared[0]).coerceIn(0.25f, 0.85f)
                         }
                     }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(56.dp, 10.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))

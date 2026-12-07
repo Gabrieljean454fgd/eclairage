@@ -632,7 +632,7 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
             Text("Plan PDF : " + (plan.let { if (it.placement == null) "aucun (boutons ci-dessous ou menu Fond de la carte)" else it.name }), style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("plan_site_etat"))
             // Plans fournis : un bouton par PDF de files/plans_fournis, sans sélecteur de fichiers.
-            val provided = remember(plan.version) { providedPlans(ctx) }
+            val provided = remember(plan.version) { providedPlansForSite(ctx, plan) }
             provided.forEachIndexed { i, f ->
                 val current = plan.placement != null && plan.name == f.name
                 Button(onClick = { planImportToast(ctx, plan, plan.importFile(f)) }, modifier = Modifier.fillMaxWidth().testTag("plan_fourni_$i")) {
@@ -645,6 +645,12 @@ fun SiteScreen(site: Site, sessions: List<SessionHeader>, surveys: List<SurveyPo
                 }
                 if (plan.placement != null) OutlinedButton(onClick = { planDialog = true }, modifier = Modifier.weight(1f).testTag("plan_reglages")) {
                     Text("Réglages du plan", maxLines = 2)
+                }
+                if (plan.placement != null) {
+                    var sure by remember(plan.version) { mutableStateOf(false) }
+                    OutlinedButton(onClick = { if (sure) { plan.remove(); sure = false } else sure = true }, modifier = Modifier.testTag("plan_supprimer")) {
+                        Text(if (sure) "Supprimer ?" else "🗑", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
             Text("Relevés : ${surveys.size} (${surveys.count { it.site == null }} sans position)", style = MaterialTheme.typography.bodySmall)

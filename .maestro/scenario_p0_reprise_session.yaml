@@ -158,22 +158,23 @@ name: "Session reprise donnees affichees"
 - assertVisible: "2 relevé\\(s\\), 1 point\\(s\\) de calibrage de la session précédente"
 - assertVisible: { id: "session_reprise_positionner" }
 # Les 2 relevés sont listés (et dessinés sur la carte) avant tout repositionnement.
-- tapOn: { id: "session_annoter" }
+# v299 : la liste des objets implantés est sous les familles de Relevé (elle a quitté Annoter).
+- tapOn: { id: "session_releve" }
 # Pixel v173 : la liste n'était pas atteinte. Après reprise, le bas de l'écran est occupé par le bandeau et le message
 # fixés (~78–91 % de la hauteur, capture CI du 09/11) : un balayage partant à 80 % démarre sur cette zone fixe.
 # Les balayages partent donc à 74 %, dans le panneau défilant (comme les autres boucles de ce flow).
 - repeat:
-    while: { notVisible: { id: "session_objets_releve_2" } }
+    while: { notVisible: { id: "session_releve_implante_2" } }
     times: 14
     commands:
       - swipe: { start: "50%,76%", end: "50%,62%", duration: 600 }
-- assertVisible: { id: "session_objets_releve_2" }
+- assertVisible: { id: "session_releve_implante_2" }
 - repeat:
-    while: { notVisible: { id: "session_objets_releve_1" } }
+    while: { notVisible: { id: "session_releve_implante_1" } }
     times: 4
     commands:
       - swipe: { start: "50%,76%", end: "50%,86%", duration: 600 }
-- assertVisible: { id: "session_objets_releve_1" }
+- assertVisible: { id: "session_releve_implante_1" }
 # Le bouton du bandeau ouvre Session > Calibrer, où la ligne de la session précédente est affichée.
 - tapOn: { id: "session_reprise_positionner" }
 - repeat:

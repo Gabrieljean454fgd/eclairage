@@ -552,7 +552,7 @@ fun OsmMap(
                 text = { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(MapPrefs.cadastre, null, modifier = Modifier.testTag("carte_cadastre")); Text("Cadastre IGN (Parcellaire Express) par-dessus") } },
                 onClick = { MapPrefs.cadastre = !MapPrefs.cadastre; MapPrefs.save(ctx); cadastreDrawn = false; menu = false },
             )
-            if (plan != null) providedPlans(ctx).forEachIndexed { i, f ->
+            if (plan != null) providedPlansForSite(ctx, plan).forEachIndexed { i, f ->
                 DropdownMenuItem(
                     text = { Text((if (plan.placement != null && plan.name == f.name) "✓ " else "") + "Plan : ${f.name}") },
                     onClick = { menu = false; endCalib(); if (planImportToast(ctx, plan, plan.importFile(f))) planDialog = true },

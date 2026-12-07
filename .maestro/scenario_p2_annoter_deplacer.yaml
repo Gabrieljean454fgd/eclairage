@@ -25,7 +25,12 @@ name: Session annoter selection directe et deplacement
 - runFlow: commun/panneau_haut.yaml
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
 # Session > Relevé > photo automatique (activée par défaut) : l'appareil photo s'ouvre, retour sans photo, « Passer ».
-- back
+# Depuis f2faf9d la photo est prise dans l'image AR (pas d'appareil photo système) : le retour n'est utile que si une
+# application caméra s'est ouverte par-dessus (le bandeau n'est alors pas visible).
+- runFlow:
+    when: { notVisible: { id: "session_photo_proposee" } }
+    commands:
+      - back
 - extendedWaitUntil:
     visible: { id: "session_photo_proposee" }
     timeout: 15000

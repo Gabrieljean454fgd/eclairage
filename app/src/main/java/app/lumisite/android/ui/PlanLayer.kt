@@ -184,6 +184,10 @@ class PlanLayer(private val dir: File, private val origin: LatLon? = null) {
 fun providedPlans(ctx: Context): List<File> =
     File(ctx.filesDir, "plans_fournis").listFiles { f -> f.isFile && f.name.endsWith(".pdf", ignoreCase = true) }?.sortedBy { it.name }.orEmpty()
 
+/** Retour terrain du 06/12 : les PDF fournis sont communs à l'appareil, donc ceux d'autres sites ; seul celui que ce site utilise déjà reste proposé. */
+fun providedPlansForSite(ctx: Context, plan: PlanLayer): List<File> =
+    providedPlans(ctx).filter { plan.placement != null && plan.name == it.name }
+
 /** Nom affiché du document choisi dans le sélecteur de fichiers. */
 fun pdfDisplayName(ctx: Context, uri: Uri): String? = runCatching {
     ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { q -> if (q.moveToFirst()) q.getString(0) else null }

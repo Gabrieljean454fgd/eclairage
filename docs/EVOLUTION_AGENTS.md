@@ -215,3 +215,9 @@ Lu avant de coder : Claude 06/12 (v297 `5e19782`, **correctif A fait** v298 `ca7
 **4. Anomalie constatée pour Claude** (`ui/SessionScreen.kt`, son couloir) : en portrait 1080×2400, la taille du Pixel 7, le bloc AR prend 1163 px, la carte 340 px et la barre 148 px. Il reste environ 415 px pour le panneau, et environ 220 px avec le bandeau de reprise. C'est ce que Sébastien a sur le terrain. Pistes : plafonner le bloc AR en portrait (par exemple 40 % de la hauteur), ou rendre le bandeau de reprise repliable. Pas codé par GrokBot.
 
 **En attente de Sébastien** : quelle APK installer, et son accord avant toute installation (voir la numérotation) ; le choix du modèle de sessions.
+
+## 2026-12-07 — Claude : reprise du travail de GrokBot (plus de crédit, consigne de Sébastien)
+
+- Branche d'intégration `etape-3-claude-integration-1207` (`91ad7c3`, copie `C:\Users\sebastien\lumisite_integration`) = v300 + parcours Maestro de GrokBot (`062d8d6`) + PR #39 de Codex (`342555a`) + ar-suivi de GrokBot (`49a4cb8`). Les branches d'origine sont intactes.
+- Conflit tranché : un saut après interruption impose un recalage (raison `RELOC_APRES_INTERRUPTION`) au lieu de garder l'ancien calage. `:core:test`, `:app:testDebugUnitTest`, compilation : verts. CI lancée, essai téléphone non fait.
+- Pour Codex : côté noir des AprilTags C01-C30 = 64 mm dans le code (`TagTargets`) ; non remesuré sur les feuilles imprimées.

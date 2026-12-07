@@ -513,11 +513,11 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             // Right column, bottom up, no overlap: the scale (« largeur visible ») stays bottom-left, the legend top-left under half
             // the width so it never covers Session > carte > « Fond ». Touch targets ≥ 48 dp.
             Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE) OutlinedButton(onClick = { picked = mapCenter }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_point_a_la_croix")) {
-                    Text("Point à la croix")
-                }
-                // 07/12 : côte à côte et libellés courts, pour laisser la carte visible.
+                // 07/12 : une seule rangée ; empilés, ces boutons se recouvraient quand la carte était petite.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE) OutlinedButton(onClick = { picked = mapCenter }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 44.dp).background(Color(0xCCFFFFFF)).testTag("session_point_a_la_croix")) {
+                        Text("✛ Point ici")
+                    }
                     OutlinedButton(onClick = { follow = !follow }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.heightIn(min = 44.dp).background(Color(0xCCFFFFFF)).testTag("session_trajectoire_estimee_vert_non_gar")) {
                         Text(if (follow) "⌖ Suivi ✓" else "⌖ Suivre")
@@ -806,7 +806,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 val bottom = wrap("bottom", w, h - status.height - camera.height)
                 val strip = if (split.panelStrip) wrap("panel", w, h - status.height - camera.height - bottom.height) else null
                 val left = (h - status.height - camera.height - bottom.height - (strip?.height ?: 0)).coerceAtLeast(0)
-                val mapH = if (hasPanel) (left * mapShare).toInt() else left
+                // 07/12 : jamais sous 125 dp (bouton « Fond » + rangée du bas sans recouvrement), en laissant 40 % au panneau.
+                val mapH = if (hasPanel) (left * mapShare).toInt().coerceAtLeast(minOf(125.dp.roundToPx(), left * 6 / 10)) else left
                 val mapP = exact("map", w, mapH)
                 val panelP = strip ?: exact("panel", w, left - mapH)
                 shared[0] = left.coerceAtLeast(1)

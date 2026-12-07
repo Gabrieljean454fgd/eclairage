@@ -5,6 +5,9 @@ package app.lumisite.android.ui
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.contentDescription
 
@@ -513,11 +516,16 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE) OutlinedButton(onClick = { picked = mapCenter }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_point_a_la_croix")) {
                     Text("Point à la croix")
                 }
-                OutlinedButton(onClick = { follow = !follow }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_trajectoire_estimee_vert_non_gar")) {
-                    Text(if (follow) "Suivre : actif" else "Centrer / Suivre")
-                }
-                OutlinedButton(onClick = { mapFull = !mapFull }, modifier = Modifier.heightIn(min = 48.dp).background(Color(0xCCFFFFFF)).testTag("session_carte_plein_ecran")) {
-                    Text(if (mapFull) "Carte : quitter le plein écran" else "Carte plein écran")
+                // 07/12 : côte à côte et libellés courts, pour laisser la carte visible.
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = { follow = !follow }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).background(Color(0xCCFFFFFF)).testTag("session_trajectoire_estimee_vert_non_gar")) {
+                        Text(if (follow) "⌖ Suivi ✓" else "⌖ Suivre")
+                    }
+                    OutlinedButton(onClick = { mapFull = !mapFull }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).background(Color(0xCCFFFFFF)).testTag("session_carte_plein_ecran")) {
+                        Text(if (mapFull) "⛶ Réduire" else "⛶ Plein")
+                    }
                 }
             }
             Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.5f)) {
@@ -525,7 +533,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     color = if (posStatus.lost) Color.White else Color.Black, style = MaterialTheme.typography.labelMedium)
                 if (outsideAfterInside) Text("Sortie d’emprise · vérifiez le recalage", Modifier.background(Color(0xE6FFF3C4)).padding(6.dp).testTag("session_carte_hors_emprise"),
                     color = Color.Black, style = MaterialTheme.typography.labelMedium)
-                Text("Vert : trajectoire estimée (non garantie) · rouge : corrections",
+                Text("Vert : estimé · rouge : corrigé",
                     Modifier.background(Color(0xCCFFFFFF)).padding(4.dp), color = Color.Black, style = MaterialTheme.typography.labelSmall)
                 if (prevReperePts.isNotEmpty()) Text("${prevReperePts.size} repère(s) de la session précédente : à confirmer (pointillés bleus)",
                     Modifier.background(Color(0xE6FFF3C4)).padding(4.dp).testTag("session_reperes_a_confirmer"), color = Color.Black, style = MaterialTheme.typography.labelSmall)
@@ -602,7 +610,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${SurveyPositions.current(st.events).size} relevé(s), ${c.previousControlRows().size} point(s) de calibrage de la session précédente",
                     Modifier.weight(1f).testTag("session_reprise_nb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                TextButton({ mode = Mode.CALIBRATE }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_reprise_positionner")) { Text("Calibrer") }
+                TextButton({ mode = Mode.CALIBRATE }, modifier = Modifier.heightIn(min = 40.dp).testTag("session_reprise_positionner")) { Text("Calibrer") }
                 if (prevReperes.size >= 2) TextButton({ mode = Mode.CALIBRATE; recal2 = true; recal2Done = 0; c.recal2Reset() },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("session_recaler_2_reperes")) { Text("Recaler sur 2 repères") }
             }
@@ -635,15 +643,15 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         LaunchedEffect(mode, selectedSurvey) { if (keepScroll) keepScroll = false else panelScroll.scrollTo(0) }
         Column(m.verticalScroll(panelScroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (mode != Mode.NONE) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ mode = Mode.NONE }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_retour")) { Text("← Retour") }
+                TextButton({ mode = Mode.NONE }, modifier = Modifier.heightIn(min = 40.dp).testTag("session_retour")) { Text("← Retour") }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 // Verrouillage vertical proposé à la saisie : la rotation ne dérange plus la visée.
                 var portraitLock by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 TextButton({
                     portraitLock = !portraitLock
                     activity.requestedOrientation = if (portraitLock) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_verrou_vertical")) { Text(if (portraitLock) "🔒 Vertical" else "🔓 Vertical") }
-                TextButton({ panelCollapsed = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_panneau_replier")) { Text("Replier le panneau") }
+                }, modifier = Modifier.heightIn(min = 40.dp).testTag("session_verrou_vertical")) { Text(if (portraitLock) "🔒 Vertical" else "🔓 Vertical") }
+                TextButton({ panelCollapsed = true }, modifier = Modifier.heightIn(min = 40.dp).testTag("session_panneau_replier")) { Text("Replier") }
             }
             if (arAvail == ArCoreApk.Availability.SUPPORTED_NOT_INSTALLED || arAvail == ArCoreApk.Availability.SUPPORTED_APK_TOO_OLD) {
                 Button(onClick = { ArTracker.ensureInstalled(activity, true); perms = false; perms = true }, modifier = Modifier.testTag("session_installer_mettre_a_jour_arcore")) { Text("Installer / mettre à jour ARCore") }
@@ -737,7 +745,12 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         // disposition (mesure et placement) change avec l'orientation.
         val land = maxWidth > maxHeight
         val hasPanel = !split.panelStrip && split.panel > 0f
-        val mapShare = when { land -> SessionLayout.landscapeMapWeight(mapFull); !hasPanel -> 1f; short -> 0.25f; else -> split.map / (split.map + split.panel) }
+        // 07/12 : poignée entre carte et panneau (portrait). La taille choisie est gardée, sans passer par les boutons.
+        val sizePrefs = remember { activity.getSharedPreferences("lumisite_session", android.content.Context.MODE_PRIVATE) }
+        var userShare by remember { mutableStateOf(sizePrefs.getFloat("part_carte", -1f)) }
+        val shared = remember { intArrayOf(1) }
+        val autoShare = if (hasPanel) split.map / (split.map + split.panel) else 1f
+        val mapShare = when { land -> SessionLayout.landscapeMapWeight(mapFull); !hasPanel -> 1f; short -> 0.25f; userShare >= 0f -> userShare; else -> autoShare }
         androidx.compose.ui.layout.Layout(modifier = Modifier.fillMaxSize(), content = {
             Box(Modifier.layoutId("map")) { map(Modifier.fillMaxSize()) }
             Column(Modifier.layoutId("status").padding(horizontal = 8.dp, vertical = if (land) 4.dp else 2.dp)) { statusRow() }
@@ -748,6 +761,18 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 else if (hasPanel) panel(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = if (land) 0.dp else 4.dp))
             }
             Column(Modifier.layoutId("bottom")) { resumeBanner(); messageBar(); actionBar() }
+            Box(Modifier.layoutId("handle")) {
+                if (!land && hasPanel && !short) Box(Modifier.size(72.dp, 24.dp).testTag("session_poignee_carte")
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(onDragEnd = { sizePrefs.edit().putFloat("part_carte", userShare).apply() }) { change, dy ->
+                            change.consume()
+                            val from = if (userShare >= 0f) userShare else 0.45f
+                            userShare = (from + dy / shared[0]).coerceIn(0.15f, 0.85f)
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(56.dp, 10.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
+                }
+            }
         }) { measurables, constraints ->
             val w = constraints.maxWidth; val h = constraints.maxHeight
             fun of(id: String) = measurables.first { it.layoutId == id }
@@ -784,6 +809,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 val mapH = if (hasPanel) (left * mapShare).toInt() else left
                 val mapP = exact("map", w, mapH)
                 val panelP = strip ?: exact("panel", w, left - mapH)
+                shared[0] = left.coerceAtLeast(1)
+                val handle = of("handle").measure(androidx.compose.ui.unit.Constraints())
                 layout(w, h) {
                     var y = 0
                     status.place(0, y); y += status.height
@@ -792,6 +819,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     mapP.place(0, y); y += mapH
                     panelP.place(0, y); y += panelP.height
                     bottom.place(0, y)
+                    // À gauche du centre : les balayages au milieu de l'écran continuent de faire défiler le panneau.
+                    handle.place((w * 0.28f).toInt() - handle.width / 2, status.height + camera.height + mapH - handle.height / 2)
                 }
             }
         }
@@ -827,8 +856,8 @@ private fun Pill(text: String, bg: Color, tag: String, onClick: (() -> Unit)? = 
 
 @Composable
 private fun ActionCell(icon: String, label: String, selected: Boolean, tag: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(modifier.heightIn(min = 56.dp).background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).testTag(tag).padding(vertical = 4.dp),
+    Column(modifier.heightIn(min = 48.dp).background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).testTag(tag).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(icon, fontSize = 18.sp)
         Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false, color = if (enabled) Color.Unspecified else Color.Gray)

@@ -24,7 +24,9 @@ name: Session releve photo automatique a l implantation
 - assertVisible: { id: "session_releve_checkbox", checked: true }
 - runFlow: commun/panneau_haut.yaml
 - tapOn: { id: "session_releve_enregistrer_le_releve" }
-- assertNotVisible: { id: "session_terminer_la_session" }
+# 07/12 (GrokBot) : « assertNotVisible session_terminer_la_session » supprimé. Il supposait l'appareil photo système
+# ouvert par-dessus la session ; la photo se prend maintenant dans l'image AR (f2faf9d), la barre d'actions reste
+# affichée sous le bandeau photo (CI 83b3fb8, step-111 : session_photo_proposee ET session_terminer_la_session visibles).
 # Depuis f2faf9d la photo est prise dans l'image AR (pas d'appareil photo système) : le retour n'est utile que si une
 # application caméra s'est ouverte par-dessus (le bandeau n'est alors pas visible).
 - runFlow:

@@ -17,19 +17,27 @@ name: "Calibrer deux points"
 - inputText: "0"
 - hideKeyboard
 # 04/12 : le balayage vers « Cap de visée » a fait sortir « Valider le point 1 » par le haut du panneau ; on le ramène.
+# 07/12 (GrokBot) : après une reprise (v6_apres), le bandeau de reprise réduit la zone visible du panneau à ~220 px
+# (1080×2400, entre la carte et le bandeau ; CI 83b3fb8, step-030). Les balayages de 12 % (288 px) sautaient par-dessus
+# le bouton (126 px) puis laissaient le panneau en haut, où seules les lignes Poses / Position / Journal sont visibles.
+# On remonte donc à petits pas (5 %), et le balayage de marge n'est fait que sans bandeau de reprise.
 - repeat:
     while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
-    times: 8
+    times: 16
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,81%", duration: 800 }
+# 04/12, marge : un balayage de plus remet le panneau tout en haut, le bouton est alors entièrement sous la carte.
+- runFlow:
+    when: { notVisible: { id: "session_reprise_bandeau" } }
     commands:
       - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-# 04/12, marge : un balayage de plus remet le panneau tout en haut, le bouton est alors entièrement sous la carte.
-- swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
+# 07/12 (GrokBot) : petits pas ici aussi (zone visible ~220 px après une reprise).
 - repeat:
     while: { notVisible: { id: "session_calibrer_ligne_1" } }
-    times: 8
+    times: 16
     commands:
-      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,71%", duration: 800 }
 - assertVisible: { id: "session_calibrer_ligne_1" }
 # CI du 09/11 (7aba58c, essai 1) : sur l'émulateur lent, 14 à 30 s séparent « Point à la croix » de la pose prise à
 # « Valider » ; le téléphone simulé a parcouru ~8 m entre-temps et l'appli refuse, à juste titre, la correspondance
@@ -42,11 +50,15 @@ name: "Calibrer deux points"
     commands:
       - repeat:
           while: { notVisible: { id: "session_calibrer_valider_la_calibration" } }
-          times: 8
+          times: 16
+          commands:
+            - swipe: { start: "50%,76%", end: "50%,81%", duration: 800 }
+      # 04/12, marge : un balayage de plus remet le panneau tout en haut, le bouton est alors entièrement sous la carte.
+      # 07/12 (GrokBot) : pas de marge avec le bandeau de reprise (zone visible ~220 px, voir plus haut).
+      - runFlow:
+          when: { notVisible: { id: "session_reprise_bandeau" } }
           commands:
             - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
-      # 04/12, marge : un balayage de plus remet le panneau tout en haut, le bouton est alors entièrement sous la carte.
-      - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
       # 2e point carte = position actuelle du téléphone (Centrer / Suivre puis Point à la croix), calibrée par le point 1
       # + cap, choisie juste avant Valider. Un point arbitraire de la carte est refusé comme contradictoire (paquet v6).
       - tapOn: { id: "session_trajectoire_estimee_vert_non_gar" }
@@ -56,7 +68,7 @@ name: "Calibrer deux points"
       - tapOn: { id: "session_calibrer_valider_la_calibration" }
       - repeat:
           while: { notVisible: { id: "session_calibrer_ligne_2" } }
-          times: 8
+          times: 16
           commands:
-            - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
+            - swipe: { start: "50%,76%", end: "50%,71%", duration: 800 }
 - assertVisible: { id: "session_calibrer_ligne_2" }

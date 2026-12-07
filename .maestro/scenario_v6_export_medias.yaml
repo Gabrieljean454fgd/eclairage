@@ -117,12 +117,21 @@ name: "Export medias photo wav sidecar"
 - tapOn: { id: "session_photo_passer" }
 - tapOn: { id: "session_synchro" }
 - tapOn: { id: "session_synchro_synchroniser" }
-# Le résultat s'affiche sous le bouton (hors écran) après 12 s d'écoute : on fait défiler le panneau en l'attendant.
+# 07/12 (GrokBot) : le résultat s'affiche sous le bouton après 12 s d'écoute. L'ancienne boucle faisait défiler le panneau
+# PENDANT l'écoute (40 balayages de 12 %) : en portrait le panneau ne fait que ~415 px de haut (1080×2400, sous la
+# vue AR et la carte), le texte « … chirp(s) entendu(s) » apparaissait au-dessus de la zone visible et n'était plus
+# jamais vu (CI 83b3fb8, step-151 : panneau en bas, bouton « TOP manuel » affiché = écoute terminée).
+# On attend donc la fin de l'écoute sans bouger (le bouton est grisé pendant l'écoute et reste à l'écran ; tapOn attend
+# que l'écran soit stable, le bouton est donc déjà grisé à ce moment), puis on
+# descend à petits pas (5 %) jusqu'au résultat, qui est juste sous le bouton.
+- extendedWaitUntil:
+    visible: { id: "session_synchro_synchroniser", enabled: true }
+    timeout: 120000
 - repeat:
     while: { notVisible: ".*chirp\\(s\\) entendu\\(s\\).*|Échec audio.*" }
-    times: 40
+    times: 12
     commands:
-      - swipe: { start: "50%,76%", end: "50%,64%", duration: 600 }
+      - swipe: { start: "50%,76%", end: "50%,71%", duration: 800 }
 - assertVisible: ".*chirp\\(s\\) entendu\\(s\\).*"
 - tapOn: { id: "session_export" }
 - tapOn: { id: "session_export_exporter_la_session" }

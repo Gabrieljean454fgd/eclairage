@@ -234,3 +234,7 @@ Lu avant de coder : Claude 06/12 (v297 `5e19782`, **correctif A fait** v298 `ca7
 
 ## 07/12 — Backlog issu d'un relevé terrain (aucun développement engagé, existant à vérifier avant de coder)
 Niveau + pièce par objet · recalage par pièce, alerte à la perte de suivi, précision (`sigma_xy_m`) renseignée · saisie sans AR sur plan ou croquis importé · quantités et lignes de n spots · photo équipement + vue large avec cap et inclinaison · compteurs par pièce · scans LiDAR rattachés à la session et au niveau · état « ne marche plus » · catalogue : spot sur rail, micro-spot, spot sur fil tendu, chauffage infrarouge, interrupteur à clé, bandeau de prises, prise téléphonique, alimentation chauffe-eau, boîte de raccordement ; noms « bloc secours » et « tableau divisionnaire » à unifier.
+
+## 07/12 — Complément au backlog terrain (analyse d'une session v292 ; rien développé)
+Après pertes de suivi, rotation non corrigée de l'ordre de 60° (le recalage à un point ne corrige que la translation), dérive verticale et sauts. Idées : exporter capture AR et correction manuelle ; par objet cap, inclinaison, distance visée, hauteur, id de pose, précision boussole ; alerte magnétique ; refus d'un calibrage dont la distance mesurée contredit la distance pointée ; étiquette « même objet / même coin » ; repère physique commun à deux téléphones ; saisie par mur avec distance à un angle ; par pièce, scan LiDAR + 2 angles avant les équipements.
+Déjà présent depuis, à vérifier sur le terrain : détection des sauts de pose avec recalage exigé (v301), recalage sur 2 repères.

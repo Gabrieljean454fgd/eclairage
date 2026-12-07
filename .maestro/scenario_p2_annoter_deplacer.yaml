@@ -43,7 +43,8 @@ name: Session annoter selection directe et deplacement
 - assertVisible: { id: "session_objet_coordonnees" }
 - copyTextFrom: { id: "session_objet_coordonnees" }
 - tapOn: { id: "session_objet_deplacer" }
-- swipe: { from: { id: "session_carte" }, start: "50%,50%", end: "70%,62%", duration: 1500 }
+# 07/12 : le geste part de l'objet (centre de la carte, ~45 % de l'écran) ; à 50 % il tombait sur le mini-menu.
+- swipe: { start: "50%,45%", end: "70%,57%", duration: 1500 }
 - assertVisible: { id: "session_objet_valider_le_deplacement", enabled: true }
 - tapOn: { id: "session_objet_valider_le_deplacement" }
 - assertVisible: { id: "session_objet_coordonnees" }

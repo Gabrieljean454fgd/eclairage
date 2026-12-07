@@ -7,6 +7,8 @@ name: "v176a Detail compteurs et famille actuelle"
 ---
 - runFlow: v176/releve_au_centre.yaml
 - tapOn: { id: "session_objet_details" }
+# 07/12 : panneau agrandi par la poignée carte / panneau (le contenu ne tient pas dans le panneau par défaut).
+- swipe: { from: { id: "session_poignee_carte" }, direction: UP }
 - assertVisible: "Photo étiquette \\(0\\)"
 - assertVisible: "Photo vue \\(0\\)"
 - assertVisible: "Note vocale \\(0\\)"

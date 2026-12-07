@@ -231,3 +231,6 @@ Lu avant de coder : Claude 06/12 (v297 `5e19782`, **correctif A fait** v298 `ca7
 - Capteur 0.3.0 : « Mode mesure » = aperçu caméra + 1 image/s avec pose et optique ; nouvelle trame D9 `image` (ajout seul, décrite dans FORMAT_ECHANGE_CAPTATION.md sur cette branche). CI iOS verte.
 - `ios/outils/comparer_suivi.py` : incidents de suivi et écart aux cibles, iPhone et Android, sans synchro d'horloge ni calage.
 - Pas encore essayé sur un iPhone. Pas de portage complet avant le résultat de la comparaison (décision en attente de l'essai).
+
+## 07/12 — Backlog issu d'un relevé terrain (aucun développement engagé, existant à vérifier avant de coder)
+Niveau + pièce par objet · recalage par pièce, alerte à la perte de suivi, précision (`sigma_xy_m`) renseignée · saisie sans AR sur plan ou croquis importé · quantités et lignes de n spots · photo équipement + vue large avec cap et inclinaison · compteurs par pièce · scans LiDAR rattachés à la session et au niveau · état « ne marche plus » · catalogue : spot sur rail, micro-spot, spot sur fil tendu, chauffage infrarouge, interrupteur à clé, bandeau de prises, prise téléphonique, alimentation chauffe-eau, boîte de raccordement ; noms « bloc secours » et « tableau divisionnaire » à unifier.

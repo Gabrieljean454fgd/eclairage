@@ -226,3 +226,8 @@ Lu avant de coder : Claude 06/12 (v297 `5e19782`, **correctif A fait** v298 `ca7
 - Barres et boutons plus bas, vue AR inchangée ; poignée carte / panneau mémorisée ; boutons de carte sur une rangée (« ✛ Point ici »).
 - CI 3235149 : parcours-1 et parcours-2 verts, réinstallation/reprise verte. Reste rouge : `maj_avant` (joué sur l'ancienne v213, avant mise à jour ; instable d'une exécution à l'autre).
 - Parcours Maestro : les gestes en % de hauteur dépendent de la disposition ; vérifier qu'ils tombent bien sur la carte ou le panneau.
+
+## 07/12 — Claude : iPhone, lot 1 « mesure » (branche ios/claude-mesure-lot1, b42a924)
+- Capteur 0.3.0 : « Mode mesure » = aperçu caméra + 1 image/s avec pose et optique ; nouvelle trame D9 `image` (ajout seul, décrite dans FORMAT_ECHANGE_CAPTATION.md sur cette branche). CI iOS verte.
+- `ios/outils/comparer_suivi.py` : incidents de suivi et écart aux cibles, iPhone et Android, sans synchro d'horloge ni calage.
+- Pas encore essayé sur un iPhone. Pas de portage complet avant le résultat de la comparaison (décision en attente de l'essai).

@@ -9,6 +9,11 @@ name: "v176a Detail compteurs et famille actuelle"
 - tapOn: { id: "session_objet_details" }
 # 07/12 : panneau agrandi par la poignée carte / panneau (le contenu ne tient pas dans le panneau par défaut).
 - swipe: { from: { id: "session_poignee_carte" }, direction: UP }
+- repeat:
+    while: { notVisible: "Photo étiquette \\(0\\)" }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,71%", duration: 800 }
 - assertVisible: "Photo étiquette \\(0\\)"
 - assertVisible: "Photo vue \\(0\\)"
 - assertVisible: "Note vocale \\(0\\)"

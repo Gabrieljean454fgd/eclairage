@@ -10,11 +10,16 @@ name: "v176a Detail croix de decalage"
 # 07/12 : panneau agrandi par la poignée carte / panneau (le contenu ne tient pas dans le panneau par défaut).
 - swipe: { from: { id: "session_poignee_carte" }, direction: UP }
 - repeat:
+    while: { notVisible: "Ajuster la position \\(10 cm / 50 cm\\)" }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,71%", duration: 800 }
+- assertVisible: "Ajuster la position \\(10 cm / 50 cm\\)"
+- repeat:
     while: { notVisible: { id: "session_objet_bas" } }
     times: 8
     commands:
       - swipe: { start: "50%,76%", end: "50%,70%", duration: 800 }
-- assertVisible: "Ajuster la position \\(10 cm / 50 cm\\)"
 - copyTextFrom: { id: "session_objet_decalage_valeur" }
 - evalScript: ${output.n0 = parseFloat(maestro.copiedText.split('N ')[1].replace(',', '.')); output.e0 = parseFloat(maestro.copiedText.split('E ')[1].replace(',', '.'))}
 - tapOn: { id: "session_objet_haut" }

@@ -8,6 +8,11 @@ name: "Calibrer deux points"
 # 04/12 (3e passe) : en mode Calibrer on reprend « Point à la croix ». Le centre de la carte est occupé par le
 # marqueur « Origine du site », qui garde l'appui pour lui (bulle) : aucun point n'était choisi.
 - tapOn: { id: "session_point_a_la_croix" }
+# 07/12 : après une reprise, le panneau est minuscule : on l'agrandit par la poignée.
+- runFlow:
+    when: { visible: { id: "session_reprise_bandeau" } }
+    commands:
+      - swipe: { from: { id: "session_poignee_carte" }, direction: UP }
 - repeat:
     while: { notVisible: { id: "session_calibrer_cap_de_visee" } }
     times: 8
@@ -16,11 +21,6 @@ name: "Calibrer deux points"
 - tapOn: { id: "session_calibrer_cap_de_visee" }
 - inputText: "0"
 - hideKeyboard
-# 07/12 : après une reprise, le panneau est minuscule : on l'agrandit par la poignée.
-- runFlow:
-    when: { visible: { id: "session_reprise_bandeau" } }
-    commands:
-      - swipe: { from: { id: "session_poignee_carte" }, direction: UP }
 # 04/12 : le balayage vers « Cap de visée » a fait sortir « Valider le point 1 » par le haut du panneau ; on le ramène.
 # 07/12 (GrokBot) : après une reprise (v6_apres), le bandeau de reprise réduit la zone visible du panneau à ~220 px
 # (1080×2400, entre la carte et le bandeau ; CI 83b3fb8, step-030). Les balayages de 12 % (288 px) sautaient par-dessus

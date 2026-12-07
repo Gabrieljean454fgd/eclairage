@@ -140,20 +140,24 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
         val calLabel = remember(st.events.size) { c.calibrationLabel() }
         Text("$hint · $calLabel", style = MaterialTheme.typography.labelSmall, color = color, modifier = Modifier.testTag("session_ar_visee"))
         // build 199 (point 5): fixed-width counters (monospace) so the line does not move while planes are found.
-        Text("Plans : sol ${counts.first} · murs ${counts.second} · plafond ${counts.third}",
-            style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.testTag("session_ar_plans"))
         // Build 248 : ligne de diagnostic légère (pas de log par frame, rafraîchie à 500 ms).
         stats?.let {
             Text("Diag : ${it.trackingState}${it.failureReason?.let { r -> " ($r)" } ?: ""} · depth=${it.depthActive} · " +
                 "plans ${it.totalPlanes}/${it.trackingPlanes} · poly ${it.validPolygons}/${it.totalPlanes} · " +
                 "camY=${"%.2f".format(it.cameraYM)} solY=${it.floorYM?.let { y -> "%.2f".format(y) } ?: "-"} " +
                 "renderer=${it.rendererGotPolygons}",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.testTag("session_ar_diag"))
         }
         // build 199 (point 6): aimed support follows the camera tilt (sol / mur / plafond), no Tous / Sol / Mur / Plafond chips.
         val support = surface?.let { runCatching { SupportFromTilt.Support.valueOf(it) }.getOrNull() } ?: SupportFromTilt.Support.MUR
-        Text(SupportFromTilt.label(support), style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_support_auto"))
+        // 07/12 : plans et support visé sur une seule ligne.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Plans : sol ${counts.first} · murs ${counts.second} · plafond ${counts.third}",
+                style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.testTag("session_ar_plans"))
+            Text(SupportFromTilt.label(support), style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("session_ar_support_auto"))
+        }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // « Contours » switch of the stripped AR lines (plane outlines, vertical wall edges).
             androidx.compose.material3.FilterChip(selected = contours, onClick = { c.ar.contoursOn.value = !contours },
@@ -161,7 +165,7 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
             androidx.compose.material3.FilterChip(selected = arCoreEdges, onClick = { c.ar.arCoreEdgesOn.value = !arCoreEdges },
                 label = { Text(if (arCoreEdges) "Arêtes ARCore" else "Arêtes ARCore : off") }, modifier = Modifier.testTag("session_ar_aretes_arcore"))
             // Session > Torche (lamp icon) and Session > Mesure (ruler icon), 48 dp touch targets.
-            OutlinedButton({ c.ar.setTorch(!torch) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
+            OutlinedButton({ c.ar.setTorch(!torch) }, modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (torch) "Torche : oui" else "Torche : non" }.testTag("session_ar_torche_oui")) {
                 Text(if (torch) "🔦●" else "🔦", fontSize = 16.sp)
             }
             OutlinedButton({
@@ -174,7 +178,8 @@ fun ArControls(c: SessionController, measureReset: Int = 0, onMeasureArmed: (Boo
                     a = null
                     onMeasureArmed(false)
                 }
-            }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
+            }, modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = if (a == null) "Mesure A" else "Mesure B" }.testTag("session_ar_mesure_a")) { Text(if (a == null) "📏 A" else "📏 B", fontSize = 16.sp) }
+        }
         }
         measure?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
     }

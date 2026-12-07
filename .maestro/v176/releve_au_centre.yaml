@@ -8,7 +8,8 @@ appId: app.lumisite.android
 - tapOn: { id: "session_releve" }
 # 04/12 (3e passe) : le marqueur « Origine du site » occupe le centre de la carte et garde l'appui pour lui
 # (bulle) : aucun point n'était choisi. On décale d'abord la carte ; le centre touché ensuite est libre.
-- swipe: { start: "50%,71%", end: "28%,71%", duration: 800 }
+# 07/12 (v304) : la carte finit à ~70 % de la hauteur ; le geste part à 66 % pour rester dessus.
+- swipe: { start: "50%,66%", end: "28%,66%", duration: 800 }
 - tapOn: { id: "session_carte" }
 # 04/12 (3e passe) : « Enregistrer le relevé » est en haut du panneau, le sélecteur commence sous son bord. On descend
 # jusqu'au LIBELLÉ de la puce (une puce dont seul le bord dépasse est « visible », mais l'appui tombe dans la marge),

@@ -7,8 +7,10 @@ name: "v176a Detail croix de decalage"
 ---
 - runFlow: v176/releve_au_centre.yaml
 - tapOn: { id: "session_objet_details" }
+- assertVisible: "Détails ▾"
 # 07/12 : panneau agrandi par la poignée carte / panneau (le contenu ne tient pas dans le panneau par défaut).
 - swipe: { from: { id: "session_poignee_carte" }, direction: UP }
+- assertVisible: "Détails ▾"
 - repeat:
     while: { notVisible: "Ajuster la position \\(10 cm / 50 cm\\)" }
     times: 10

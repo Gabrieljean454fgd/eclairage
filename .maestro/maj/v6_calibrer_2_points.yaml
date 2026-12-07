@@ -36,6 +36,11 @@ name: "Calibrer deux points"
     when: { notVisible: { id: "session_reprise_bandeau" } }
     commands:
       - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
+# 07/12 (v304) : avec le bandeau, « Valider » dépassait de 19 px seulement et l'appui tombait sur la carte.
+- runFlow:
+    when: { visible: { id: "session_reprise_bandeau" } }
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,81%", duration: 800 }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 # 07/12 (GrokBot) : petits pas ici aussi (zone visible ~220 px après une reprise).
 - repeat:
@@ -64,6 +69,11 @@ name: "Calibrer deux points"
           when: { notVisible: { id: "session_reprise_bandeau" } }
           commands:
             - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
+      # 07/12 (v304) : avec le bandeau, « Valider » dépassait de 19 px seulement et l'appui tombait sur la carte.
+      - runFlow:
+          when: { visible: { id: "session_reprise_bandeau" } }
+          commands:
+            - swipe: { start: "50%,76%", end: "50%,81%", duration: 800 }
       # 2e point carte = position actuelle du téléphone (Centrer / Suivre puis Point à la croix), calibrée par le point 1
       # + cap, choisie juste avant Valider. Un point arbitraire de la carte est refusé comme contradictoire (paquet v6).
       - tapOn: { id: "session_trajectoire_estimee_vert_non_gar" }

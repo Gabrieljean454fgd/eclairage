@@ -51,7 +51,7 @@ import javax.microedition.khronos.opengles.GL10
 class ArTracker(
     private val ctx: Context,
     private val stamps: () -> StampFactory?,
-    private val onFrame: (pose: PoseSample?, state: TrackingState, reason: String?) -> Unit,
+    private val onFrame: (pose: PoseSample?, state: TrackingState, reason: String?) -> Boolean,
 ) : GLSurfaceView.Renderer {
     @Volatile var session: Session? = null; private set
     @Volatile var lastError: String? = null; private set
@@ -247,8 +247,7 @@ class ArTracker(
     }
 
     fun pause() {
-        targetRead.value = null
-        resetTargetSightings = true
+        invalidateTargetGeometry()
         // Flash back to OFF in the config too, otherwise ARCore relights it on resume while the UI says "off".
         session?.let { s -> runCatching { applyTorchInternal(s, false) } }
         torchOn.value = false
@@ -388,17 +387,30 @@ class ArTracker(
     data class TargetRead(val id: String, val phase: TargetPhase, val seen: TargetSeen? = null)
     val targetRead = MutableStateFlow<TargetRead?>(null)
     @Volatile var targetsEnabled = true
-    @Volatile private var resetTargetSightings = false
+    private val targetGeometryLock = Any()
+    @Volatile private var targetFrameGeneration = 0L
+    private var sightingsGeneration = 0L
+    private var hadTargetTracking = false
     private var lastTargetScanMs = 0L
     private var lastTargetFrameNs = 0L
     private var lastTargetLogMs = 0L
     private val targetSightings = app.lumisite.core.compute.Targets.Sightings()
     private val qrReader = com.google.zxing.qrcode.QRCodeReader()
 
+    /** Invalide aussi les lectures AprilTag encore en calcul sur une image de l'ancien repère. */
+    fun invalidateTargetGeometry() = synchronized(targetGeometryLock) {
+        targetFrameGeneration++
+        targetRead.value = null
+    }
+
+    private fun publishTarget(generation: Long, read: TargetRead?) = synchronized(targetGeometryLock) {
+        if (generation == targetFrameGeneration) targetRead.value = read
+    }
+
     // ---- Cibles lues par leur AprilTag (06/12) : 4 à 5 fois plus loin que le QR, sans dépendre des surfaces vues par ARCore ----
     /** Cible située par le calcul, dans le repère de session ; [ms] : durée de la lecture. */
     private class TagSeen(val id: String, val center: V3, val xAxis: V3, val sizeM: Double, val distanceM: Double, val reprojectionPx: Double,
-                          val ambiguous: Boolean, val atMs: Long, val ms: Long)
+                          val ambiguous: Boolean, val atMs: Long, val ms: Long, val generation: Long)
     private val tagBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var tagSeen: TagSeen? = null
     private val tagPrefs by lazy { ctx.getSharedPreferences("cibles", Context.MODE_PRIVATE) }
@@ -413,7 +425,7 @@ class ArTracker(
     private fun tagIsTrusted(): Boolean = tagTrusted ?: tagPrefs.getBoolean("calcul_valide", false).also { tagTrusted = it }
 
     /** Image entière → fil d'arrière-plan : lecture des tags, position de la cible la plus grande à l'image. Une lecture à la fois. */
-    private fun submitTagScan(y: ByteArray, w: Int, h: Int, frame: Frame, nowMs: Long) {
+    private fun submitTagScan(y: ByteArray, w: Int, h: Int, frame: Frame, nowMs: Long, generation: Long) {
         val cam = frame.camera
         val pose = cam.pose
         val f = cam.imageIntrinsics.focalLength; val c = cam.imageIntrinsics.principalPoint
@@ -432,15 +444,19 @@ class ArTracker(
                     val wp = pose.transformPoint(floatArrayOf(p.x.toFloat(), p.y.toFloat(), p.z.toFloat()))
                     val wx = pose.rotateVector(floatArrayOf(x.x.toFloat(), x.y.toFloat(), x.z.toFloat()))
                     TagSeen(r.targetId, V3(wp[0].toDouble(), wp[1].toDouble(), wp[2].toDouble()), V3(wx[0].toDouble(), wx[1].toDouble(), wx[2].toDouble()),
-                        app.lumisite.core.compute.TagTargets.sideM(r.tagId), r.distanceM, r.reprojectionPx, r.ambiguous, nowMs, SystemClock.elapsedRealtime() - t0)
+                        app.lumisite.core.compute.TagTargets.sideM(r.tagId), r.distanceM, r.reprojectionPx, r.ambiguous,
+                        nowMs, SystemClock.elapsedRealtime() - t0, generation)
                 }
             } catch (e: Throwable) { DiagLog.e("CIBLE", "lecture AprilTag", e) } finally { tagBusy.set(false) }
         }
     }
 
     /** Compare la lecture par le calcul à la position d'origine de la même cible ; trois accords de suite l'autorisent pour le calage. */
-    private fun checkTagAgainst(id: String, center: V3, nowMs: Long) {
-        val t = tagSeen?.takeIf { it.id == id && nowMs - it.atMs <= 1_000 } ?: return
+    private fun currentTag(generation: Long, nowMs: Long, maxAgeMs: Long): TagSeen? =
+        tagSeen?.takeIf { it.generation == generation && generation == targetFrameGeneration && nowMs - it.atMs <= maxAgeMs }
+
+    private fun checkTagAgainst(id: String, center: V3, nowMs: Long, generation: Long) {
+        val t = currentTag(generation, nowMs, 1_000)?.takeIf { it.id == id } ?: return
         val gap = t.center.distanceTo(center)
         if (tagIsTrusted()) {
             if (nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
@@ -460,9 +476,9 @@ class ArTracker(
      * Le QR n'est pas lu ou pas situé (trop loin, pas de surface vue par ARCore) : la cible lue par son AprilTag prend le relais,
      * si cette lecture a été validée sur ce téléphone. Sinon, simple ligne au journal. Vrai si une cible a été publiée.
      */
-    private fun tagFallback(nowMs: Long, tracking: Boolean): Boolean {
-        val t = tagSeen?.takeIf { nowMs - it.atMs <= 700 } ?: return false
+    private fun tagFallback(nowMs: Long, tracking: Boolean, generation: Long): Boolean {
         if (!tracking) return false
+        val t = currentTag(generation, nowMs, 700) ?: return false
         if (!tagIsTrusted()) {
             if (nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
                 DiagLog.i("CIBLE", "cible ${t.id} lue par son AprilTag à %.2f m (lecture %.1f px, %d ms) : observation seulement, lecture par le calcul pas encore validée sur ce téléphone (lire une fois une cible à moins de 1,5 m)"
@@ -470,7 +486,8 @@ class ArTracker(
             return false
         }
         val center = targetSightings.add(t.id, t.center, nowMs)
-        targetRead.value = if (center == null) TargetRead(t.id, TargetPhase.STABILIZING) else TargetRead(t.id, TargetPhase.LOCALIZED, TargetSeen(t.id, center, t.xAxis, t.sizeM, nowMs))
+        publishTarget(generation, if (center == null) TargetRead(t.id, TargetPhase.STABILIZING)
+            else TargetRead(t.id, TargetPhase.LOCALIZED, TargetSeen(t.id, center, t.xAxis, t.sizeM, nowMs)))
         if (center != null && nowMs - lastTagLogMs > 3_000) { lastTagLogMs = nowMs
             DiagLog.i("CIBLE", "cible ${t.id} située par son AprilTag à %.2f m : centre (%.2f, %.2f, %.2f), lecture %.1f px%s, %d ms"
                 .format(java.util.Locale.ROOT, t.distanceM, center.x, center.y, center.z, t.reprojectionPx, if (t.ambiguous) ", orientation incertaine" else "", t.ms)) }
@@ -528,21 +545,22 @@ class ArTracker(
     }
 
     /** Dernière cible visible et située dans le repère AR courant. */
-    fun visibleTarget(maxAgeMs: Long = 1_500): TargetSeen? {
+    fun visibleTarget(maxAgeMs: Long = 1_500): TargetSeen? = synchronized(targetGeometryLock) {
         val now = SystemClock.elapsedRealtime()
-        return targetRead.value?.seen?.takeIf { now - it.seenMs <= maxAgeMs }
+        targetRead.value?.seen?.takeIf { now - it.seenMs <= maxAgeMs }
     }
 
     /** ≈ 2,5 Hz : QR lu dans l'image CPU (luminance, demi-résolution), ses 3 motifs de repérage projetés sur les plans / la profondeur. */
-    private fun detectTargets(frame: Frame, nowMs: Long, state: TrackingState) {
+    private fun detectTargets(frame: Frame, nowMs: Long, state: TrackingState, generation: Long) {
+        if (generation != targetFrameGeneration) return
         val tracking = state == TrackingState.TRACKING
-        if (resetTargetSightings || !tracking || !targetsEnabled) {
-            resetTargetSightings = false
+        if (sightingsGeneration != generation) {
+            sightingsGeneration = generation
             targetSightings.clear()
-            if (targetRead.value?.seen != null) targetRead.value = null
+            tagAgreements = 0
         }
         if (!targetsEnabled || state == TrackingState.STOPPED) {
-            targetRead.value = null
+            publishTarget(generation, null)
             return
         }
         val frameNs = frame.timestamp
@@ -562,7 +580,7 @@ class ArTracker(
                     val full = ByteArray(fw * fh)
                     if (ps == 1) for (j in 0 until fh) { buf.position(j * rs); buf.get(full, j * fw, fw) }
                     else for (j in 0 until fh) { val row = j * rs; for (i in 0 until fw) full[j * fw + i] = buf.get(row + i * ps) }
-                    submitTagScan(full, fw, fh, frame, nowMs)
+                    submitTagScan(full, fw, fh, frame, nowMs, generation)
                 }.isSuccess
                 if (!ok) tagBusy.set(false)
             }
@@ -572,13 +590,13 @@ class ArTracker(
         qrReader.reset()
         val id = app.lumisite.core.compute.Targets.parse(result?.text)
         if (id == null) {
-            if (!tagFallback(nowMs, tracking)) targetRead.value = null
+            if (!tagFallback(nowMs, tracking, generation)) publishTarget(generation, null)
             return
         }
         if (!tracking) {
             if (targetRead.value?.phase != TargetPhase.WAITING_FOR_TRACKING || targetRead.value?.id != id)
                 DiagLog.i("CIBLE", "QR $id lu, suivi AR indisponible")
-            targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_TRACKING)
+            publishTarget(generation, TargetRead(id, TargetPhase.WAITING_FOR_TRACKING))
             return
         }
         val world = result?.resultPoints.orEmpty().take(3).mapNotNull { p -> hitAtImagePixel(frame, p.x * step, p.y * step) }
@@ -592,14 +610,14 @@ class ArTracker(
                 computed?.let { c -> DiagLog.i("CIBLE", "cible $id par le calcul (sans géométrie ARCore) : centre (%.2f, %.2f, %.2f) à %.2f m de la caméra, lecture %.1f px"
                     .format(java.util.Locale.ROOT, c.center.x, c.center.y, c.center.z, c.distanceM, c.reprojectionPx)) }
             }
-            if (!tagFallback(nowMs, tracking)) targetRead.value = TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY)
+            if (!tagFallback(nowMs, tracking, generation)) publishTarget(generation, TargetRead(id, TargetPhase.WAITING_FOR_GEOMETRY))
             return
         }
         val center = targetSightings.add(id, pose.center, nowMs)
-        targetRead.value = if (center == null) TargetRead(id, TargetPhase.STABILIZING)
-            else TargetRead(id, TargetPhase.LOCALIZED, TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs))
+        publishTarget(generation, if (center == null) TargetRead(id, TargetPhase.STABILIZING)
+            else TargetRead(id, TargetPhase.LOCALIZED, TargetSeen(id, center, pose.xAxis, pose.sizeM, nowMs)))
         if (center == null) return
-        checkTagAgainst(id, center, nowMs)
+        checkTagAgainst(id, center, nowMs, generation)
         if (nowMs - lastTargetLogMs > 3_000) {
             lastTargetLogMs = nowMs
             DiagLog.i("CIBLE", "cible $id vue : centre (%.2f, %.2f, %.2f) côté %.2f m".format(java.util.Locale.ROOT, center.x, center.y, center.z, pose.sizeM))
@@ -733,6 +751,7 @@ class ArTracker(
         val s = session ?: return
         if (viewportChanged) { s.setDisplayGeometry(displayRotation(), viewportW, viewportH); viewportChanged = false }
         s.setCameraTextureName(bg.textureId)
+        val generation = targetFrameGeneration
         val frame: Frame = try { s.update() } catch (e: Exception) { setError("update: ${e.message}"); return }
         bg.draw(frame)
         val cam = frame.camera
@@ -758,8 +777,16 @@ class ArTracker(
                 state, null,
             )
         } else null
+        val targetTracking = state == TrackingState.TRACKING && targetsEnabled
+        val targetTrackingInterrupted = hadTargetTracking && !targetTracking
+        hadTargetTracking = targetTracking
+        if (targetTrackingInterrupted) invalidateTargetGeometry()
         runCatching { updateAim(s, frame, state, reason) }.onFailure { aim.value = AimResult.NoTarget }
-        runCatching { detectTargets(frame, nowMs, state) }.onFailure { targetRead.value = null }
+        // Le contrôleur vérifie les sauts avant la publication des cibles de cette image.
+        if (onFrame(pose, state, reason)) {
+            val scanGeneration = if (targetTrackingInterrupted) targetFrameGeneration else generation
+            runCatching { detectTargets(frame, nowMs, state, scanGeneration) }.onFailure { publishTarget(scanGeneration, null) }
+        }
         runCatching { serveStill(frame) }.onFailure { stillRequest = null }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
@@ -783,7 +810,6 @@ class ArTracker(
             )
             if (screenLabels.value != labels) screenLabels.value = labels
         }
-        onFrame(pose, state, reason)
     }
 }
 

@@ -247,5 +247,5 @@ Déjà présent depuis, à vérifier sur le terrain : détection des sauts de po
 
 ## Plan de travail — en réserve (08/12, demandé par Sébastien « au cas où » ; rien d’engagé)
 - **Optimisation de trajectoire** (graphe de poses 4 degrés de liberté : mouvements ARCore, cibles, points de calage, éventuellement murs du plan), en Kotlin, sans NDK. Première marche, plus légère : replacer après un recalage les objets relevés depuis la perte.
-- **Odométrie inertielle apprise** (RoNIN, TLIO) pour combler quelques secondes sans caméra. Recherche seulement, aucun composant Android prêt ; licence à vérifier avant tout usage (RoNIN annoncé GPL-3.0, non vérifié).
+- **Odométrie inertielle apprise** (RoNIN, TLIO) pour combler quelques secondes sans caméra. Code de recherche public, à adapter à Android.
 - Conditions de reprise : essais terrain avec cibles et mise au point fixe faits, et pertes de suivi encore trop coûteuses.

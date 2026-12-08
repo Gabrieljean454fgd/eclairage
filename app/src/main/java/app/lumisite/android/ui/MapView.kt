@@ -451,6 +451,7 @@ fun OsmMap(
                 outlinePaint.color = Color.argb(150, 130, 130, 130); outlinePaint.strokeWidth = 4f
                 outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 10f), 0f)
                 title = "Sans recalage (calibration seule)"
+                passTaps()
             }
         } }
         // Trajectory: one Polyline per segment, kept and updated in place; long segments are simplified for display only.
@@ -464,6 +465,7 @@ fun OsmMap(
                         outlinePaint.color = Color.rgb(0, 160, 90); outlinePaint.strokeWidth = 6f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
                         title = "Trajectoire estimée"
+                        passTaps()
                     }
                     L.trajSimplifiers += app.lumisite.core.map.GrowingSegmentSimplifier()
                     L.trajDrawn += null
@@ -479,7 +481,7 @@ fun OsmMap(
         }
         all += L.trajLines
         all += group("lines", content.lines) { content.lines.map { l ->
-            Polyline(mv).apply { setPoints(listOf(gp(l.a), gp(l.b))); outlinePaint.color = l.color; outlinePaint.strokeWidth = 5f; title = l.title }
+            Polyline(mv).apply { setPoints(listOf(gp(l.a), gp(l.b))); outlinePaint.color = l.color; outlinePaint.strokeWidth = 5f; title = l.title; passTaps() }
         } }
         all += group("origin", content.origin) { listOfNotNull(content.origin?.let { Marker(mv).apply { position = gp(it); title = "Origine du site"; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); icon = dot(mv, Color.BLACK, 16) } }) }
         all += group("points", content.points) { content.points.map { p ->
@@ -500,6 +502,7 @@ fun OsmMap(
             outlinePaint.color = Color.rgb(255, 87, 34); outlinePaint.strokeWidth = 5f
             outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f, 8f), 0f)
             title = "Tracé en cours"
+            passTaps()
         }) else emptyList() }
         // Arrows (phone position + direction): markers are kept and moved; icons are cached per 2° of heading and colour.
         val arrows = content.arrows
@@ -507,7 +510,7 @@ fun OsmMap(
             L.arrowsKey = arrows
             if (L.arrowMarkers.size != arrows.size) {
                 L.arrowMarkers.clear()
-                arrows.forEach { _ -> L.arrowMarkers += Marker(mv).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) } }
+                arrows.forEach { _ -> L.arrowMarkers += Marker(mv).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); setOnMarkerClickListener { _, _ -> false } } }
                 changed = true
             }
             arrows.forEachIndexed { i, a ->
@@ -732,3 +735,6 @@ private fun dot(mv: MapView, color: Int, sizeDp: Int): android.graphics.drawable
         setColor(color); setStroke(3, Color.WHITE); setSize(px, px)
     }
 }
+
+/** Terrain 08/12 : trajectoires et position du téléphone ne prennent plus l'appui destiné aux symboles. */
+private fun Polyline.passTaps() = setOnClickListener { _, _, _ -> false }

@@ -464,6 +464,7 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
                 Text("Adresses récentes", style = MaterialTheme.typography.labelMedium)
                 recentSugg.forEachIndexed { i, a ->
                     Text(a.text, Modifier.fillMaxWidth().testTag("nouveau_site_adresse_recente_${i + 1}").clickable {
+                        focusManager.clearFocus() // le clavier cachait la carte zoomée
                         query = a.text
                         recentAddresses = repo.addRecentAddress(a.text, a.lat, a.lon)
                         val la = a.lat; val lo = a.lon
@@ -478,6 +479,7 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
             }
             results.forEach { r ->
                 Text("${r.name} (${r.source})", Modifier.fillMaxWidth().clickable {
+                    focusManager.clearFocus()
                     setOrigin(LatLon(r.lat, r.lon), "${r.source} ${r.ref ?: ""}".trim()); zoom = 19.0; missingOrigin = false
                     recentAddresses = repo.addRecentAddress(r.name, r.lat, r.lon)
                     if (!nameTouched) name = r.siteName

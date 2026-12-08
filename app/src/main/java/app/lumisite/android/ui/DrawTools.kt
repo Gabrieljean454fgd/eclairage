@@ -107,7 +107,7 @@ class DrawState {
     fun polygonHint(): String? = if (tool != Tool.POLYGON) null
         else if (polyPreset != null) "Touchez la carte : la forme est posée à cet endroit."
         else if (pts.size < 3) "${pts.size} sommet(s). Un doigt pose un sommet (l'aperçu suit le doigt), deux doigts déplacent la carte."
-        else "${pts.size} sommets. Touchez à nouveau le dernier sommet pour fermer."
+        else "${pts.size} sommets. Touchez « Fin » (ou à nouveau le dernier sommet) pour fermer."
     var shapeKind by mutableStateOf("rectangle")
     var arrow by mutableStateOf(false)
     var freehand by mutableStateOf(false)
@@ -326,7 +326,12 @@ fun DrawPanel(c: SessionController, d: DrawState, center: Enu?, selectedSurvey: 
                 Text("Taille", style = MaterialTheme.typography.bodySmall)
                 listOf(1.0, 2.0, 5.0, 10.0).forEach { m -> FilterChip(d.presetSizeM == m, { d.presetSizeM = m }, { Text("${m.toInt()} m") }) }
             }
-            FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(d.zone, { d.zone = !d.zone }, { Text("Zone") }, modifier = Modifier.testTag("session_annoter_zone"))
+                // Terrain 08/12 : rien ne permettait de voir comment terminer une forme libre.
+                if (d.polyPreset == null) Button(enabled = d.pts.size >= 3, onClick = { d.commit(c, if (d.zone) "zone" else "shape", "polygon", d.pts.toList()) },
+                    modifier = Modifier.testTag("session_annoter_forme_fin")) { Text("Fin") }
+            }
         }
         Tool.ANNOTATION -> {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

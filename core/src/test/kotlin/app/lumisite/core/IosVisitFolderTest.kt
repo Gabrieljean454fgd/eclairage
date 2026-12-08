@@ -43,5 +43,7 @@ class IosVisitFolderTest {
         val out = Files.createTempDirectory("exp-ios").toFile()
         val result = ResumableExport.run(site, dir, out, "test iPad", data.header.createdUtcMs + 1000)
         assertEquals(emptyList(), SessionImporter.verify(result.zip))
+        // Preuve que la relecture a bien eu lieu (la CI l'exige).
+        File(parent, "relu.ok").writeText(data.header.id)
     }
 }

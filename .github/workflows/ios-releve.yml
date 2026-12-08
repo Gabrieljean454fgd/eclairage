@@ -39,4 +39,4 @@ jobs:
         run: |
           LUMISITE_VISITE_IOS="$PWD/visite-ios" ./gradlew --console=plain :core:test --tests app.lumisite.core.IosVisitFolderTest --rerun
           # Le test ne doit jamais passer « à vide » : la visite doit être là.
-          ls visite-ios/ses-*/copies.json
+          test -s visite-ios/relu.ok

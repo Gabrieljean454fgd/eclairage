@@ -388,7 +388,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                     if (type == "Texte") textFor = "new"
                     else {
                         val id = c.addShape("annotation", "point", listOf(p), annotationType = type, style = draw.style())
-                        if (id.isNotEmpty()) { draw.select(id); selectedSurvey = null }
+                        if (id.isNotEmpty()) { draw.select(id); selectedSurvey = null; textFor = id }
                         quickAt = null
                     }
                 },
@@ -430,6 +430,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
         }
         else -> null
     }
+    draw.askText?.let { textFor = it; draw.askText = null }
     textFor?.let { tf ->
         val s = shapes.firstOrNull { it.id == tf }
         if (tf != "new" && s == null) textFor = null
@@ -1057,6 +1058,9 @@ private fun RelocPanel(c: SessionController, pickedTxt: String, ref: (String) ->
     Button(onClick = { ref("Recalage ${rows.size + 1}")?.let { c.addControlPoint("RELOCALIZATION", it, headingCorrectionDeg = headingCorr.replace(',', '.').toDoubleOrNull(), note = note.ifBlank { null }) } }, modifier = Modifier.testTag("session_recaler_je_suis_ici_recaler")) { Text("Je suis ici : recaler") }
     ForceOverride(c, "RELOCALIZATION", "session_recaler")
     result()
+    // Terrain 08/12 : dire simplement « je suis là », sans viser le sol (position du téléphone).
+    OutlinedButton(onClick = { ref("Recalage ${rows.size + 1}")?.let { c.addControlPoint("RELOCALIZATION", it, headingCorrectionDeg = headingCorr.replace(',', '.').toDoubleOrNull(), note = note.ifBlank { null }, atPhone = true) } },
+        modifier = Modifier.testTag("session_recaler_debout_ici")) { Text("Je suis debout sur ce point (sans viser)") }
     Text("Recalage : placez-vous sur un point connu, touchez-le sur la carte et confirmez. Chaque recalage s'ajoute aux calibrages (les plus récents pèsent plus) ; la trajectoire antérieure est conservée.", style = MaterialTheme.typography.labelLarge)
     Text(pickedTxt, style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(headingCorr, { headingCorr = it }, label = { Text("Correction de cap (°, optionnel, + = horaire)") }, modifier = Modifier.testTag("session_recaler_correction_de_cap_optionnel_hora"))

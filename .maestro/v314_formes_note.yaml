@@ -1,0 +1,18 @@
+# Terrain 08/12 : forme prête en deux appuis (centre puis bord) ; une note posée ouvre aussitôt sa saisie.
+appId: app.lumisite.android
+name: "v314 — forme en deux appuis, note avec saisie immédiate"
+---
+- runFlow: scenario1_1_creer_releve.yaml
+- tapOn: { id: "session_annoter" }
+- tapOn: { id: "session_annoter_polygon" }
+- tapOn: { id: "session_annoter_forme_triangle" }
+- tapOn: { id: "session_carte", point: "45%,50%" }
+- assertVisible: ".*Touchez le bord pour la taille.*"
+- tapOn: { id: "session_carte", point: "65%,50%" }
+- assertVisible: { id: "session_annoter_barre" }
+- tapOn: { id: "session_annoter_fermer" }
+- tapOn: { id: "session_annoter_annotation" }
+- tapOn: { id: "session_carte", point: "30%,70%" }
+- assertVisible: { id: "carte_texte_libelle" }
+- tapOn: { id: "carte_texte_annuler" }
+- assertVisible: { id: "session_annoter_barre" }

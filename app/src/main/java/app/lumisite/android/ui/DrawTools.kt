@@ -105,10 +105,12 @@ class DrawState {
 
     /** Polygon guidance, shown over the map (the tool panel below may be scrolled out of view in portrait). */
     fun polygonHint(): String? = if (tool != Tool.POLYGON) null
-        else if (polyPreset != null) "Touchez la carte : la forme est posée à cet endroit."
+        else if (polyPreset != null) (if (pts.isEmpty()) "Touchez le centre de la forme." else "Touchez le bord pour la taille (ou le centre à nouveau : taille choisie).")
         else if (pts.size < 3) "${pts.size} sommet(s). Un doigt pose un sommet (l'aperçu suit le doigt), deux doigts déplacent la carte."
         else "${pts.size} sommets. Touchez « Fin » (ou à nouveau le dernier sommet) pour fermer."
     var shapeKind by mutableStateOf("rectangle")
+    /** Annotation qui vient d'être posée : sa saisie de texte s'ouvre. */
+    var askText by mutableStateOf<String?>(null)
     var arrow by mutableStateOf(false)
     var freehand by mutableStateOf(false)
     var zone by mutableStateOf(false)
@@ -173,6 +175,7 @@ class DrawState {
         val id = c.addShape(kind, type, points, radius, label.ifBlank { null }, comment.ifBlank { null }, annotation, style())
         if (id.isEmpty()) return // refused (e.g. self-intersecting zone): keep the drawing so it can be fixed
         select(id)
+        if (annotation != null) askText = id
         recent = stroke; pts.clear(); label = ""; comment = ""
     }
 
@@ -192,7 +195,14 @@ class DrawState {
                 }
             }
             Tool.LINE -> pts.add(p)
-            Tool.POLYGON -> if (polyPreset != null) commit(c, if (zone) "zone" else "shape", "polygon", Shapes.preset(polyPreset!!, p, presetSizeM))
+            // Terrain 08/12 : 1er appui = centre, 2e = taille ; deux appuis au même endroit = taille choisie dans la liste.
+            Tool.POLYGON -> if (polyPreset != null) {
+                val center = pts.firstOrNull()
+                if (center == null) pts.add(p) else {
+                    val d = hypot(p.e - center.e, p.n - center.n)
+                    commit(c, if (zone) "zone" else "shape", "polygon", Shapes.preset(polyPreset!!, center, if (d <= tolM) presetSizeM else 2 * d))
+                }
+            }
             else when (Sketch.polygonTap(pts, p, tolM)) {
                 Sketch.PolygonTap.ADD -> pts.add(p)
                 Sketch.PolygonTap.CLOSE -> commit(c, if (zone) "zone" else "shape", "polygon", pts.toList())
@@ -221,7 +231,7 @@ fun shapeLines(c: SessionController, shapes: List<ShapeEvent>, selected: String?
 fun shapePoints(c: SessionController, shapes: List<ShapeEvent>, d: DrawState): List<MapPoint> =
     shapes.filter { Shapes.outline(it).size == 1 }.map { s ->
         MapPoint(c.ltp.toLatLon(s.points[0]), "✎ " + listOfNotNull(s.annotationType, s.label, s.comment).joinToString(" · "),
-            if (s.id == d.selected) android.graphics.Color.rgb(255, 0, 255) else NAMED_COLORS[s.style.stroke] ?: android.graphics.Color.RED, "shape:${s.id}")
+            if (s.id == d.selected) android.graphics.Color.rgb(255, 0, 255) else NAMED_COLORS[s.style.stroke] ?: android.graphics.Color.RED, "shape:${s.id}", note = true)
     } + if (d.drawsFreehand()) emptyList() else d.pts.mapIndexed { i, p -> MapPoint(c.ltp.toLatLon(p), "Point ${i + 1} du tracé", android.graphics.Color.DKGRAY) }
 
 /** Outil principal de l'onglet Annoter : icône et mot, un quart de la largeur, au moins 64 dp de haut. */

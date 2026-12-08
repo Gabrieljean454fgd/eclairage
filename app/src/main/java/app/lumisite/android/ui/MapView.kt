@@ -67,7 +67,9 @@ data class MapPoint(val pos: LatLon, val title: String, val color: Int, val id: 
                     /** Symbole LS_* (LsSymbols) dessiné à la place de la pastille quand non null. */
                     val symbol: String? = null,
                     /** Repère « à confirmer » (reprise de session) : pastille en pointillé. */
-                    val dashed: Boolean = false)
+                    val dashed: Boolean = false,
+                    /** Annotation ponctuelle : feuille de note, à ne pas confondre avec une implantation ou un calage. */
+                    val note: Boolean = false)
 /** Arrow (position + direction) drawn at a fixed screen size; headingDeg null = dot. Grey when stale. */
 data class MapArrow(val pos: LatLon, val headingDeg: Double?, val color: Int, val title: String)
 
@@ -487,7 +489,7 @@ fun OsmMap(
         all += group("points", content.points) { content.points.map { p ->
             Marker(mv).apply {
                 position = gp(p.pos); title = p.title; setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = if (p.symbol != null) lsSymbolDrawable(mv, p.symbol, p.color) else if (p.dashed) dashedDot(mv, p.color, 20) else tappableDot(mv, p.color)
+                icon = if (p.note) noteIcon(mv, p.color) else if (p.symbol != null) lsSymbolDrawable(mv, p.symbol, p.color) else if (p.dashed) dashedDot(mv, p.color, 20) else tappableDot(mv, p.color)
                 val id = p.id
                 setOnMarkerClickListener { m, _ -> val cb = pointCb.value; if (id != null && cb != null) cb(id) else m.showInfoWindow(); true }
             }
@@ -738,3 +740,28 @@ private fun dot(mv: MapView, color: Int, sizeDp: Int): android.graphics.drawable
 
 /** Terrain 08/12 : trajectoires et position du téléphone ne prennent plus l'appui destiné aux symboles. */
 private fun Polyline.passTaps() = setOnClickListener { _, _, _ -> false }
+
+/** Feuille au coin plié avec trois lignes d'écriture, sur la zone d'appui habituelle. */
+private fun noteIcon(mv: MapView, color: Int): android.graphics.drawable.Drawable {
+    val d = mv.resources.displayMetrics.density
+    val px = (app.lumisite.core.ui.SessionLayout.MAP_TOUCH_DP * d).toInt()
+    val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+    val cv = android.graphics.Canvas(bmp)
+    val w = 20 * d
+    val h = 24 * d
+    val x = (px - w) / 2
+    val y = (px - h) / 2
+    val fold = 7 * d
+    val sheet = android.graphics.Path().apply {
+        moveTo(x, y); lineTo(x + w - fold, y); lineTo(x + w, y + fold); lineTo(x + w, y + h); lineTo(x, y + h); close()
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.rgb(255, 236, 140); style = Paint.Style.FILL }
+    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = 2 * d }
+    cv.drawPath(sheet, fill)
+    cv.drawPath(sheet, edge)
+    cv.drawLine(x + w - fold, y, x + w - fold, y + fold, edge)
+    cv.drawLine(x + w - fold, y + fold, x + w, y + fold, edge)
+    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.DKGRAY; strokeWidth = 1.5f * d }
+    listOf(11f, 15f, 19f).forEach { cv.drawLine(x + 4 * d, y + it * d, x + w - 4 * d, y + it * d, line) }
+    return android.graphics.drawable.BitmapDrawable(mv.resources, bmp)
+}

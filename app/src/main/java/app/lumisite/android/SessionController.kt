@@ -833,9 +833,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     /** Session > Calibrer > « Valider le point » and Session > Recaler > « Je suis ici : recaler »: one more row, transform solved again. */
-    fun addControlPoint(kind: String, tapped: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null) {
+    fun addControlPoint(kind: String, tapped: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null,
+                        atPhone: Boolean = false) {
+        // [atPhone] (terrain 08/12) : « je suis debout sur ce point » — position du téléphone, sans visée ni cible.
         // 04/12 : cible verrouillée du réseau du site en vue → sa position de référence fait foi, jamais le point touché au doigt.
-        val ref = (if (simThread == null) ar.visibleTarget() else null)?.let { t -> targetNetwork()[t.id]?.takeIf { it.locked } }
+        val ref = (if (simThread == null && !atPhone) ar.visibleTarget() else null)?.let { t -> targetNetwork()[t.id]?.takeIf { it.locked } }
             ?.let { tapped.copy(site = Enu(it.e, it.n), latLon = null, source = "TARGET", uncertaintyM = null) } ?: tapped
         val reloc = kind == "RELOCALIZATION"
         val st = _state.value
@@ -844,9 +846,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (reloc && before == null) return fail("Recalage impossible : aucun calibrage actif.")
         // v176c: the AR side of the point is where the reticle hits the floor, not the phone (1 m away on 15/11). Simulated poses
         // (debug/CI, no camera) keep the phone pose.
-        val aimNow = ar.aim.value
+        val aimNow = if (atPhone) null else ar.aim.value
         // 30/11 : cible imprimée visible → le point AR est le centre du QR (centimétrique), et la cible est enregistrée.
-        val target = if (simThread == null) ar.visibleTarget() else null
+        val target = if (simThread == null && !atPhone) ar.visibleTarget() else null
         // Build 259 : un repère visé sur une ESTIMATION (sol supposé 1,4 m sous l'appareil) fausse l'échelle de 15–20 % (retour terrain
         // 24/11 : écart de 3–4,6 m sur 22 × 13 m) → seuls un plan de sol détecté ou une distance mesurée (profondeur, visée au sol) sont admis.
         val floorHit = (aimNow as? app.lumisite.core.compute.AimResult.Hit)?.takeIf { floorAimOk(it.source) }
@@ -887,6 +889,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
         gyroRot?.let { gyroRotation[e.id] = it }
         record(e)
+        if (atPhone) DiagLog.i("POSITION", "point $kind pris à la position du téléphone (sans viser)")
         if (target != null) { axisYaw(target.xAxis)?.let { targetAxisYaw[e.id] = it }; registerTarget(target.id, ref.site) }
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }, gyroRot?.let { "orientation par gyroscope" }).joinToString(" · ").ifBlank { null })

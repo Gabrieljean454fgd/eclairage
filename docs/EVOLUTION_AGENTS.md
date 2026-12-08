@@ -238,3 +238,9 @@ Niveau + pièce par objet · recalage par pièce, alerte à la perte de suivi, p
 ## 07/12 — Complément au backlog terrain (analyse d'une session v292 ; rien développé)
 Après pertes de suivi, rotation non corrigée de l'ordre de 60° (le recalage à un point ne corrige que la translation), dérive verticale et sauts. Idées : exporter capture AR et correction manuelle ; par objet cap, inclinaison, distance visée, hauteur, id de pose, précision boussole ; alerte magnétique ; refus d'un calibrage dont la distance mesurée contredit la distance pointée ; étiquette « même objet / même coin » ; repère physique commun à deux téléphones ; saisie par mur avec distance à un angle ; par pièce, scan LiDAR + 2 angles avant les équipements.
 Déjà présent depuis, à vérifier sur le terrain : détection des sauts de pose avec recalage exigé (v301), recalage sur 2 repères.
+
+## 2026-12-08 — Claude : v306 à v308 (branche etape-3-claude-integration-1207, 6449f9b)
+- v306/307 : orientation après perte par gyroscope (1 point sous 5 min), recalage exigé après une pause, photos prises dans la vue AR (repli appareil photo sans image AR).
+- v308 : symbole sélectionné glissé après un court maintien, suppression en un appui avec « ↩ Annuler », point de calage validé depuis la carte, alerte si distance mesurée et distance pointée entre deux points de calibrage divergent.
+- Compilation et tests JVM verts ; CI en cours ; rien essayé sur téléphone ; aucun parcours Maestro ne couvre le glissé direct.
+- À vérifier au premier essai : après une pause courte, téléphone immobile, theta du journal « gyroscope » reste-t-il le même ?

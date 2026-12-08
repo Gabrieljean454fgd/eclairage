@@ -392,6 +392,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             val (afterInterrupt, prevInterrupt) = consumeSurfaceInterrupt()
             val ref = if (afterInterrupt) prevInterrupt else jumpRef
             jumpRef = pose
+            // Après une interruption, l'ancienne fenêtre ne vaut plus.
+            if (afterInterrupt) jumpWatch.clear()
+            jumpWatch.add(pose.t.monotonicNs, pose.p)?.let {
+                DiagLog.i("POSITION", "Saut suspect (observation seule) : %.2f m en %d ms".format(it.distanceM, it.dtNs / 1_000_000))
+            }
             if (ref != null) {
                 val dt = pose.t.monotonicNs - ref.t.monotonicNs
                 val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
@@ -400,7 +405,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                     return false
                 }
             }
-        } else { jumpRef = null; frameYaw.clear() }
+        } else { jumpRef = null; jumpWatch.clear(); frameYaw.clear() }
         logTracking(state, reason)
         if (pose != null) {
             latestPose = pose
@@ -419,6 +424,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     @Volatile private var checkAfterPause = false
     private var jumpRef: PoseSample? = null
+    private val jumpWatch = app.lumisite.core.compute.JumpWatch()
     private var interruptRef: PoseSample? = null
     @Volatile private var afterSurfaceInterrupt = false
     private val jumpLock = Any()

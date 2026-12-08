@@ -192,11 +192,17 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
         it.catalog = CatalogStore.getLs(ctx)
         it.onSurfaceInterrupt = { noteSurfaceInterrupt() }
-        it.onSensorPose = { ns, q -> sensors.gameAt(ns)?.let { g -> frameYaw.add(AndroidClock.monotonicNs(), FrameYaw.measure(q, g)) } }
+        it.onSensorPose = { ns, q ->
+            val m = sensors.gameAt(ns)?.let { g -> FrameYaw.measure(q, g) }
+            lastYawSample = m
+            m?.let { v -> frameYaw.add(AndroidClock.monotonicNs(), v) }
+        }
     }
     // 08/12 : rotation du repère ARCore suivie par le gyroscope (voir core/position/FrameYaw).
     private val frameYaw = FrameYawWindow()
     private val gyroHeading = GyroHeading()
+    @Volatile private var lastYawSample: FrameYaw.Sample? = null
+    private var lastYawLogMs = 0L
     /** Rotation de calage donnée par le gyroscope aux points repris après une perte (id du point → rad). */
     private val gyroRotation = java.util.concurrent.ConcurrentHashMap<String, Double>()
     val gnss = GnssClassifier()
@@ -441,6 +447,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Une fois par seconde tant que le calage est sûr : mémorise son orientation par rapport au gyroscope. */
     private fun followFrameYaw() {
         if (_state.value.tracking != TrackingState.TRACKING) return
+        // Journal toutes les 30 s : la correction par gyroscope ne doit pas être inactive sans qu'on le sache.
+        val ms = System.currentTimeMillis()
+        if (ms - lastYawLogMs >= 30_000L) {
+            lastYawLogMs = ms
+            DiagLog.i("POSITION", lastYawSample?.let { m -> "gyroscope : theta=%.1f° inclinaison=%.1f° stable=%s".format(java.util.Locale.ROOT,
+                Math.toDegrees(m.thetaRad), Math.toDegrees(m.tiltRad), frameYaw.stable(AndroidClock.monotonicNs()) != null) }
+                ?: "gyroscope : aucune orientation synchronisée avec l'image (correction de rotation inactive)")
+        }
         val seg = activeSegment() ?: return
         if (positionUncertain()) return
         val now = AndroidClock.monotonicNs()

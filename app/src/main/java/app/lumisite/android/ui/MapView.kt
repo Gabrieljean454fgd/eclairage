@@ -135,8 +135,11 @@ fun OsmMap(
     onLongPress: ((LatLon) -> Unit)? = null,
     /** Mini-menu accroché à un point de la carte, dessiné juste sous ce point (au-dessus s'il n'y a pas la place). */
     anchored: MapAnchored? = null,
+    // Rend vrai à l'appui si le doigt est sur un objet saisissable : le glissé lui est alors réservé jusqu'au lâcher.
+    onGrab: ((FingerPhase, LatLon) -> Boolean)? = null,
 ) {
     val longPressCb = rememberUpdatedState(onLongPress)
+    val grabCb = rememberUpdatedState(onGrab)
     // Incrémenté à chaque mouvement de la carte : le mini-menu accroché se replace.
     var camTick by remember { mutableStateOf(0) }
     val fingerCb = rememberUpdatedState(onFinger)
@@ -267,6 +270,37 @@ fun OsmMap(
             val cb = if (calibActive.value) null else fingerCb.value
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 gesture.panAnnounced = false; gesture.x = e.x; gesture.y = e.y
+            }
+            fun at(x: Float, y: Float) = map.projection.fromPixels(x.toInt(), y.toInt()).let { LatLon(it.latitude, it.longitude) }
+            if (!gesture.reentry) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    gesture.grabbed = cb == null && !calibActive.value && grabCb.value?.invoke(FingerPhase.DOWN, at(e.x, e.y)) == true
+                    gesture.dragging = false
+                }
+                if (gesture.grabbed) {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_MOVE -> {
+                            // Sous le seuil de glissement, c'est un appui : rien ne bouge.
+                            if (kotlin.math.abs(e.x - gesture.x) > touchSlop || kotlin.math.abs(e.y - gesture.y) > touchSlop) gesture.dragging = true
+                            if (gesture.dragging) grabCb.value?.invoke(FingerPhase.MOVE, at(e.x, e.y))
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            gesture.grabbed = false
+                            grabCb.value?.invoke(if (gesture.dragging) FingerPhase.UP else FingerPhase.CANCEL, at(e.x, e.y))
+                        }
+                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                            gesture.grabbed = false
+                            grabCb.value?.invoke(FingerPhase.CANCEL, at(e.x, e.y))
+                            if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                                val down = MotionEvent.obtain(e.downTime, e.eventTime, MotionEvent.ACTION_DOWN, e.getX(0), e.getY(0), 0)
+                                gesture.reentry = true
+                                try { map.dispatchTouchEvent(down) } finally { gesture.reentry = false; down.recycle() }
+                                return@setOnTouchListener false
+                            }
+                        }
+                    }
+                    return@setOnTouchListener true
+                }
             }
             val panning = e.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
                 (e.actionMasked == MotionEvent.ACTION_MOVE && cb == null &&
@@ -630,7 +664,7 @@ private class MapLayers {
     var dirty = false
 }
 
-private class Gesture { var multi = false; var reentry = false; var panAnnounced = false; var x = 0f; var y = 0f }
+private class Gesture { var grabbed = false; var dragging = false; var multi = false; var reentry = false; var panAnnounced = false; var x = 0f; var y = 0f }
 
 /** North-up map: rotating the canvas clockwise by the heading (degrees from north) points the arrow the right way. */
 private fun arrowIcon(mv: MapView, headingDeg: Double?, color: Int, sizeDp: Int = 36): android.graphics.drawable.Drawable {

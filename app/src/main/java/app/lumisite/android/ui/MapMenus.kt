@@ -58,24 +58,21 @@ private fun MenuItem(icon: String, label: String, tag: String, tint: Color = Col
 /**
  * Objet sélectionné sur la carte (symbole de relevé ou annotation) : Déplacer, Dupliquer, [Texte], Supprimer, Fermer.
  * Pendant un déplacement (un doigt glisse l'objet, deux doigts la carte) : Valider / Annuler.
- * Supprimer demande un second appui ; la suppression reste annulable (Annoter > Annuler).
+ * 08/12 : Supprimer agit au premier appui (« ↩ Annuler » apparaît sous le panneau). Le symbole sélectionné se glisse aussi
+ * directement, enregistré au lâcher.
  */
 @Composable
 fun ObjectMapMenu(objectId: String, moving: Boolean, onMove: () -> Unit, onDuplicate: () -> Unit, onText: (() -> Unit)?, onDelete: () -> Unit,
                   onClose: () -> Unit, onValidate: () -> Unit, onCancel: () -> Unit) {
-    var confirmDelete by remember(objectId) { mutableStateOf(false) }
     MenuBox("carte_menu_objet") {
         if (moving) {
             MenuItem("✓", "Valider", "carte_menu_valider", MaterialTheme.colorScheme.primary, onValidate)
             MenuItem("✕", "Annuler", "carte_menu_annuler", onClick = onCancel)
-        } else if (confirmDelete) {
-            MenuItem("🗑", "Supprimer ?", "carte_menu_supprimer_confirmer", MaterialTheme.colorScheme.error, onDelete)
-            MenuItem("✕", "Garder", "carte_menu_garder") { confirmDelete = false }
         } else {
             MenuItem("✥", "Déplacer", "carte_menu_deplacer", onClick = onMove)
             MenuItem("⧉", "Dupliquer", "carte_menu_dupliquer", onClick = onDuplicate)
             if (onText != null) MenuItem("✎", "Texte", "carte_menu_texte", onClick = onText)
-            MenuItem("🗑", "Supprimer", "carte_menu_supprimer", MaterialTheme.colorScheme.error) { confirmDelete = true }
+            MenuItem("🗑", "Supprimer", "carte_menu_supprimer", MaterialTheme.colorScheme.error, onDelete)
             MenuItem("✕", "Fermer", "carte_menu_fermer", onClick = onClose)
         }
     }

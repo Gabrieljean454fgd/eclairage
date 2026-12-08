@@ -159,6 +159,8 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     var movingId by remember { mutableStateOf<String?>(null) }
     var moveGrab by remember { mutableStateOf<Enu?>(null) }
     var moveTarget by remember { mutableStateOf<Enu?>(null) }
+    // 08/12 : objet sélectionné glissé directement (sans « Déplacer » ni « Valider »).
+    var dragId by remember { mutableStateOf<String?>(null) }
     // build 199 : « Carte plein écran » masque la caméra et replie le panneau ; « Replier le panneau » replie le panneau seul.
     var mapFull by rememberSaveable { mutableStateOf(false) }
     var panelCollapsed by rememberSaveable { mutableStateOf(false) }
@@ -300,7 +302,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     val surveys = SurveyPositions.resolveAll(events)
     val cat = c.lsCatalog.collectAsState().value
     val surveyPts = surveys.mapNotNull { r ->
-        (if (r.event.id == movingId) moveTarget ?: r.site else r.site)?.let {
+        (if (r.event.id == movingId || r.event.id == dragId) moveTarget ?: r.site else r.site)?.let {
             val item = cat.byCodeOrLegacy(r.event.kind)
             MapPoint(c.ltp.toLatLon(it.copy(u = 0.0)), "${item?.let { i -> app.lumisite.core.catalog.LsText.shortLabel(i.label, i.famille) } ?: r.event.kind} ${r.event.note ?: ""}",
                 if (r.event.id == selectedSurvey) android.graphics.Color.rgb(255, 140, 0)
@@ -310,7 +312,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     }
     val shapes = Shapes.current(events)
     // L'annotation en cours de déplacement est dessinée à sa place provisoire ; rien n'est enregistré avant « Valider ».
-    val shapesShown = shapeDelta?.let { d -> shapes.map { if (it.id == movingShape) Shapes.translate(it, d.e, d.n) else it } } ?: shapes
+    val shapesShown = shapeDelta?.let { d -> shapes.map { if (it.id == movingShape || it.id == dragId) Shapes.translate(it, d.e, d.n) else it } } ?: shapes
     LaunchedEffect(draw.selected) { if (movingShape != null && movingShape != draw.selected) { movingShape = null; shapeGrab = null; shapeDelta = null } }
     val currentLl = st.currentSite?.let { c.ltp.toLatLon(it.copy(u = 0.0)) }
     val heading = c.currentHeadingDeg()
@@ -467,12 +469,45 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                 },
                 onLongPress = if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE || recal2) null else { ll -> quickAt = ll; selectedSurvey = null; draw.select(null) },
                 anchored = mapMenu,
+                onGrab = if (movingId != null || movingShape != null || quickAt != null || mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE || recal2 ||
+                    (selSurvey?.site == null && selShape == null)) null else { phase, ll ->
+                    val p = c.ltp.toEnu(ll).copy(u = 0.0)
+                    val site = selSurvey?.site
+                    when (phase) {
+                        FingerPhase.DOWN -> {
+                            val hit = if (site != null) kotlin.math.hypot(p.e - site.e, p.n - site.n) <= draw.tolM
+                                else selShape != null && Shapes.nearest(listOf(selShape), p, draw.tolM) != null
+                            if (hit) { moveGrab = p; moveTarget = null; shapeDelta = null }
+                            hit
+                        }
+                        FingerPhase.MOVE -> {
+                            moveGrab?.let { g ->
+                                if (site != null) { dragId = selectedSurvey; moveTarget = app.lumisite.core.survey.DragMove.target(site, g, p) }
+                                else { dragId = draw.selected; shapeDelta = Enu(p.e - g.e, p.n - g.n, 0.0) }
+                            }
+                            true
+                        }
+                        FingerPhase.UP -> {
+                            val id = dragId
+                            if (id != null && site != null) moveTarget?.let { c.editSurvey(id, moveTo = it) }?.let { n -> selectedSurvey = n }
+                            else if (id != null) shapeDelta?.let { d -> c.editShape(id) { Shapes.translate(it, d.e, d.n) } }?.let { n -> draw.selected = n }
+                            dragId = null; moveGrab = null; moveTarget = null; shapeDelta = null
+                            true
+                        }
+                        FingerPhase.CANCEL -> { dragId = null; moveGrab = null; moveTarget = null; shapeDelta = null; true }
+                    }
+                },
                 onPointTap = { id ->
                     // « Recaler sur 2 repères » armé : toucher un repère « à confirmer » enregistre la visée (réticule sur la marque réelle).
                     if (recal2 && id.startsWith("prev:")) prevReperes.firstOrNull { "prev:" + it.e.id == id }?.let { r ->
                         if (if (recal2Done < 2) c.recal2Aim(r) else c.recal2Control(r) != null) recal2Done++
                     }
-                    else if (id.startsWith("cp:") || id.startsWith("prev:")) Unit
+                    // 08/12 : en calage, toucher un ancien repère reprend sa position exacte (pas celle du doigt).
+                    else if (id.startsWith("cp:") || id.startsWith("prev:")) {
+                        if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE)
+                            (c.controlRows("CALIBRATION") + c.controlRows("RELOCALIZATION") + prevReperes).firstOrNull { id.substringAfter(':') == it.e.id }
+                                ?.let { picked = c.ltp.toLatLon(it.e.observation.reference.site.copy(u = 0.0)) }
+                    }
                     else if (id.startsWith("shape:")) { draw.select(id.removePrefix("shape:")); selectedSurvey = null; quickAt = null }
                     else { selectedSurvey = if (selectedSurvey == id) null else id; draw.select(null); quickAt = null }
                 },
@@ -513,6 +548,15 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             // Right column, bottom up, no overlap: the scale (« largeur visible ») stays bottom-left, the legend top-left under half
             // the width so it never covers Session > carte > « Fond ». Touch targets ≥ 48 dp.
             Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // 08/12 : le point se valide depuis la carte, sans faire défiler le panneau.
+                if ((mode == Mode.CALIBRATE && !recal2) || mode == Mode.RELOCALIZE) {
+                    val reloc = mode == Mode.RELOCALIZE
+                    val next = c.controlRows(if (reloc) "RELOCALIZATION" else "CALIBRATION").size + 1
+                    Button(onClick = {
+                        (c.lockedTargetReference() ?: refPoint(if (reloc) "Recalage $next" else "Calibrage $next"))
+                            ?.let { c.addControlPoint(if (reloc) "RELOCALIZATION" else "CALIBRATION", it) }
+                    }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_carte_valider_point")) { Text(if (reloc) "✓ Je vise ce point" else "✓ Point $next") }
+                }
                 // 07/12 : une seule rangée ; empilés, ces boutons se recouvraient quand la carte était petite.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (mode == Mode.CALIBRATE || mode == Mode.RELOCALIZE) OutlinedButton(onClick = { picked = mapCenter }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 44.dp).background(Color(0xCCFFFFFF)).testTag("session_point_a_la_croix")) {
@@ -596,9 +640,14 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     }
     // Last message (confirmation / refusal) fixed above the action bar, so it stays visible whatever the panel scroll.
     val messageBar: @Composable () -> Unit = {
-        st.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = 2.dp).testTag("session_message")) }
+        st.message?.let { msg ->
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 2.dp).testTag("session_message"))
+                if (msg in UNDOABLE_MESSAGES) TextButton({ selectedSurvey = null; draw.select(null); c.undo() },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("session_message_annuler")) { Text("↩ Annuler") }
+            }
+        }
     }
     // D13: persistent banner while a resumed session is not tied to the new AR frame (or only by one point).
     val resumeBanner: @Composable () -> Unit = {
@@ -915,6 +964,9 @@ private fun Recal2Panel(c: SessionController, prev: List<ControlRow>, order: Lis
     } ?: Text("Tous les repères de la session précédente sont confirmés.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("session_recal2_consigne"))
     OutlinedButton(onQuit, modifier = Modifier.heightIn(min = 48.dp).testTag("session_recal2_quitter")) { Text("Quitter le recalage sur 2 repères") }
 }
+
+/** Messages après lesquels « ↩ Annuler » est proposé (suppression, déplacement). */
+private val UNDOABLE_MESSAGES = setOf("Relevé supprimé.", "Forme supprimée.", "Relevé déplacé.", "Forme modifiée.")
 
 @Composable
 private fun CalibratePanel(c: SessionController, pickedTxt: String, ref: (String) -> ReferencePoint?) {

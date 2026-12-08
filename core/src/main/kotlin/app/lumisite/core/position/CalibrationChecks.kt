@@ -26,6 +26,16 @@ object ControlPointCheck {
     }
 
     /**
+     * Avertissement (sans refus) quand la distance entre deux points mesurée en AR s'écarte de la distance pointée sur le plan
+     * de plus de 0,5 m et de 15 % : un calage à 3,57 m mesurés pour 4,91 m pointés passait sans un mot.
+     */
+    fun mismatch(a: ControlPoint, b: ControlPoint): String? {
+        val dAr = (a.local - b.local).norm(); val dMap = (a.target - b.target).norm()
+        if (abs(dMap - dAr) <= max(0.5, 0.15 * max(dAr, dMap))) return null
+        return "Vérifiez les deux points : %.1f m mesurés, %.1f m sur le plan.".format(java.util.Locale.FRANCE, dAr, dMap)
+    }
+
+    /**
      * Why [candidate] is refused. [overridable]: a contradiction may be a real ARCore jump (tracking lost, e.g.
      * INSUFFICIENT_FEATURES), so the user can force it (« Recaler quand même », journaled with its cause); a reused map
      * point (scene 1) can never be forced.

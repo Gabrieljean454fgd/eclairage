@@ -150,6 +150,8 @@ class ArTracker(
     @Volatile var onAnchors: ((Map<String, Pair<List<Double>, List<Double>>>) -> Unit)? = null
     /** Appelé (fil GL ou fil principal) quand la surface ou la session est interrompue : échec de update(), onSurfaceCreated, pause. */
     @Volatile var onSurfaceInterrupt: (() -> Unit)? = null
+    /** Heure de l'image et orientation Frame.androidSensorPose (appareil → monde ARCore), fil GL, suivi actif seulement. */
+    var onSensorPose: ((Long, DoubleArray) -> Unit)? = null
     private fun signalSurfaceInterrupt() { onSurfaceInterrupt?.invoke() }
     fun requestAnchor(id: String, pose: PoseSample, kind: AnchorKind = AnchorKind.GROUP) { anchorAdds += Triple(id, pose, kind) }
     fun dropAnchor(id: String) { anchorDrops += id }
@@ -788,6 +790,10 @@ class ArTracker(
                 state, null,
             )
         } else null
+        if (state == TrackingState.TRACKING) runCatching {
+            val a = frame.androidSensorPose
+            onSensorPose?.invoke(frame.timestamp, doubleArrayOf(a.qx().toDouble(), a.qy().toDouble(), a.qz().toDouble(), a.qw().toDouble()))
+        }
         val targetTracking = state == TrackingState.TRACKING && targetsEnabled
         val targetTrackingInterrupted = hadTargetTracking && !targetTracking
         hadTargetTracking = targetTracking

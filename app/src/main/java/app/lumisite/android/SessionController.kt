@@ -16,6 +16,10 @@ import app.lumisite.core.position.CalibrationSolver
 import app.lumisite.core.position.CalibrationQuality
 import app.lumisite.core.position.ControlPointCheck
 import app.lumisite.core.position.TwoMarkerRecal
+import app.lumisite.core.position.FrameYaw
+import app.lumisite.core.position.FrameYawWindow
+import app.lumisite.core.position.GyroHeading
+import app.lumisite.core.position.Orientation
 import app.lumisite.core.position.SiteTarget
 import app.lumisite.core.position.TargetNetwork
 import app.lumisite.core.position.TargetNetworks
@@ -188,7 +192,13 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
         it.catalog = CatalogStore.getLs(ctx)
         it.onSurfaceInterrupt = { noteSurfaceInterrupt() }
+        it.onSensorPose = { ns, q -> sensors.gameAt(ns)?.let { g -> frameYaw.add(AndroidClock.monotonicNs(), FrameYaw.measure(q, g)) } }
     }
+    // 08/12 : rotation du repère ARCore suivie par le gyroscope (voir core/position/FrameYaw).
+    private val frameYaw = FrameYawWindow()
+    private val gyroHeading = GyroHeading()
+    /** Rotation de calage donnée par le gyroscope aux points repris après une perte (id du point → rad). */
+    private val gyroRotation = java.util.concurrent.ConcurrentHashMap<String, Double>()
     val gnss = GnssClassifier()
     val solverSettings = SolverSettings()
     private var lastGnssFix: GpsFix? = null
@@ -279,6 +289,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     private fun stopCapture() {
         runCatching { sensors.stop() }; runCatching { gps.stop() }; ar.pause()
+        // Capteurs coupés : le lacet « game » n'est plus garanti continu.
+        gyroHeading.invalidate(); frameYaw.clear()
         tick.removeCallbacks(gnssTick)
         logTracking(TrackingState.STOPPED, "APP_PAUSED")
         if (!paused) { paused = true; streamState(listOf("imu", "gps", "arcore"), "STOPPED", "APP_PAUSED") }
@@ -370,7 +382,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                     return false
                 }
             }
-        } else jumpRef = null
+        } else { jumpRef = null; frameYaw.clear() }
         logTracking(state, reason)
         if (pose != null) {
             latestPose = pose
@@ -411,9 +423,39 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Le repère AR a changé sans perte de suivi déclarée : journalisé comme une perte (raison explicite), le suivi reprend à l'image suivante. */
     private fun markFrameJump(reason: String, distanceM: Double) {
         ar.invalidateTargetGeometry()
-        DiagLog.i("POSITION", "Repère AR décalé de %.2f m ($reason) : position à recaler, la prochaine cible vue recale".format(java.util.Locale.ROOT, distanceM))
+        frameYaw.clear()
+        DiagLog.i("POSITION", "Repère AR décalé de %.2f m ($reason) : position à recaler".format(java.util.Locale.ROOT, distanceM))
         logTracking(TrackingState.LOST, reason)
-        _state.update { it.copy(message = "Repère AR décalé de %.1f m : montrez une cible pour recaler.".format(java.util.Locale.FRANCE, distanceM)) }
+        _state.update { it.copy(message = "Repère AR décalé de %.1f m : recalez sur un point du plan, ou montrez une cible.".format(java.util.Locale.FRANCE, distanceM)) }
+    }
+
+    /** ARCore a tourné son repère sans perte déclarée ni déplacement visible : traité comme un saut. */
+    private fun markFrameRotation(gapRad: Double) {
+        ar.invalidateTargetGeometry()
+        frameYaw.clear()
+        DiagLog.i("POSITION", "Repère AR tourné de %.0f° (ROTATION_REPERE) : position à recaler".format(java.util.Locale.ROOT, Math.toDegrees(gapRad)))
+        logTracking(TrackingState.LOST, "ROTATION_REPERE")
+        _state.update { it.copy(message = "Repère AR tourné de %.0f° : recalez sur un point du plan, ou montrez une cible.".format(java.util.Locale.FRANCE, Math.abs(Math.toDegrees(gapRad)))) }
+    }
+
+    /** Une fois par seconde tant que le calage est sûr : mémorise son orientation par rapport au gyroscope. */
+    private fun followFrameYaw() {
+        if (_state.value.tracking != TrackingState.TRACKING) return
+        val seg = activeSegment() ?: return
+        if (positionUncertain()) return
+        val now = AndroidClock.monotonicNs()
+        val theta = frameYaw.stable(now) ?: return
+        gyroHeading.observe(seg.eventId, seg.transform.rotationRad, theta, now)?.let(::markFrameRotation)
+    }
+
+    /** Perte (ou saut) non encore levée par une cible retrouvée à sa place : les points d'avant ne se comparent plus. */
+    private fun unresolvedLossNs(): Long? = _state.value.events.asReversed().takeWhile { it !is TimeBaseAdded }
+        .firstOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs?.takeIf { it > frameConfirmedNs }
+
+    /** Rotation pour un point repris après une perte, quand aucune référence géométrique ne la donne. */
+    private fun gyroRotationNow(): Double? {
+        val now = AndroidClock.monotonicNs()
+        return frameYaw.stable(now)?.let { gyroHeading.rotationFor(it, now) }
     }
 
     // Called from the main thread (pause, AR unavailable) and from the AR/simulation threads: serialized so a state change is never lost.
@@ -483,6 +525,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (nowMs - lastPosLogMs >= 1000L) {
             // D2: source, active transform and segment number, once per second (ARCore plane = (x, -z) in metres, rotation in degrees).
             lastPosLogMs = nowMs
+            mainHandler.post { if (!closed) runCatching { followFrameYaw() } }
             val tl = TrajectoryCorrector.timeline(_state.value.events)
             val src = when { seg == null -> "non calibrée (GNSS ${gnss.quality.label}, indicatif)"; p.tracking == TrackingState.TRACKING -> "AR+calibrage"; else -> "AR figée (${p.tracking})" }
             DiagLog.i("POSITION", "source=$src segment=${seg?.let { s -> tl.indexOfLast { it.eventId == s.eventId } + 1 } ?: 0}/${tl.size} evt=${seg?.eventId} " +
@@ -739,7 +782,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val targetRot = if (e.id in startPairIds) null else app.lumisite.core.compute.Targets.idOfAimSource(e.aimSource)?.let { id -> savedTargets()[id]?.yawMapRad }
             ?.let { ym -> targetAxisYaw[e.id]?.let { yl -> Angles.wrapPi(ym - yl) } }
         return ControlPoint(e.id, e.t.monotonicNs, local, Vec2(site.e, site.n), e.kind == "RELOCALIZATION",
-            e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) } ?: targetRot, forced = e.forcedCause != null)
+            e.headingDeg?.let { Angles.wrapPi(Angles.headingDegToEnuRad(it) - PoseGeometry.forwardPlaneAngle(pose)) } ?: targetRot ?: gyroRotation[e.id], forced = e.forcedCause != null)
     }
 
     fun controlRows(kind: String): List<ControlRow> {
@@ -792,7 +835,10 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             .forEach { old -> record(ControlPointRemoved(Ids.new("ev"), stamps.now(), old.id)); ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
         if (target != null) removeTargetPoints(target.id)
         // Paquet v6: same map point reused, or contradictory pair (phone ~still, map points far apart), refused before recording.
-        val active = activeControlEvents()
+        // 08/12 : après une perte, seuls les points repris depuis se comparent (sinon refus « contradictoire » à tort).
+        val lossNs = unresolvedLossNs()
+        val active = activeControlEvents().filter { lossNs == null || it.t.monotonicNs > lossNs }
+        val gyroRot = if (lossNs != null && active.isEmpty() && headingDeg == null) gyroRotationNow() else null
         val cand = ControlPoint("nouveau", stamps.now().monotonicNs, PoseGeometry.plane(aimed ?: pose), Vec2(ref.site.e, ref.site.n), reloc)
         val label: (ControlPoint) -> String = { p ->
             val e = active.first { it.id == p.id }
@@ -806,10 +852,23 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         _state.update { it.copy(forcible = null) }
         val e = ControlPointEvent(Ids.new("cp"), stamps.now(), kind, LocalObservation(pose, refUsed), headingDeg, headingSource,
             aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
+        gyroRot?.let { gyroRotation[e.id] = it }
         record(e)
         if (target != null) { axisYaw(target.xAxis)?.let { targetAxisYaw[e.id] = it }; registerTarget(target.id, ref.site) }
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
-        resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }).joinToString(" · ").ifBlank { null })
+        resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }, gyroRot?.let { "orientation par gyroscope" }).joinToString(" · ").ifBlank { null })
+        if (lossNs != null) explainOrientation(gyroRot != null)
+    }
+
+    /** Après un recalage qui suit une perte : dit d'où vient l'orientation, ou ce qu'il reste à faire. */
+    private fun explainOrientation(byGyro: Boolean) {
+        val say = when {
+            orientationPending() -> "Position recalée, orientation inconnue : prenez un 2e point à plus de 2 m."
+            byGyro -> "Recalé, orientation reprise du gyroscope."
+            else -> return
+        }
+        DiagLog.i("POSITION", say)
+        _state.update { it.copy(message = say) }
     }
 
     // ---- Cibles imprimées : enregistrement et recalage automatique (retour terrain du 30/11) ----
@@ -1040,6 +1099,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             pending -> "2e cible, orientation confirmée"
             else -> "écart %.2f m".format(java.util.Locale.FRANCE, dev)
         }
+        if (lostSince) gyroRotationNow()?.let { gyroRotation[e.id] = it }
         record(e)
         localYaw?.let { targetAxisYaw[e.id] = it }
         if (fresh) startPairIds += e.id
@@ -1072,12 +1132,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
      * Après une perte de suivi : un seul point repris et sans orientation connue (ni cap, ni orientation de cible sauvegardée).
      * L'orientation utilisée est celle d'avant la perte : à confirmer par un 2e point (la position reste « à recaler » d'ici là).
      */
-    private fun orientationPending(): Boolean {
+    fun orientationPending(): Boolean {
         val ev = _state.value.events
         val lastLoss = ev.lastOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs ?: return false
         val pts = solveEvents()
-        if (pts.size != 1 || pts[0].t.monotonicNs < lastLoss) return false
-        return toControlPoint(pts[0])?.rotationRad == null
+        if (pts.isEmpty() || pts.any { it.t.monotonicNs < lastLoss }) return false
+        return Orientation.unknown(pts.mapNotNull(::toControlPoint))
     }
 
     /**
@@ -1414,7 +1474,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             if (uncertainRefusalNs == 0L || now - uncertainRefusalNs > 12_000_000_000L) {
                 uncertainRefusalNs = now
                 DiagLog.i("POSITION", "Relevé refusé une fois : position à recaler (perte de suivi sans recalage)")
-                guideAim("Position à recaler · montrez une cible", "Le suivi a été perdu : la position est peut-être fausse. Montrez une cible déjà calibrée (recalage automatique), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
+                if (orientationPending()) guideAim("Orientation inconnue · 2e point à plus de 2 m", "Position recalée mais orientation inconnue : prenez un 2e point à plus de 2 m (ou une cible), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
+                else guideAim("Position à recaler · Recaler ou cible", "Le suivi a été perdu : la position est peut-être fausse. Recalez sur un point du plan (ou montrez une cible), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
                 return false
             }
         }

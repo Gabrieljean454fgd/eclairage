@@ -88,7 +88,7 @@ fun androidx.compose.foundation.layout.BoxScope.ArReticle(c: SessionController) 
             "Cible ${target.id} · à %.0f cm de sa place".format(d * 100) to (d <= 0.10)
         } ?: ("Cible ${target.id} localisée" + (if (c.savedTargets()[target.id]?.yawMapRad != null) " · orientation sauvegardée" else " · orientation à confirmer (calez sur 2 cibles)") to true)
         target != null -> "Cible ${target.id} vue · Calibrer : touchez sa place sur le plan" to true
-        c.positionUncertain() -> "Position à recaler · montrez une cible (ou Recaler)" to false
+        c.positionUncertain() -> (if (c.orientationPending()) "Orientation inconnue · 2e point à plus de 2 m" else "Position à recaler · Recaler ou cible") to false
         aim == AimResult.Grazing -> "Visée rasante · Inclinez" to false
         source == Aim.SRC_CEILING_ESTIMATED -> "Plafond estimé · Revisez" to false
         source == null || Aim.isEstimate(source) -> "Visée incomplète · Revisez" to false

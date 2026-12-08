@@ -38,6 +38,14 @@ class SensorRecorder(ctx: Context, private val stamps: () -> StampFactory?, priv
 
     fun available(): List<Sensor> = recordedTypes.mapNotNull { sm.getDefaultSensor(it) }
 
+    /** Dernières orientations TYPE_GAME_ROTATION_VECTOR (heure capteur, quaternion x y z w), non journalisées. */
+    private val game = ArrayDeque<Pair<Long, DoubleArray>>()
+
+    /** Orientation « game » à l'heure [ns] d'une image caméra (30 ms au plus d'écart), sinon null. */
+    fun gameAt(ns: Long): DoubleArray? = synchronized(game) {
+        game.minByOrNull { kotlin.math.abs(it.first - ns) }?.takeIf { kotlin.math.abs(it.first - ns) <= 30_000_000L }?.second
+    }
+
     fun start() {
         if (thread != null) return
         val t = HandlerThread("imu").apply { start() }; thread = t
@@ -50,14 +58,22 @@ class SensorRecorder(ctx: Context, private val stamps: () -> StampFactory?, priv
             }
             sm.registerListener(this, s, rate, h)
         }
+        sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let { sm.registerListener(this, it, 10_000, h) }
     }
 
     fun stop() {
         sm.unregisterListener(this)
         thread?.quitSafely(); thread = null
+        synchronized(game) { game.clear() }
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (e.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            val x = e.values[0].toDouble(); val y = e.values[1].toDouble(); val z = e.values[2].toDouble()
+            val w = if (e.values.size > 3) e.values[3].toDouble() else kotlin.math.sqrt(maxOf(0.0, 1 - x * x - y * y - z * z))
+            synchronized(game) { game.addLast(e.timestamp to doubleArrayOf(x, y, z, w)); while (game.size > 60) game.removeFirst() }
+            return
+        }
         if (e.sensor.type == Sensor.TYPE_ROTATION_VECTOR) updateHeading(e)
         val f = stamps() ?: return
         sink(ImuSample(f.now(sensorNs = e.timestamp), e.sensor.type, e.sensor.name, e.values.toList(), e.accuracy))

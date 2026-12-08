@@ -566,7 +566,8 @@ fun AttachmentButtons(c: SessionController, surveyId: String, attachments: List<
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("etiquette" to "Photo étiquette", "vue" to "Photo vue").forEach { (role, l) ->
             OutlinedButton({
-                if (!app.lumisite.android.DebugFlags.simulatedPoses) { shootAr(role); return@OutlinedButton }
+                // Sans image AR (pas d'ARCore, caméra en pause), l'appareil photo système reste le seul moyen.
+                if (c.ar.deliversImages()) { shootAr(role); return@OutlinedButton }
                 // Only capture/ is exposed through the FileProvider; the photo is moved into the session afterwards.
                 val f = File(File(ctx.filesDir, "capture").apply { mkdirs() }, "ph_${System.currentTimeMillis()}.jpg"); pending = "${f.absolutePath}|$role"
                 runCatching { take.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)) }.onFailure { c.notify("Appareil photo indisponible : ${it.message}") }

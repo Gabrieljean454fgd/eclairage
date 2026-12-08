@@ -511,6 +511,10 @@ class ArTracker(
     @Volatile private var stillRequest: ((ByteArray?) -> Unit)? = null
     fun requestStill(cb: (ByteArray?) -> Unit) { stillRequest = cb }
 
+    @Volatile private var lastImageAtMs = 0L
+    /** Vrai si ARCore a servi une image il y a moins d'une seconde : sinon [requestStill] ne répondrait jamais. */
+    fun deliversImages(): Boolean = lastImageAtMs != 0L && android.os.SystemClock.elapsedRealtime() - lastImageAtMs < 1000
+
     private fun serveStill(frame: Frame) {
         val cb = stillRequest ?: return
         val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
@@ -804,6 +808,7 @@ class ArTracker(
             val scanGeneration = if (targetTrackingInterrupted) targetFrameGeneration else generation
             runCatching { detectTargets(frame, nowMs, state, scanGeneration) }.onFailure { publishTarget(scanGeneration, null) }
         }
+        if (frame.timestamp != 0L) lastImageAtMs = android.os.SystemClock.elapsedRealtime()
         runCatching { serveStill(frame) }.onFailure { stillRequest = null }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is

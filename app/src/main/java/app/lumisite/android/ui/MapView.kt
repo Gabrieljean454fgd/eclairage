@@ -281,7 +281,18 @@ fun OsmMap(
                     when (e.actionMasked) {
                         MotionEvent.ACTION_MOVE -> {
                             // Sous le seuil de glissement, c'est un appui : rien ne bouge.
-                            if (kotlin.math.abs(e.x - gesture.x) > touchSlop || kotlin.math.abs(e.y - gesture.y) > touchSlop) gesture.dragging = true
+                            if (!gesture.dragging && (kotlin.math.abs(e.x - gesture.x) > touchSlop || kotlin.math.abs(e.y - gesture.y) > touchSlop)) {
+                                // Parti aussitôt, c'est un défilement de la carte : l'objet n'est pris qu'après un court maintien.
+                                if (e.eventTime - e.downTime < 150) {
+                                    gesture.grabbed = false
+                                    grabCb.value?.invoke(FingerPhase.CANCEL, at(e.x, e.y))
+                                    val down = MotionEvent.obtain(e.downTime, e.eventTime, MotionEvent.ACTION_DOWN, gesture.x, gesture.y, 0)
+                                    gesture.reentry = true
+                                    try { map.dispatchTouchEvent(down) } finally { gesture.reentry = false; down.recycle() }
+                                    return@setOnTouchListener false
+                                }
+                                gesture.dragging = true
+                            }
                             if (gesture.dragging) grabCb.value?.invoke(FingerPhase.MOVE, at(e.x, e.y))
                         }
                         MotionEvent.ACTION_UP -> {

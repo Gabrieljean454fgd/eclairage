@@ -8,7 +8,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class ControlPointMismatchTest {
-    private fun p(x: Double, mapX: Double) = ControlPoint("p", 0L, Vec2(x, 0.0), Vec2(mapX, 0.0), false)
+    private fun p(x: Double, mapX: Double, reloc: Boolean = false) = ControlPoint("p", 0L, Vec2(x, 0.0), Vec2(mapX, 0.0), reloc)
+
+    @Test fun recalageNonSignale() = assertNull(ControlPointCheck.mismatch(p(0.0, 0.0), p(3.57, 4.91, reloc = true)))
 
     @Test fun ecartNetSignale() = assertNotNull(ControlPointCheck.mismatch(p(0.0, 0.0), p(3.57, 4.91)))
     @Test fun petitEcartTolere() = assertNull(ControlPointCheck.mismatch(p(0.0, 0.0), p(4.5, 4.9)))

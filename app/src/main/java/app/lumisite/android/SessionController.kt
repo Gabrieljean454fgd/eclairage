@@ -885,7 +885,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }, gyroRot?.let { "orientation par gyroscope" }).joinToString(" · ").ifBlank { null })
         if (lossNs != null) explainOrientation(gyroRot != null)
-        active.mapNotNull(::toControlPoint).maxByOrNull { it.tNs }?.let { ControlPointCheck.mismatch(it, cand) }?.let { w ->
+        active.filter { it.kind == "CALIBRATION" }.mapNotNull(::toControlPoint).maxByOrNull { it.tNs }?.let { ControlPointCheck.mismatch(it, cand) }?.let { w ->
             DiagLog.i("POSITION", w)
             _state.update { it.copy(message = w) }
         }

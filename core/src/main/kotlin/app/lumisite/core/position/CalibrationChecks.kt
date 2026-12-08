@@ -30,6 +30,8 @@ object ControlPointCheck {
      * de plus de 0,5 m et de 15 % : un calage à 3,57 m mesurés pour 4,91 m pointés passait sans un mot.
      */
     fun mismatch(a: ControlPoint, b: ControlPoint): String? {
+        // Un recalage corrige justement une dérive : l'écart y est attendu.
+        if (a.relocalization || b.relocalization) return null
         val dAr = (a.local - b.local).norm(); val dMap = (a.target - b.target).norm()
         if (abs(dMap - dAr) <= max(0.5, 0.15 * max(dAr, dMap))) return null
         return "Vérifiez les deux points : %.1f m mesurés, %.1f m sur le plan.".format(java.util.Locale.FRANCE, dAr, dMap)

@@ -550,7 +550,7 @@ fun AttachmentButtons(c: SessionController, surveyId: String, attachments: List<
     // 08/12 : photo prise dans l'image AR, comme la photo automatique ; ouvrir l'appareil photo coupait le suivi.
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     fun shootAr(role: String) {
-        c.ar.requestStill { jpeg ->
+        c.ar.requestStill(sharp = role == "etiquette") { jpeg ->
             main.post {
                 if (jpeg == null) c.notify("Photo AR non prise.") else {
                     val dest = c.attachmentFile("ph", "jpg")

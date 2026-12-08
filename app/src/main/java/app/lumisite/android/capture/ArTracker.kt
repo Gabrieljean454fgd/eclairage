@@ -208,7 +208,7 @@ class ArTracker(
             depthSupported = runCatching { s.isDepthModeSupported(Config.DepthMode.AUTOMATIC) }.getOrDefault(false)
             val cfg = Config(s).apply {
                 updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                // 08/12 : mise au point fixe pour le suivi (recommandation ARCore) ; automatique le temps d'une photo (serveStill).
+                // 08/12 : mise au point fixe pour le suivi (recommandation ARCore) ; automatique le temps d'une photo d'étiquette (requestStill).
                 focusMode = Config.FocusMode.FIXED
                 planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                 lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
@@ -511,13 +511,24 @@ class ArTracker(
      * dans l'image caméra d'ARCore, sans jamais quitter l'AR. [cb] reçoit le JPEG (ou null) sur un fil d'arrière-plan.
      */
     @Volatile private var stillRequest: ((ByteArray?) -> Unit)? = null
-    fun requestStill(cb: (ByteArray?) -> Unit) { stillRequest = cb }
+    /** [sharp] : texte à lire de près (étiquette), mise au point automatique le temps de la photo. Appelé hors du fil de rendu. */
+    fun requestStill(sharp: Boolean = false, cb: (ByteArray?) -> Unit) {
+        if (sharp) setAutoFocus(true)
+        stillRequest = cb
+    }
 
     @Volatile private var lastImageAtMs = 0L
     /** Vrai si ARCore a servi une image il y a moins d'une seconde : sinon [requestStill] ne répondrait jamais. */
     fun deliversImages(): Boolean = lastImageAtMs != 0L && android.os.SystemClock.elapsedRealtime() - lastImageAtMs < 1000
 
-    private var focusAutoSinceMs = 0L
+    @Volatile private var focusAutoSinceMs = 0L
+    private val focusHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Retour à la mise au point fixe depuis le fil principal : jamais session.configure() dans onDrawFrame. */
+    private fun restoreFocus() {
+        focusAutoSinceMs = 0L
+        focusHandler.post { if (focusAutoSinceMs == 0L) setAutoFocus(false) }
+    }
 
     private fun setAutoFocus(auto: Boolean) {
         val s = session ?: return
@@ -525,18 +536,19 @@ class ArTracker(
             val c = s.config
             c.focusMode = if (auto) Config.FocusMode.AUTO else Config.FocusMode.FIXED
             s.configure(c)
-        }.onFailure { DiagLog.e("ARCORE", "mise au point", it) }
+        }.onSuccess { DiagLog.i("ARCORE", if (auto) "mise au point automatique (étiquette)" else "mise au point fixe") }
+            .onFailure { DiagLog.e("ARCORE", "mise au point", it) }
         focusAutoSinceMs = if (auto) android.os.SystemClock.elapsedRealtime() else 0L
     }
 
     private fun serveStill(frame: Frame) {
-        val cb = stillRequest ?: run { if (focusAutoSinceMs != 0L) setAutoFocus(false); return }
+        val cb = stillRequest ?: return
         // La mise au point automatique a besoin d'un instant avant que l'image soit nette.
-        if (focusAutoSinceMs == 0L) { setAutoFocus(true); return }
-        if (android.os.SystemClock.elapsedRealtime() - focusAutoSinceMs < STILL_FOCUS_MS) return
+        val since = focusAutoSinceMs
+        if (since != 0L && android.os.SystemClock.elapsedRealtime() - since < STILL_FOCUS_MS) return
         val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
         stillRequest = null
-        setAutoFocus(false)
+        if (since != 0L) restoreFocus()
         val w = img.width; val h = img.height
         val nv21 = runCatching { toNv21(img) }.getOrNull()
         runCatching { img.close() }
@@ -827,7 +839,7 @@ class ArTracker(
             runCatching { detectTargets(frame, nowMs, state, scanGeneration) }.onFailure { publishTarget(scanGeneration, null) }
         }
         if (frame.timestamp != 0L) lastImageAtMs = android.os.SystemClock.elapsedRealtime()
-        runCatching { serveStill(frame) }.onFailure { stillRequest = null }
+        runCatching { serveStill(frame) }.onFailure { stillRequest = null; if (focusAutoSinceMs != 0L) restoreFocus() }
         runCatching { updateAnchors(s, nowMs) }
         // 2c: anchors (calibration flags, luminaires) stay drawn — grey, at their last known pose — while the tracking is
         // PAUSED/degraded; only STOPPED removes them. Plane outlines are only drawn while TRACKING (they would freeze too).

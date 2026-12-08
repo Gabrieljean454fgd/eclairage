@@ -41,6 +41,9 @@ class SensorRecorder(ctx: Context, private val stamps: () -> StampFactory?, priv
     /** Dernières orientations TYPE_GAME_ROTATION_VECTOR (heure capteur, quaternion x y z w), non journalisées. */
     private val game = ArrayDeque<Pair<Long, DoubleArray>>()
 
+    /** Appelé quand le flux « game » a eu un trou : son lacet n'est plus garanti continu. */
+    var onGameGap: (() -> Unit)? = null
+
     /** Orientation « game » à l'heure [ns] d'une image caméra (30 ms au plus d'écart), sinon null. */
     fun gameAt(ns: Long): DoubleArray? = synchronized(game) {
         game.minByOrNull { kotlin.math.abs(it.first - ns) }?.takeIf { kotlin.math.abs(it.first - ns) <= 30_000_000L }?.second
@@ -71,7 +74,14 @@ class SensorRecorder(ctx: Context, private val stamps: () -> StampFactory?, priv
         if (e.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
             val x = e.values[0].toDouble(); val y = e.values[1].toDouble(); val z = e.values[2].toDouble()
             val w = if (e.values.size > 3) e.values[3].toDouble() else kotlin.math.sqrt(maxOf(0.0, 1 - x * x - y * y - z * z))
-            synchronized(game) { game.addLast(e.timestamp to doubleArrayOf(x, y, z, w)); while (game.size > 60) game.removeFirst() }
+            var gap = false
+            synchronized(game) {
+                gap = game.isNotEmpty() && e.timestamp - game.last().first > 500_000_000L
+                game.addLast(e.timestamp to doubleArrayOf(x, y, z, w))
+                // 1 s de profondeur quelle que soit la cadence réelle du capteur (les images arrivent avec ~0,2 s de retard).
+                while (e.timestamp - game.first().first > 1_000_000_000L) game.removeFirst()
+            }
+            if (gap) onGameGap?.invoke()
             return
         }
         if (e.sensor.type == Sensor.TYPE_ROTATION_VECTOR) updateHeading(e)

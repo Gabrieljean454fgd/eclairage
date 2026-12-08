@@ -192,6 +192,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
         it.catalog = CatalogStore.getLs(ctx)
         it.onSurfaceInterrupt = { noteSurfaceInterrupt() }
+        sensors.onGameGap = { gyroHeading.invalidate(); frameYaw.clear() }
         it.onSensorPose = { ns, q ->
             val m = sensors.gameAt(ns)?.let { g -> FrameYaw.measure(q, g) }
             lastYawSample = m
@@ -295,6 +296,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     private fun stopCapture() {
         runCatching { sensors.stop() }; runCatching { gps.stop() }; ar.pause()
+        if (activeSegment() != null && simThread == null) checkAfterPause = true
         // Capteurs coupés : le lacet « game » n'est plus garanti continu.
         gyroHeading.invalidate(); frameYaw.clear()
         tick.removeCallbacks(gnssTick)
@@ -371,6 +373,16 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (closed) return false
         // Debug/CI (simuler_pose_ar): synthetic poses replace the real ARCore frames, also when ARCore runs without tracking.
         if (simThread != null && pose?.source != "SIMULATED_DEBUG") return true
+        // 08/12 : après presque chaque pause, ARCore reprenait avec un repère faux sans que rien ne le dise.
+        if (checkAfterPause && pose != null && state == TrackingState.TRACKING) {
+            checkAfterPause = false
+            consumeSurfaceInterrupt(); jumpRef = null; frameYaw.clear()
+            ar.invalidateTargetGeometry()
+            logTracking(TrackingState.LOST, "REPRISE_APRES_PAUSE")
+            DiagLog.i("POSITION", "Reprise après pause : position à recaler")
+            _state.update { it.copy(message = "Reprise après pause : recalez sur un point du plan (puis un 2e pour l'orientation), ou montrez une cible.") }
+            return false
+        }
         // Terrain 03/12 : ARCore a recalé son repère de 6,5 m SANS passer par « suivi perdu » ; l'app a gardé l'ancien calage et
         // a cru les cibles « déplacées ». Un saut de position > 0,5 m entre deux images (< 0,5 s) est traité comme une perte de suivi :
         // position à recaler, et la prochaine cible vue recale tout (fenêtre de calibrage remise à zéro).
@@ -405,6 +417,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return true
     }
 
+    @Volatile private var checkAfterPause = false
     private var jumpRef: PoseSample? = null
     private var interruptRef: PoseSample? = null
     @Volatile private var afterSurfaceInterrupt = false

@@ -547,12 +547,26 @@ fun AttachmentButtons(c: SessionController, surveyId: String, attachments: List<
         }
         pending = null
     }
+    // 08/12 : photo prise dans l'image AR, comme la photo automatique ; ouvrir l'appareil photo coupait le suivi.
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun shootAr(role: String) {
+        c.ar.requestStill { jpeg ->
+            main.post {
+                if (jpeg == null) c.notify("Photo AR non prise.") else {
+                    val dest = c.attachmentFile("ph", "jpg")
+                    if (runCatching { dest.writeBytes(jpeg) }.isSuccess) c.attach(surveyId, dest, "image/jpeg", role)?.let(onReselect)
+                    else c.notify("Photo non enregistrée.")
+                }
+            }
+        }
+    }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         c.notify(if (granted) "Micro autorisé : touchez à nouveau « Note vocale »." else "Micro refusé : note vocale impossible.")
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("etiquette" to "Photo étiquette", "vue" to "Photo vue").forEach { (role, l) ->
             OutlinedButton({
+                if (!app.lumisite.android.DebugFlags.simulatedPoses) { shootAr(role); return@OutlinedButton }
                 // Only capture/ is exposed through the FileProvider; the photo is moved into the session afterwards.
                 val f = File(File(ctx.filesDir, "capture").apply { mkdirs() }, "ph_${System.currentTimeMillis()}.jpg"); pending = "${f.absolutePath}|$role"
                 runCatching { take.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)) }.onFailure { c.notify("Appareil photo indisponible : ${it.message}") }

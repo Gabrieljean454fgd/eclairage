@@ -208,14 +208,15 @@ class ArTracker(
             depthSupported = runCatching { s.isDepthModeSupported(Config.DepthMode.AUTOMATIC) }.getOrDefault(false)
             val cfg = Config(s).apply {
                 updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-                focusMode = Config.FocusMode.AUTO
+                // 08/12 : mise au point fixe pour le suivi (recommandation ARCore) ; automatique le temps d'une photo (serveStill).
+                focusMode = Config.FocusMode.FIXED
                 planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                 lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
                 depthMode = if (depthSupported) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
             }
             s.configure(cfg)
             depthModeName = s.config.depthMode.name
-            configNote = "caméra ${s.cameraConfig.imageSize.width}×${s.cameraConfig.imageSize.height}, profondeur $depthModeName (depthSupported=$depthSupported)"
+            configNote = "caméra ${s.cameraConfig.imageSize.width}×${s.cameraConfig.imageSize.height}, profondeur $depthModeName (depthSupported=$depthSupported), mise au point ${s.config.focusMode}"
             DiagLog.i("ARCORE", "Session créée : $configNote")
             session = s; lastError = null; true
         } catch (e: Exception) {
@@ -256,6 +257,7 @@ class ArTracker(
         // Flash back to OFF in the config too, otherwise ARCore relights it on resume while the UI says "off".
         session?.let { s -> runCatching { applyTorchInternal(s, false) } }
         torchOn.value = false
+        if (focusAutoSinceMs != 0L) setAutoFocus(false)
         try { session?.pause() } catch (e: Exception) { setError("pause: ${e.javaClass.simpleName}: ${e.message}") }
         signalSurfaceInterrupt()
     }
@@ -515,10 +517,26 @@ class ArTracker(
     /** Vrai si ARCore a servi une image il y a moins d'une seconde : sinon [requestStill] ne répondrait jamais. */
     fun deliversImages(): Boolean = lastImageAtMs != 0L && android.os.SystemClock.elapsedRealtime() - lastImageAtMs < 1000
 
+    private var focusAutoSinceMs = 0L
+
+    private fun setAutoFocus(auto: Boolean) {
+        val s = session ?: return
+        runCatching {
+            val c = s.config
+            c.focusMode = if (auto) Config.FocusMode.AUTO else Config.FocusMode.FIXED
+            s.configure(c)
+        }.onFailure { DiagLog.e("ARCORE", "mise au point", it) }
+        focusAutoSinceMs = if (auto) android.os.SystemClock.elapsedRealtime() else 0L
+    }
+
     private fun serveStill(frame: Frame) {
-        val cb = stillRequest ?: return
+        val cb = stillRequest ?: run { if (focusAutoSinceMs != 0L) setAutoFocus(false); return }
+        // La mise au point automatique a besoin d'un instant avant que l'image soit nette.
+        if (focusAutoSinceMs == 0L) { setAutoFocus(true); return }
+        if (android.os.SystemClock.elapsedRealtime() - focusAutoSinceMs < STILL_FOCUS_MS) return
         val img = runCatching { frame.acquireCameraImage() }.getOrNull() ?: return
         stillRequest = null
+        setAutoFocus(false)
         val w = img.width; val h = img.height
         val nv21 = runCatching { toNv21(img) }.getOrNull()
         runCatching { img.close() }
@@ -844,6 +862,8 @@ private fun ArTracker.lowLight(frame: Frame): Boolean {
     @Suppress("DEPRECATION")
     return le.pixelIntensity < 0.12f
 }
+
+private const val STILL_FOCUS_MS = 900L
 
 private fun ArTracker.applyTorchInternal(s: Session, on: Boolean) {
     val c = s.config

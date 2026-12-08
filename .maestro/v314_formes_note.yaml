@@ -10,7 +10,6 @@ name: "v314 — forme en deux appuis, note avec saisie immédiate"
 - assertVisible: ".*Touchez le bord pour la taille.*"
 - tapOn: { id: "session_carte", point: "65%,50%" }
 - assertVisible: { id: "session_annoter_barre" }
-- tapOn: { id: "session_annoter_fermer" }
 - tapOn: { id: "session_annoter_annotation" }
 - tapOn: { id: "session_carte", point: "30%,70%" }
 - assertVisible: { id: "carte_texte_libelle" }

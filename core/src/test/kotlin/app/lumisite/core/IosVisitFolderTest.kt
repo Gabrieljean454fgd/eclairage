@@ -1,0 +1,47 @@
+package app.lumisite.core
+
+import app.lumisite.core.compute.SurveyPositions
+import app.lumisite.core.export.ResumableExport
+import app.lumisite.core.export.SessionImporter
+import app.lumisite.core.geo.Enu
+import app.lumisite.core.journal.LumiJson
+import app.lumisite.core.journal.SessionReader
+import app.lumisite.core.model.Site
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Relit avec le code Android un dossier de visite écrit par le carnet iPad (ios/LumiSiteCore).
+ * Sans la variable LUMISITE_VISITE_IOS (CI Android ordinaire), le test ne fait rien.
+ */
+class IosVisitFolderTest {
+    @Test
+    fun `une visite ecrite par l'iPad se relit et s'exporte`() {
+        val parent = System.getenv("LUMISITE_VISITE_IOS") ?: return
+        val dir = File(parent).listFiles().orEmpty().single { it.isDirectory && it.name.startsWith("ses-") }
+
+        val data = SessionReader.read(dir)
+        assertEquals(dir.name, data.header.id)
+        val site = LumiJson.decodeFromString(Site.serializer(), File(dir, "site.json").readText())
+        assertEquals(data.header.siteId, site.id)
+
+        val positions = SurveyPositions.resolveAll(data.events).map { it.site }
+        assertEquals(listOf<Enu?>(Enu(1.0, 2.0), Enu(7.5, -8.25)), positions)
+
+        val index = LumiJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), File(dir, "copies.json").readText())
+        assertEquals(3, index.size)
+        index.forEach { (path, sha) ->
+            val actual = MessageDigest.getInstance("SHA-256").digest(File(dir, path).readBytes()).joinToString("") { "%02x".format(it) }
+            assertEquals(sha, actual, path)
+        }
+
+        val out = Files.createTempDirectory("exp-ios").toFile()
+        val result = ResumableExport.run(site, dir, out, "test iPad", data.header.createdUtcMs + 1000)
+        assertEquals(emptyList(), SessionImporter.verify(result.zip))
+    }
+}

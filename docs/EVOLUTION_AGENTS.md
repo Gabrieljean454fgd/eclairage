@@ -244,3 +244,8 @@ Déjà présent depuis, à vérifier sur le terrain : détection des sauts de po
 - v308 : symbole sélectionné glissé après un court maintien, suppression en un appui avec « ↩ Annuler », point de calage validé depuis la carte, alerte si distance mesurée et distance pointée entre deux points de calibrage divergent.
 - Compilation et tests JVM verts ; CI en cours ; rien essayé sur téléphone ; aucun parcours Maestro ne couvre le glissé direct.
 - À vérifier au premier essai : après une pause courte, téléphone immobile, theta du journal « gyroscope » reste-t-il le même ?
+
+## Plan de travail — en réserve (08/12, demandé par Sébastien « au cas où » ; rien d’engagé)
+- **Optimisation de trajectoire** (graphe de poses 4 degrés de liberté : mouvements ARCore, cibles, points de calage, éventuellement murs du plan), en Kotlin, sans NDK. Première marche, plus légère : replacer après un recalage les objets relevés depuis la perte.
+- **Odométrie inertielle apprise** (RoNIN, TLIO) pour combler quelques secondes sans caméra. Recherche seulement, aucun composant Android prêt ; licence à vérifier avant tout usage (RoNIN annoncé GPL-3.0, non vérifié).
+- Conditions de reprise : essais terrain avec cibles et mise au point fixe faits, et pertes de suivi encore trop coûteuses.

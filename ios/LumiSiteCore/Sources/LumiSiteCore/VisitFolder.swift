@@ -70,13 +70,14 @@ public final class VisitFolder {
 
     /// Pose un équipement à l'endroit touché sur le plan.
     @discardableResult
-    public func place(_ item: CatalogItem, at position: Enu, note: String? = nil) throws -> SurveyEvent {
+    public func place(_ item: CatalogItem, at position: Enu, note: String? = nil, details: SurveyDetails? = nil) throws -> SurveyEvent {
         let block = item.blocDwg ?? item.code
         let e = SurveyEvent(
             id: Ids.new("srv"), t: stamp(), kind: item.code, note: note, positionSource: "MANUAL_MAP", manualSite: position,
             payloadSchema: "lumisite-equipment/2",
             payload: SurveyPayload(catalog_version: item.version, ls_code: item.code, ls_label: item.label,
-                                   ls_famille: item.famille, calque: item.calque, bloc_dwg: item.blocDwg, block_name: block),
+                                   ls_famille: item.famille, calque: item.calque, bloc_dwg: item.blocDwg, block_name: block,
+                                   details: details.flatMap { $0.isEmpty ? nil : $0 }),
             dxf: item.isBlock ? DxfHint(layer: item.calque ?? "RES - Elec", blockName: block) : nil)
         try append(e)
         return e
@@ -107,6 +108,43 @@ public final class VisitFolder {
         try append(e)
         return e
     }
+
+    /// Remplace les champs communs d'un objet (nouvel événement ; `nil` ou vide efface les détails).
+    @discardableResult
+    public func setDetails(_ id: String, _ details: SurveyDetails?) throws -> SurveyEvent? {
+        guard var e = replacement(of: id) else { return nil }
+        e.payload?.details = details.flatMap { $0.isEmpty ? nil : $0 }
+        try append(e)
+        return e
+    }
+
+    /// Copie un objet (même type, mêmes champs communs) à une autre position, sous un nouvel identifiant.
+    @discardableResult
+    public func duplicate(_ id: String, at position: Enu) throws -> SurveyEvent? {
+        guard var e = events.first(where: { $0.id == id }) else { return nil }
+        e.id = Ids.new("srv")
+        e.t = stamp()
+        e.poseT = nil
+        e.supersedes = nil
+        e.deleted = nil
+        e.positionSource = "MANUAL_MAP"
+        e.manualSite = position
+        try append(e)
+        return e
+    }
+
+    /// Annule une suppression : l'objet réapparaît tel qu'il était (détails compris).
+    @discardableResult
+    public func undelete(_ id: String) throws -> SurveyEvent? {
+        guard let target = events.first(where: { $0.id == id }), target.deleted == true,
+              var e = replacement(of: id) else { return nil }
+        e.deleted = nil
+        try append(e)
+        return e
+    }
+
+    /// Comptage par niveau puis par pièce (quantités comprises, objets supprimés exclus).
+    public func counts() -> [LevelCount] { Counting.count(current) }
 
     /// Objets visibles : ni remplacés ni supprimés.
     public var current: [SurveyEvent] {

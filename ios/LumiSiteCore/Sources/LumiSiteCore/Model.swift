@@ -108,6 +108,8 @@ public struct SurveyPayload: Codable {
     public var calque: String?
     public var bloc_dwg: String?
     public var block_name: String
+    /// Champs communs facultatifs (niveau, pièce, quantité, état) ; absent = rien de saisi.
+    public var details: SurveyDetails?
 }
 
 public struct SurveyEvent: Codable {
@@ -125,4 +127,56 @@ public struct SurveyEvent: Codable {
     public var poseT: Stamp?
     public var supersedes: String?
     public var deleted: Bool?
+}
+
+/// Valeurs d'état proposées. La liste reste OUVERTE : tout texte libre est accepté.
+public enum EtatProposes {
+    public static let enService = "en service"
+    public static let eteint = "éteint"
+    public static let horsService = "hors service"
+    public static let all = [enService, eteint, horsService]
+}
+
+public enum DetailsError: Error, Equatable {
+    /// La quantité doit être un entier ≥ 1 (jamais 0, jamais négatif).
+    case quantiteInvalide(Int)
+}
+
+/// Contrat de champs communs, dans `payload.details` de l'objet relevé (facultatifs, jamais de 0 inventé).
+/// Les chaînes sont rognées ; vide = absent. `quantite` absente vaut 1.
+public struct SurveyDetails: Codable, Equatable {
+    public private(set) var niveau: String?
+    public private(set) var piece: String?
+    public private(set) var quantite: Int?
+    public private(set) var etat: String?
+
+    public init(niveau: String? = nil, piece: String? = nil, quantite: Int? = nil, etat: String? = nil) throws {
+        if let q = quantite, q < 1 { throw DetailsError.quantiteInvalide(q) }
+        self.niveau = Self.clean(niveau)
+        self.piece = Self.clean(piece)
+        self.quantite = quantite
+        self.etat = Self.clean(etat)
+    }
+
+    private static func clean(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+
+    /// Relecture tolérante : une quantité < 1 (fichier étranger) est ignorée plutôt que de refuser la visite.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        niveau = Self.clean(try c.decodeIfPresent(String.self, forKey: .niveau))
+        piece = Self.clean(try c.decodeIfPresent(String.self, forKey: .piece))
+        etat = Self.clean(try c.decodeIfPresent(String.self, forKey: .etat))
+        let q = try c.decodeIfPresent(Int.self, forKey: .quantite)
+        quantite = (q ?? 0) >= 1 ? q : nil
+    }
+
+    private enum Keys: String, CodingKey { case niveau, piece, quantite, etat }
+
+    /// Aucun champ renseigné : on n'écrit pas `details`.
+    public var isEmpty: Bool { niveau == nil && piece == nil && quantite == nil && etat == nil }
+    /// Quantité effective (absente = 1).
+    public var quantiteEffective: Int { quantite ?? 1 }
 }

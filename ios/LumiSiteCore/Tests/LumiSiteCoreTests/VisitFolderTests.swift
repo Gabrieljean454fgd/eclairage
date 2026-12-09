@@ -14,8 +14,10 @@ final class VisitFolderTests: XCTestCase {
         let item = CatalogItem(version: "lumisite-catalog-2.0", code: "LS_ECLAIRAGE_DOWNLIGHT",
                                label: "Downlight encastré au plafond", famille: "ECLAIRAGE")
 
-        let kept1 = try visit.place(item, at: Enu(e: 1, n: 2), note: "témoin")
-        let toMove = try visit.place(item, at: Enu(e: 3, n: 4))
+        let kept1 = try visit.place(item, at: Enu(e: 1, n: 2), note: "témoin",
+                                    details: try SurveyDetails(niveau: "N-1", piece: "Local fictif", quantite: 3, etat: EtatProposes.enService))
+        let toMove = try visit.place(item, at: Enu(e: 3, n: 4),
+                                     details: try SurveyDetails(niveau: "RDC", piece: "Hall fictif", quantite: 2, etat: "état libre"))
         let toDelete = try visit.place(item, at: Enu(e: 5, n: 6))
         try visit.move(toMove.id, to: Enu(e: 7.5, n: -8.25))
         try visit.delete(toDelete.id)

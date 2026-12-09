@@ -11,6 +11,8 @@ settings:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
 packages:
+  LumiSiteCore:
+    path: LumiSiteCore
   NearbyConnections:
     url: https://github.com/google/nearby
     branch: main
@@ -20,6 +22,7 @@ targets:
     platform: iOS
     sources: [LumiSiteCapteur]
     dependencies:
+      - package: LumiSiteCore
       - package: NearbyConnections
         product: NearbyConnections
     settings:

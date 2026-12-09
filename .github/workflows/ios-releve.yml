@@ -4,7 +4,7 @@ name: iPad relevé (compatibilité Android)
 on:
   push:
     branches: ['ios/**']
-    paths: ['ios/LumiSiteCore/**', 'core/**', '.github/workflows/ios-releve.yml']
+    paths: ['ios/LumiSiteCore/**', 'catalog/**', 'core/**', '.github/workflows/ios-releve.yml']
   workflow_dispatch: {}
 
 jobs:
@@ -37,7 +37,8 @@ jobs:
           path: visite-ios
       - name: Relecture par le code Android
         run: |
-          LUMISITE_VISITE_IOS="$PWD/visite-ios" ./gradlew --console=plain :core:test --tests app.lumisite.core.IosVisitFolderTest --tests app.lumisite.core.IosContractFieldsTest --rerun
+          LUMISITE_VISITE_IOS="$PWD/visite-ios" ./gradlew --console=plain :core:test --tests app.lumisite.core.IosVisitFolderTest --tests app.lumisite.core.IosContractFieldsTest --tests app.lumisite.core.IosImageFrameFieldsTest --rerun
           # Le test ne doit jamais passer « à vide » : la visite doit être là.
           test -s visite-ios/relu.ok
           test -s visite-ios/champs.ok
+          test -s visite-ios/images.ok

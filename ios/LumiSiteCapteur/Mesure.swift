@@ -1,5 +1,6 @@
 import ARKit
 import CoreImage
+import LumiSiteCore
 import ImageIO
 import SceneKit
 import SwiftUI
@@ -14,6 +15,21 @@ final class MeasureTap: @unchecked Sendable {
     private let free = DispatchSemaphore(value: 1)
     private let queue = DispatchQueue(label: "lumisite.mesure.images")
     private let context = CIContext()
+    private let headingLock = NSLock()
+    private var heading: (deg: Double, accuracy: Int?)?
+    private var linked: String?
+
+    /// Dernier cap boussole (degrés depuis le nord) et sa précision ; `deg` < 0 = cap invalide, on l'ignore.
+    func setHeading(deg: Double, accuracy: Double) {
+        headingLock.lock(); defer { headingLock.unlock() }
+        heading = deg >= 0 ? (deg, accuracy >= 0 ? Int(accuracy.rounded()) : nil) : nil
+    }
+
+    /// Identifiant de l'objet relevé auquel rattacher les images suivantes (nil = aucun).
+    func setLinkedObject(_ id: String?) {
+        headingLock.lock(); defer { headingLock.unlock() }
+        linked = id
+    }
 
     /// Appelé à chaque image ARKit. L'ARFrame n'est pas retenue ; si l'encodage précédent dure encore, on saute.
     func take(_ frame: ARFrame, t: Int64, tracking: String, p: [Double], q: [Double]) {
@@ -23,6 +39,9 @@ final class MeasureTap: @unchecked Sendable {
         let buffer = frame.capturedImage
         let k = frame.camera.intrinsics
         let intrinsics = [Double(k[0][0]), Double(k[1][1]), Double(k[2][0]), Double(k[2][1])]
+        headingLock.lock()
+        let compass = heading, objet = linked
+        headingLock.unlock()
         queue.async { [self] in
             defer { free.signal() }
             let image = CIImage(cvPixelBuffer: buffer)
@@ -33,10 +52,11 @@ final class MeasureTap: @unchecked Sendable {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let name = "img_\(t).jpg"
             guard (try? jpeg.write(to: folder.appendingPathComponent(name))) != nil else { return }
-            writer.write(type: "image", tMonoNs: t, v: [
-                "path": "images/\(name)", "width": Int(image.extent.width), "height": Int(image.extent.height),
-                "intrinsics": intrinsics, "p": p, "q": q, "tracking": tracking, "source": "ARKIT_CAPTURED_IMAGE",
-            ])
+            let trame = ImageFrame(path: "images/\(name)", width: Int(image.extent.width), height: Int(image.extent.height),
+                                   intrinsics: intrinsics, p: p, q: q, tracking: tracking,
+                                   capDeg: compass?.deg, inclinaisonDeg: ImageFrame.inclinaisonDeg(q: q),
+                                   precisionBoussole: compass?.accuracy, objetLie: objet)
+            writer.write(type: "image", tMonoNs: t, v: trame.toV())
         }
     }
 }

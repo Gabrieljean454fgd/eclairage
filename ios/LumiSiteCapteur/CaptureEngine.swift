@@ -123,6 +123,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         location.requestWhenInUseAuthorization()
         location.allowsBackgroundLocationUpdates = true
         location.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
         UIApplication.shared.isIdleTimerDisabled = true
         running = true; startedAt = started; frames = 0; chirps = 0
         currentVisitName = name
@@ -137,6 +138,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         guard running else { return }
         motion.stopDeviceMotionUpdates(); motion.stopAccelerometerUpdates(); motion.stopGyroUpdates(); motion.stopMagnetometerUpdates()
         location.stopUpdatingLocation()
+        location.stopUpdatingHeading()
         stopExtraSensors()
         recorder?.stop(); recorder = nil
         timer?.invalidate(); timer = nil
@@ -221,6 +223,12 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.gnssText = String(format: "GNSS : ±%.0f m", loc.horizontalAccuracy)
             }
         }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        // Vrai nord si disponible (< 0 = indisponible), sinon nord magnétique.
+        let deg = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        measure.setHeading(deg: deg, accuracy: newHeading.headingAccuracy)
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

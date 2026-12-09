@@ -56,7 +56,9 @@ data class LsCatalog(
     // Anciens noms (catalogue 1.0) → code LS_* : index normalisé sur bloc_dwg + aliases.
     private val legacyIndex: Map<String, LsItem> by lazy {
         val m = HashMap<String, LsItem>()
-        for (i in items) for (n in listOfNotNull(i.blocDwg) + i.aliases) m.putIfAbsent(LsText.normalize(n), i)
+        // Les alias d'abord : plusieurs codes peuvent partager un bloc du gabarit (« Camera », « spot ») ; l'alias désigne l'entrée d'origine.
+        for (i in items) for (n in i.aliases) m.putIfAbsent(LsText.normalize(n), i)
+        for (i in items) i.blocDwg?.let { m.putIfAbsent(LsText.normalize(it), i) }
         m
     }
 

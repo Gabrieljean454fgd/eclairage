@@ -28,7 +28,7 @@
         "plafonnier spot"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "spot",
       "aliases": [],
       "symbole": "spot_surface",
       "is_block": true
@@ -61,7 +61,7 @@
         "profilé"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "lineaire fluo",
       "aliases": [],
       "symbole": "lineaire",
       "is_block": true
@@ -121,7 +121,7 @@
         "pendant"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "suspension",
       "aliases": [],
       "symbole": "suspension",
       "is_block": true
@@ -135,7 +135,7 @@
         "murale"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "applique",
       "aliases": [],
       "symbole": "applique",
       "is_block": true
@@ -164,7 +164,7 @@
         "sol"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "encastre sol",
       "aliases": [],
       "symbole": "spot_sol",
       "is_block": true
@@ -179,7 +179,7 @@
         "projo"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "projecteur",
       "aliases": [],
       "symbole": "projecteur",
       "is_block": true
@@ -383,7 +383,7 @@
         "informatique"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": null,
+      "bloc_dwg": "prise RJ45",
       "aliases": [],
       "symbole": "rj45",
       "is_block": true
@@ -462,7 +462,7 @@
         "sous-tableau"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": "tableau divisionnaire",
+      "bloc_dwg": "tableau divisionaire",
       "aliases": [
         "tableau divisionnaire",
         "tableau divisionaire"
@@ -544,7 +544,7 @@
         "commande"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": null,
+      "bloc_dwg": "détecteur",
       "aliases": [],
       "symbole": "detecteur_mouvement",
       "is_block": true
@@ -577,7 +577,7 @@
         "convecteur"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": null,
+      "bloc_dwg": "chauffage",
       "aliases": [],
       "symbole": "chauffage",
       "is_block": true
@@ -667,7 +667,7 @@
         "secours"
       ],
       "calque": "LUMI-SECOURS",
-      "bloc_dwg": "bloc secours",
+      "bloc_dwg": "bloc secour",
       "aliases": [
         "bloc secours",
         "bloc secour",
@@ -1112,7 +1112,7 @@
         "alarme générale"
       ],
       "calque": "LUMI-INCENDIE",
-      "bloc_dwg": null,
+      "bloc_dwg": "alarme incendie",
       "aliases": [],
       "symbole": "alarme",
       "is_block": true
@@ -1156,7 +1156,7 @@
         "sirène"
       ],
       "calque": "LUMI-INCENDIE",
-      "bloc_dwg": null,
+      "bloc_dwg": "sirène",
       "aliases": [],
       "symbole": "sirene",
       "is_block": true
@@ -1228,7 +1228,7 @@
         "dôme"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_dome",
       "is_block": true
@@ -1243,7 +1243,7 @@
         "tube"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_bullet",
       "is_block": true
@@ -1258,7 +1258,7 @@
         "motorisée"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_ptz",
       "is_block": true
@@ -1290,7 +1290,7 @@
         "thermique"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_thermique",
       "is_block": true
@@ -1305,7 +1305,7 @@
         "360"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_fisheye",
       "is_block": true

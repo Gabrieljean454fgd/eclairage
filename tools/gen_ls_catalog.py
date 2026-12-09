@@ -128,11 +128,16 @@ def fam(code):
         return "AUTRE"
     raise Exception(code)
 
+# Noms de blocs du gabarit AutoCAD du chantier (catalog/lumisite_blocs_gabarit.json), repris tels quels, accents compris.
+GABARIT = json.load(io.open(os.path.join(ROOT, "lumisite_blocs_gabarit.json"), encoding="utf-8"))["par_code"]
+GABARIT["LS_ELEC_CHAUFFAGE"] = "chauffage"  # bloc « chauffage » du gabarit, entrée ajoutée le 09/12
+
 items = []
 for row in ITEMS:
     code, label, sym, bloc, aliases, syn = row[:6]
     is_block = row[6] if len(row) > 6 else True
     f = fam(code)
+    bloc = GABARIT.get(code, bloc)
     items.append({"code": code, "label": label, "famille": f, "type": label,
                   "synonyms": syn, "calque": CALQUE[f], "bloc_dwg": bloc,
                   "aliases": aliases, "symbole": sym, "is_block": is_block})

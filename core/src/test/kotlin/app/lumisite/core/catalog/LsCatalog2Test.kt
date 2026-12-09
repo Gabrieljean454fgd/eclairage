@@ -64,6 +64,17 @@ class LsCatalog2Test {
         dwgNames.forEach { assertTrue(it in known, "bloc DWG introuvable : « $it »") }
     }
 
+    /** Gabarit AutoCAD du chantier : les noms de blocs sont repris tels quels (accents compris), sans normalisation. */
+    @Test fun blockNamesAreTheTemplateOnesVerbatim() {
+        val par = kotlinx.serialization.json.Json.parseToJsonElement(File("../catalog/lumisite_blocs_gabarit.json").readText())
+            .let { (it as kotlinx.serialization.json.JsonObject)["par_code"] as kotlinx.serialization.json.JsonObject }
+        par.forEach { (code, name) ->
+            assertEquals((name as kotlinx.serialization.json.JsonPrimitive).content, catalog.byCode(code)!!.blocDwg, code)
+        }
+        assertEquals("LS_ECLAIRAGE_DOWNLIGHT", catalog.byLegacyName("spot")!!.code)
+        assertEquals("LS_CAMERA_FIXE_INTERIEUR", catalog.byLegacyName("Camera")!!.code)
+    }
+
     @Test fun everyCsvCodeIsAnItem() {
         csvRows().mapNotNull { it["code"] }.forEach { assertNotNull(catalog.byCode(it), "code CSV absent : $it") }
     }

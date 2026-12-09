@@ -40,15 +40,15 @@ class LsCatalog2Test {
     }
 
     @Test fun allAnnexeBCodesPresent() {
-        // 78 codes de l'annexe B + 5 codes table LS→DWG hors annexe (PDL, 4 ÉCLAIRAGE) + 6 SON + 1 AUTRE = 90.
+        // 78 codes de l'annexe B + 5 codes table LS→DWG hors annexe (PDL, 4 ÉCLAIRAGE) + 6 SON + 1 AUTRE = 90, + 9 demandes du retour chantier du 07/12 = 99.
         val want = mapOf(
-            "ELEC" to 14, "ECLAIRAGE" to 19, "CAMERA" to 12, "SECOURS" to 12, "SECURITE" to 11, "INCENDIE" to 15,
+            "ELEC" to 20, "ECLAIRAGE" to 22, "CAMERA" to 12, "SECOURS" to 12, "SECURITE" to 11, "INCENDIE" to 15,
             "SON" to 6, "AUTRE" to 1,
         )
         want.forEach { (f, n) ->
             assertEquals(n, catalog.items.count { it.famille == f }, "famille $f")
         }
-        assertEquals(90, catalog.items.size)
+        assertEquals(99, catalog.items.size)
     }
 
     @Test fun familyOrderEclairageFirstAutreLast() {
@@ -97,7 +97,7 @@ class LsCatalog2Test {
 
     @Test fun navigationFamilyToTypes() {
         val types = catalog.types("ECLAIRAGE", null)
-        assertEquals(19, types.size)
+        assertEquals(22, types.size)
         assertEquals("LS_ECLAIRAGE_DOWNLIGHT", types.first().code)
         assertEquals("Éclairage › Downlight encastré au plafond",
             LsCatalog.breadcrumb(LsCatalog.familyLabel("ECLAIRAGE"), null, types.first().type))

@@ -31,6 +31,9 @@ ITEMS = [
 ("LS_ECLAIRAGE_BOUGEOIR","Bougeoir électrifié","bougeoir","bougeoir électrifié",["bougeoir électrifié"],["chandelle"]),
 ("LS_ECLAIRAGE_LANTERNE_EP","Lanterne EP moderne","lanterne","Lanterne EP moderne",["Lanterne EP moderne"],["ep"]),
 ("LS_ECLAIRAGE_HUBLOT","Hublot éclairage","hublot","hublot ecl",["hublot ecl","hublot éclairage"],[]),
+("LS_ECLAIRAGE_SPOT_RAIL","Spot sur rail / track LED","spot_rail",None,[],["rail","track","spot rail"]),
+("LS_ECLAIRAGE_MICRO_SPOT","Micro-spot","micro_spot",None,[],["micro spot","mini spot"]),
+("LS_ECLAIRAGE_SPOT_FIL_TENDU","Spot sur fil tendu (câble tendu)","spot_fil",None,[],["fil tendu","câble tendu","cable tendu"]),
 # ---- ELEC
 ("LS_ELEC_PRISE_2P_T_16A","Prise de courant 2P+T 16 A encastrée","prise","prise électrique",["prise électrique"],["pc","pc 16a","prise de courant"]),
 ("LS_ELEC_PRISE_2P_T_32A","Prise de courant 2P+T 32 A","prise",None,[],["pc 32a","triphasé"]),
@@ -46,6 +49,12 @@ ITEMS = [
 ("LS_ELEC_CHEMIN_CABLES","Chemin de câbles / caniveau","chemin_cables",None,[],["caniveau","goulotte","chemin de cable"]),
 ("LS_ELEC_DETECTEUR_MOUVEMENT","Détecteur de mouvement (commutation)","detecteur_mouvement",None,[],["détecteur présence","pir","commande"]),
 ("LS_ELEC_PDL","Point de livraison (PDL)","pdl","PDL",["PDL"],["arrivée","compteur"]),
+("LS_ELEC_CHAUFFAGE","Chauffage / radiateur (dont infrarouge)","chauffage",None,[],["radiateur","infrarouge","convecteur"]),
+("LS_ELEC_INTERRUPTEUR_CLE","Interrupteur à clé","interrupteur_cle",None,[],["inter clé","à clé"]),
+("LS_ELEC_BANDEAU_PRISES","Bandeau de prises (goulotte)","bandeau_prises",None,[],["goulotte prises","multiprise murale"]),
+("LS_ELEC_PRISE_TEL","Prise téléphonique","prise_tel",None,[],["téléphone","rj11"]),
+("LS_ELEC_ALIM_CHAUFFE_EAU","Alimentation chauffe-eau / départ dédié","alim_dediee",None,[],["chauffe-eau","cumulus","départ dédié"]),
+("LS_ELEC_BOITE_RACCORDEMENT","Boîte de raccordement","boite_raccord",None,[],["raccordement"]),
 # ---- SECOURS
 ("LS_SECOURS_BAES","BAES — bloc autonome d'éclairage de sécurité","baes","bloc secours",["bloc secours","bloc secour","baes"],["bloc secours","secours"]),
 ("LS_SECOURS_BAES_ADRESSE","BAES adressable (SATI)","baes_adresse",None,[],["sati","adressable"]),

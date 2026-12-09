@@ -293,6 +293,53 @@
       "is_block": true
     },
     {
+      "code": "LS_ECLAIRAGE_SPOT_RAIL",
+      "label": "Spot sur rail / track LED",
+      "famille": "ECLAIRAGE",
+      "type": "Spot sur rail / track LED",
+      "synonyms": [
+        "rail",
+        "track",
+        "spot rail"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "spot_rail",
+      "is_block": true
+    },
+    {
+      "code": "LS_ECLAIRAGE_MICRO_SPOT",
+      "label": "Micro-spot",
+      "famille": "ECLAIRAGE",
+      "type": "Micro-spot",
+      "synonyms": [
+        "micro spot",
+        "mini spot"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "micro_spot",
+      "is_block": true
+    },
+    {
+      "code": "LS_ECLAIRAGE_SPOT_FIL_TENDU",
+      "label": "Spot sur fil tendu (câble tendu)",
+      "famille": "ECLAIRAGE",
+      "type": "Spot sur fil tendu (câble tendu)",
+      "synonyms": [
+        "fil tendu",
+        "câble tendu",
+        "cable tendu"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "spot_fil",
+      "is_block": true
+    },
+    {
       "code": "LS_ELEC_PRISE_2P_T_16A",
       "label": "Prise de courant 2P+T 16 A encastrée",
       "famille": "ELEC",
@@ -517,6 +564,97 @@
         "PDL"
       ],
       "symbole": "pdl",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_CHAUFFAGE",
+      "label": "Chauffage / radiateur (dont infrarouge)",
+      "famille": "ELEC",
+      "type": "Chauffage / radiateur (dont infrarouge)",
+      "synonyms": [
+        "radiateur",
+        "infrarouge",
+        "convecteur"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "chauffage",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_INTERRUPTEUR_CLE",
+      "label": "Interrupteur à clé",
+      "famille": "ELEC",
+      "type": "Interrupteur à clé",
+      "synonyms": [
+        "inter clé",
+        "à clé"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "interrupteur_cle",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_BANDEAU_PRISES",
+      "label": "Bandeau de prises (goulotte)",
+      "famille": "ELEC",
+      "type": "Bandeau de prises (goulotte)",
+      "synonyms": [
+        "goulotte prises",
+        "multiprise murale"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "bandeau_prises",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_PRISE_TEL",
+      "label": "Prise téléphonique",
+      "famille": "ELEC",
+      "type": "Prise téléphonique",
+      "synonyms": [
+        "téléphone",
+        "rj11"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "prise_tel",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_ALIM_CHAUFFE_EAU",
+      "label": "Alimentation chauffe-eau / départ dédié",
+      "famille": "ELEC",
+      "type": "Alimentation chauffe-eau / départ dédié",
+      "synonyms": [
+        "chauffe-eau",
+        "cumulus",
+        "départ dédié"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "alim_dediee",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_BOITE_RACCORDEMENT",
+      "label": "Boîte de raccordement",
+      "famille": "ELEC",
+      "type": "Boîte de raccordement",
+      "synonyms": [
+        "raccordement"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "boite_raccord",
       "is_block": true
     },
     {

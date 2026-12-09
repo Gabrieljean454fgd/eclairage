@@ -133,6 +133,8 @@ object NearbyMesh {
         archive?.bind(siteId, visitId)
         journal("local", "lié au site $siteId, visite $visitId")
         m.peers.values.filter { it.transport }.forEach { send(it.endpointId, MeshMsg.VisitBind(siteId, visitId, siteName)) }
+        // 09/12 : relevé lié = captation démarrée d'office (micro et capteurs des esclaves), sans passer par l'écran Synchro.
+        if (m.captureId == null) startCapture()
     }
     private var appCtx: Context? = null
     private val pendingMedia = HashMap<Long, MeshMsg.Media>()

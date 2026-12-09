@@ -186,6 +186,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     LaunchedEffect(Unit) {
         val needed = buildList {
             if (!granted(Manifest.permission.CAMERA)) add(Manifest.permission.CAMERA)
+            if (!granted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
             if (!app.lumisite.android.data.SitePosition.granted(activity)) addAll(app.lumisite.android.data.SitePosition.permissions)
         }
         if (needed.isEmpty()) perms = true else permLauncher.launch(needed.toTypedArray())

@@ -187,6 +187,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (imuCount % 50 == 0L) _state.update { it.copy(imuCount = imuCount) }
     }
     private val gps = GpsRecorder(ctx, { stamps }, ::onGps, ::onGpsStatus)
+    /** 09/12 : sauvegarde continue du micro du maître (voix), segments dans <session>/voix/. */
+    private val voice = app.lumisite.android.capture.VoiceRecorder(java.io.File(repo.sessionDir(sessionId), "voix")) { DiagLog.i("VOIX", it) }
     val ar = ArTracker(ctx, { stamps }, ::onArFrame).also {
         it.onAnchors = { m -> onAnchors(m) }; it.sensorTiltDeg = { sensors.cameraTiltDeg }; it.ceilingHeightM = site.ceilingHeightM
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
@@ -277,6 +279,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     fun startCapture(hasLocation: Boolean) {
         if (paused) { paused = false; streamState(listOf("imu", "gps", "arcore"), "RESUMED", "APP_RESUMED") }
         sensors.start()
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) voice.start()
+        else DiagLog.i("VOIX", "voix : permission micro refusée, pas de sauvegarde audio")
         tick.removeCallbacks(gnssTick); tick.post(gnssTick)
         if (hasLocation) gps.start() else onGpsStatus(GpsStatusSample(stamps.now(), "gps", "NO_PERMISSION"))
     }
@@ -295,7 +299,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     private fun stopCapture() {
-        runCatching { sensors.stop() }; runCatching { gps.stop() }; ar.pause()
+        runCatching { sensors.stop() }; runCatching { gps.stop() }; runCatching { voice.stop() }; ar.pause()
         if (activeSegment() != null && simThread == null) checkAfterPause = true
         // Capteurs coupés : le lacet « game » n'est plus garanti continu.
         gyroHeading.invalidate(); frameYaw.clear()

@@ -1574,12 +1574,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val e = SurveyEvent(
             id = Ids.new("srv"), t = stamps.now(), kind = fam.kind, note = noteOut, pose = pose ?: latestPose,
             tracking = st.tracking, estimatedSite = est, positionSource = source, manualSite = manual?.site, lastGps = st.lastGps,
-            payloadSchema = fam.schema, payload = if (triangulated == null) equipment else buildJsonObject {
+            payloadSchema = fam.schema, payload = buildJsonObject {
                 equipment.forEach { (key, value) -> put(key, value) }
-                put("ar_triangulation", buildJsonObject {
+                if (triangulated != null) put("ar_triangulation", buildJsonObject {
                     put("angle_deg", triangulated.angleDeg)
                     put("ray_gap_m", triangulated.rayGapM)
                 })
+                // 09/12 (retour chantier § 7.2) : conditions de la visée, pour le traitement au bureau.
+                viseeOf(pose ?: latestPose, hit?.point?.let { listOf(it.x, it.y, it.z) })?.let { put("visee", it) }
             },
             dxf = fam.dxf,
             poseT = secondSight?.pose?.t,
@@ -1797,6 +1799,22 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     fun syncEvents() = _state.value.events.filterIsInstance<SyncEvent>()
     fun deviceId() = header.device.id
     fun timeBaseId() = stamps.timeBase.id
+    /** Cap (boussole), inclinaison, précision de boussole, distance visée, hauteur de la caméra et instant de la pose, ou null sans aucune mesure. */
+    private fun viseeOf(pose: PoseSample?, aim: List<Double>?): JsonObject? {
+        val tilt = pose?.let { app.lumisite.core.position.Tilt.fromArQuaternion(it.q.toDoubleArray()) } ?: sensors.cameraTiltDeg
+        val heading = sensors.cameraHeadingDeg
+        val dist = if (pose != null && aim != null && pose.p.size >= 3 && aim.size >= 3)
+            Math.sqrt((0..2).sumOf { (pose.p[it] - aim[it]).let { d -> d * d } }) else null
+        if (tilt == null && heading == null && dist == null) return null
+        return buildJsonObject {
+            heading?.let { put("cap_deg", Math.round(it * 10) / 10.0) }
+            tilt?.let { put("inclinaison_deg", Math.round(it * 10) / 10.0) }
+            sensors.headingAccuracy?.takeIf { heading != null }?.let { put("precision_boussole", it) }
+            dist?.let { put("distance_visee_m", Math.round(it * 1000) / 1000.0) }
+            pose?.let { put("hauteur_camera_m", Math.round(PoseGeometry.height(it) * 1000) / 1000.0); put("pose_t_ns", it.t.monotonicNs) }
+        }
+    }
+
     fun sessionDir() = repo.sessionDir(sessionId)
     fun flush() = journal.flushAll()
 }

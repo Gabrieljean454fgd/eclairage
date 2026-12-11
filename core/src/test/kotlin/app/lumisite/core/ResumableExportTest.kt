@@ -178,4 +178,18 @@ class ResumableExportTest {
         assertEquals("null", side["releve"].toString())
         assertTrue(side["releve_journal"].toString().contains("photo remplacée"), side.toString())
     }
+
+    /** Lot A5 : la fiche de la photo porte l'heure, le cap, l'inclinaison, la précision de boussole et l'objet lié. */
+    @Test fun photoSidecarCarriesTimeHeadingTiltAndLinkedObject() {
+        val pose = Fixtures.pose(9 * s, 1.0, 1.0)
+        val a = app.lumisite.core.model.Attachment("photos/p1.jpg", "image/jpeg", "abc", "etiquette", startUtcMs = 1_700_000_000_000, monotonicNs = 42,
+            capDeg = 115.5, inclinaisonDeg = -30.0, precisionBoussole = 3)
+        val ev = SurveyEvent("s1b", pose.t, "LUMINAIRE", null, pose, TrackingState.TRACKING, null, "AR_POSE", attachments = listOf(a), supersedes = "s1")
+        val empty = LumiJson.decodeFromString(JsonObject.serializer(), """{"type":"FeatureCollection","features":[]}""")
+        val header = LumiJson.decodeFromString(app.lumisite.core.model.SessionHeader.serializer(), File(session(), app.lumisite.core.journal.Streams.HEADER).readText())
+        val side = app.lumisite.core.export.Releves.photoTags(empty, "p1.jpg", a, header, ev, objetLie = "s1")
+        assertEquals("2023-11-14T22:13:20Z", side["heure_utc"]!!.jsonPrimitive.content)
+        assertEquals("115.5", side["cap_deg"].toString()); assertEquals("-30.0", side["inclinaison_deg"].toString())
+        assertEquals("3", side["precision_boussole"].toString()); assertEquals("s1", side["objet_lie"]!!.jsonPrimitive.content)
+    }
 }

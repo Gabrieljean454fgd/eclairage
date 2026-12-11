@@ -407,6 +407,10 @@ data class Attachment(
     val role: String? = null,
     val startUtcMs: Long? = null,
     val monotonicNs: Long? = null,
+    /** Photo (09/12, lot A5) : cap de la caméra à la prise (degrés depuis le nord), inclinaison (négatif = vers le bas), précision de la boussole. */
+    val capDeg: Double? = null,
+    val inclinaisonDeg: Double? = null,
+    val precisionBoussole: Int? = null,
 )
 
 /** Hints for a future DXF conversion: no DXF is produced in this slice. */

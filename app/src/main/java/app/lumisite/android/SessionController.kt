@@ -1726,7 +1726,13 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Returns the id of the superseding record. [replacePath] drops that attachment from the record (its file stays on disk). */
     fun attach(surveyId: String, file: File, mediaType: String, role: String?, startUtcMs: Long? = null, monotonicNs: Long? = null, replacePath: String? = null): String? {
         val rel = file.relativeTo(repo.sessionDir(sessionId)).invariantSeparatorsPath
-        return editSurvey(surveyId, attach = Attachment(rel, mediaType, sha256(file), role, startUtcMs, monotonicNs), replacePath = replacePath)
+        val photo = mediaType.startsWith("image/")
+        val tilt = if (!photo) null else latestPose?.let { app.lumisite.core.position.Tilt.fromArQuaternion(it.q.toDoubleArray()) } ?: sensors.cameraTiltDeg
+        val cap = if (photo) sensors.cameraHeadingDeg else null
+        return editSurvey(surveyId, attach = Attachment(rel, mediaType, sha256(file), role, startUtcMs ?: if (photo) System.currentTimeMillis() else null,
+            monotonicNs ?: if (photo) AndroidClock.monotonicNs() else null,
+            capDeg = cap?.let { Math.round(it * 10) / 10.0 }, inclinaisonDeg = tilt?.let { Math.round(it * 10) / 10.0 },
+            precisionBoussole = if (cap != null) sensors.headingAccuracy else null), replacePath = replacePath)
     }
 
     fun sessionRelPath(file: File): String = file.relativeTo(repo.sessionDir(sessionId)).invariantSeparatorsPath

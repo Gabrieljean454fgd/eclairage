@@ -342,6 +342,12 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     private var arSession: ARSession?
     let measure = MeasureTap()
     @Published var measureMode = false { didSet { measure.enabled = measureMode } }
+
+    /// Point d'entrée de `objet_lie` (trame `image`) : les images du mode mesure qui suivent portent cet identifiant
+    /// d'objet relevé (`SurveyEvent.id`, dernière version), `nil` = aucun. L'iPhone ne connaît aujourd'hui aucun objet
+    /// (ni sélection ni relevé, et aucun message du maître ne transmet d'identifiant) : rien ne l'appelle encore.
+    /// À brancher quand le maître enverra l'objet courant. Remis à nil à chaque fin de captation.
+    func linkImages(toObject id: String?) { measure.setLinkedObject(id) }
     var previewSession: ARSession? { arSession }
     @Published var arkitEnabled = true
     @Published var arkitText = "ARKit : —"
@@ -458,6 +464,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         altimeter.stopRelativeAltitudeUpdates()
         arSession?.pause(); arSession = nil
         measure.writer = nil; measure.dir = nil
+        measure.setLinkedObject(nil)
     }
 
     nonisolated func session(_ session: ARSession, didUpdate frame: ARFrame) {

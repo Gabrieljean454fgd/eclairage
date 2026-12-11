@@ -147,10 +147,7 @@ public final class VisitFolder {
     public func counts() -> [LevelCount] { Counting.count(current) }
 
     /// Objets visibles : ni remplacés ni supprimés.
-    public var current: [SurveyEvent] {
-        let replaced = Set(events.compactMap { $0.supersedes })
-        return events.filter { !replaced.contains($0.id) && $0.deleted != true }
-    }
+    public var current: [SurveyEvent] { Counting.latest(events) }
 
     /// `copies.json` : chemin relatif → SHA-256, vérifié par Android à la réimportation.
     public func seal() throws {

@@ -3,8 +3,35 @@ import SwiftUI
 @main
 struct LumiSiteCapteurApp: App {
     @StateObject private var engine = CaptureEngine()
+    @StateObject private var releve = ReleveStore()
     var body: some Scene {
-        WindowGroup { ContentView().environmentObject(engine).environmentObject(engine.nearby) }
+        WindowGroup {
+            RootView()
+                .environmentObject(engine).environmentObject(engine.nearby).environmentObject(releve)
+        }
+    }
+}
+
+/// Deux onglets : « Relevé » (saisie : catalogue, plan, fiche objet, compteurs, partage) et « Capteur » (captation esclave, inchangée).
+struct RootView: View {
+    @EnvironmentObject var engine: CaptureEngine
+    @EnvironmentObject var sync: NearbySlave
+    @EnvironmentObject var releve: ReleveStore
+
+    var body: some View {
+        TabView {
+            ReleveView()
+                .tabItem { Label("Relevé", systemImage: "doc.text") }
+            ContentView()
+                .tabItem { Label("Capteur", systemImage: "dot.radiowaves.left.and.right") }
+        }
+        .onAppear {
+            // Les images du mode mesure portent l'objet sélectionné dans le relevé (objet_lie).
+            releve.onSelectionChanged = { [weak engine] id in engine?.linkImages(toObject: id) }
+            // La synchro (Nearby) démarre dès l'ouverture de l'application, quel que soit l'onglet affiché.
+            engine.refreshSessions()
+            if !sync.active { sync.start() }
+        }
     }
 }
 

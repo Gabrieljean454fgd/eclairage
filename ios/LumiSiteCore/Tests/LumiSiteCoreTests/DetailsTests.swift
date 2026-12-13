@@ -80,4 +80,27 @@ final class DetailsTests: XCTestCase {
             LevelCount(niveau: nil, total: 1, rooms: [RoomCount(piece: nil, total: 1)]),
         ])
     }
+
+    func testChampsDeLaFicheObjet() throws {
+        XCTAssertThrowsError(try SurveyDetails(puissanceW: 0)) { XCTAssertEqual($0 as? DetailsError, .puissanceInvalide) }
+        XCTAssertThrowsError(try SurveyDetails(puissanceW: 5001))
+        XCTAssertThrowsError(try SurveyDetails(tempCouleurK: 999)) { XCTAssertEqual($0 as? DetailsError, .temperatureInvalide) }
+        XCTAssertThrowsError(try SurveyDetails(status: "inconnu")) { XCTAssertEqual($0 as? DetailsError, .statutInconnu("inconnu")) }
+        XCTAssertEqual(StatutProposes.all, ["existant", "projeté", "à déposer", "en défaut"])
+        let d = try SurveyDetails(niveau: "RDC", status: "à déposer", sousType: "PAR20", technologie: " LED ", culot: "GU10",
+                                  puissanceW: 12.5, tempCouleurK: 2700, refEtiquette: "ref-1")
+        XCTAssertEqual(d.technologie, "LED")
+        // Mêmes clés que la fiche Android.
+        let json = String(decoding: try JSONEncoder().encode(d), as: UTF8.self)
+        for k in ["\"niveau\"", "\"status\"", "\"sous_type\"", "\"technologie\"", "\"culot\"", "\"puissance_W\"", "\"temp_couleur_K\"", "\"ref_etiquette\""] {
+            XCTAssertTrue(json.contains(k), k)
+        }
+        XCTAssertFalse(json.contains("\"piece\""))
+        XCTAssertEqual(try JSONDecoder().decode(SurveyDetails.self, from: Data(json.utf8)), d)
+        // Valeurs étrangères invalides : ignorées à la relecture.
+        let odd = try JSONDecoder().decode(SurveyDetails.self, from: Data(#"{"puissance_W":-4,"temp_couleur_K":50000}"#.utf8))
+        XCTAssertNil(odd.puissanceW)
+        XCTAssertNil(odd.tempCouleurK)
+        XCTAssertTrue(odd.isEmpty)
+    }
 }

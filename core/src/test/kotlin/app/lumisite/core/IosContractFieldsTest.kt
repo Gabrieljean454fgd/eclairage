@@ -41,7 +41,7 @@ class IosContractFieldsTest {
         val attendusDeplace = listOf("RDC", "Hall fictif", "état libre", 2)
         assertTrue(attendusPoseur in relus, "details du témoin absents des événements relus : $relus")
         // Le déplacement (événement qui remplace) garde les détails.
-        assertEquals(2, relus.count { it == attendusDeplace }, "pose + déplacement : $relus")
+        assertEquals(3, relus.count { it == attendusDeplace }, "pose + photo + déplacement : $relus")
 
         // 2. Export : releves.geojson reprend payload.details dans properties.details.
         val site = LumiJson.decodeFromString(Site.serializer(), File(dir, "site.json").readText())

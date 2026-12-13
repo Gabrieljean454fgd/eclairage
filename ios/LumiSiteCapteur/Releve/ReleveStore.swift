@@ -1,0 +1,383 @@
+import CoreLocation
+import Foundation
+import LumiSiteCore
+import PDFKit
+import SwiftUI
+import UIKit
+
+/// Une visite de relevé trouvée sur l'appareil (dossier `Documents/LumiSiteReleve/ses-…`).
+struct ReleveVisit: Identifiable {
+    let url: URL
+    let name: String
+    let siteName: String
+    let createdUtcMs: Int64
+    var id: URL { url }
+    var dateText: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "fr_FR"); f.dateFormat = "dd/MM HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: Double(createdUtcMs) / 1000))
+    }
+}
+
+/// Saisie en cours (formulaire de la fiche objet, avant « Enregistrer le relevé »).
+struct Draft {
+    var code: String?
+    var note = ""
+    var values: [String: String] = [:]
+}
+
+/// Position d'un objet, résolue pour l'affichage sur le plan.
+struct PlacedObject: Identifiable {
+    let event: SurveyEvent
+    var id: String { event.id }
+    var position: Enu? { event.manualSite }
+}
+
+/// Carnet de relevé (iPad / iPhone) : une visite ouverte, ses objets, la saisie en cours et les actions de la fiche.
+/// Toute la logique de données est dans LumiSiteCore (testée) ; ce type ne fait que relier l'écran.
+@MainActor
+final class ReleveStore: ObservableObject {
+    static let rootDir: URL = {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("LumiSiteReleve", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    @Published private(set) var catalog: CatalogReader.Catalog?
+    @Published private(set) var catalogError: String?
+    @Published private(set) var visits: [ReleveVisit] = []
+    @Published private(set) var visit: VisitFolder?
+    @Published private(set) var current: [SurveyEvent] = []
+    @Published private(set) var counts: [LevelCount] = []
+    @Published private(set) var plans: [PlanRef] = []
+    @Published var planId: String?
+    @Published private(set) var selectedId: String?
+    /// Point touché sur le plan (mètres du repère du plan, ou de la grille sans plan).
+    @Published var picked: Enu?
+    @Published var draft = Draft()
+    @Published var message: String?
+    /// Identifiant de la dernière suppression : « Annuler » la rétablit.
+    @Published private(set) var undoDeleteId: String?
+    @Published var shareURL: URL?
+    @Published var busy = false
+    @Published private(set) var recents: [String] = []
+    @Published private(set) var pins: Set<String> = []
+
+    /// Branché sur `CaptureEngine.linkImages(toObject:)` : les images du mode mesure portent l'objet sélectionné.
+    var onSelectionChanged: (@MainActor (String?) -> Void)?
+
+    private let defaults = UserDefaults.standard
+
+    init() {
+        loadCatalog()
+        recents = (defaults.string(forKey: "releve.recents") ?? "").split(separator: "|").map(String.init)
+        pins = Set((defaults.string(forKey: "releve.pins") ?? "").split(separator: "|").map(String.init))
+        refreshVisits()
+    }
+
+    // MARK: - Catalogue
+
+    private func loadCatalog() {
+        guard let url = Bundle.main.url(forResource: "lumisite_catalog_2", withExtension: "json") else {
+            catalogError = "Catalogue absent de l'application."
+            return
+        }
+        do { catalog = try CatalogReader.read(at: url) } catch { catalogError = "Catalogue illisible : \(error)" }
+    }
+
+    func item(_ code: String?) -> CatalogItem? { code.flatMap { catalog?.byCodeOrLegacy($0) } }
+
+    func label(of e: SurveyEvent) -> String {
+        if let i = item(e.kind) { return LsText.shortLabel(i.label, famille: i.famille) }
+        return e.payload?.ls_label ?? e.kind
+    }
+
+    var recentItems: [CatalogItem] {
+        let fromEvents = current.reversed().compactMap { item($0.kind) }
+        var seen = Set<String>(); var out: [CatalogItem] = []
+        for i in recents.compactMap({ item($0) }) + fromEvents where !seen.contains(i.code) { seen.insert(i.code); out.append(i) }
+        return Array(out.prefix(6))
+    }
+
+    var pinnedItems: [CatalogItem] {
+        pins.compactMap { item($0) }.sorted { $0.label < $1.label }
+    }
+
+    func togglePin(_ code: String) {
+        if pins.contains(code) { pins.remove(code) } else { pins.insert(code) }
+        defaults.set(pins.sorted().joined(separator: "|"), forKey: "releve.pins")
+    }
+
+    // MARK: - Visites
+
+    func refreshVisits() {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: Self.rootDir, includingPropertiesForKeys: nil)) ?? []
+        let dec = JSONDecoder()
+        visits = urls.filter { $0.hasDirectoryPath && $0.lastPathComponent.hasPrefix("ses-") }.compactMap { url -> ReleveVisit? in
+            guard let h = try? dec.decode(SessionHeader.self, from: Data(contentsOf: url.appendingPathComponent("session_header.json"))) else { return nil }
+            let site = (try? dec.decode(Site.self, from: Data(contentsOf: url.appendingPathComponent("site.json"))))?.name ?? ""
+            return ReleveVisit(url: url, name: h.name, siteName: site, createdUtcMs: h.createdUtcMs)
+        }.sorted { $0.createdUtcMs > $1.createdUtcMs }
+    }
+
+    private var deviceId: String {
+        if let d = defaults.string(forKey: "releve.deviceId") { return d }
+        let d = Ids.new("dev"); defaults.set(d, forKey: "releve.deviceId"); return d
+    }
+
+    private var device: Device {
+        Device(id: deviceId, model: UIDevice.current.model, osVersion: UIDevice.current.systemVersion, appVersion: AppVersion.text)
+    }
+
+    /// Crée une visite. `origin` = position de l'appareil si elle est connue (sinon 0, 0 et source « UNKNOWN »).
+    func createVisit(siteName: String, visitName: String, origin: LatLon?) {
+        let s = siteName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let site = Site(id: Ids.new("site"), name: s.isEmpty ? "Site" : s, origin: origin ?? LatLon(lat: 0, lon: 0),
+                        originSource: origin == nil ? "UNKNOWN" : "DEVICE_GNSS", createdUtcMs: Clock.utcMs())
+        let v = visitName.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let f = try VisitFolder(parent: Self.rootDir, site: site, name: v.isEmpty ? "Visite" : v, device: device)
+            openFolder(f)
+        } catch { message = "Visite non créée : \(error.localizedDescription)" }
+        refreshVisits()
+    }
+
+    func open(_ v: ReleveVisit) {
+        do { openFolder(try VisitFolder(reopening: v.url)) } catch { message = "Visite illisible : \(error.localizedDescription)" }
+    }
+
+    private func openFolder(_ f: VisitFolder) {
+        visit = f
+        selectedId = nil; picked = nil; undoDeleteId = nil
+        draft = Draft()
+        refresh()
+        planId = plans.first?.id
+        if let p = plans.first(where: { $0.id == planId }) { draft.values["niveau"] = p.name }
+        onSelectionChanged?(nil)
+    }
+
+    func close() {
+        try? visit?.seal()
+        visit = nil; current = []; counts = []; plans = []; selectedId = nil; picked = nil
+        onSelectionChanged?(nil)
+        refreshVisits()
+    }
+
+    func deleteVisit(_ v: ReleveVisit) {
+        try? FileManager.default.removeItem(at: v.url)
+        refreshVisits()
+    }
+
+    private func refresh() {
+        guard let v = visit else { return }
+        current = v.current
+        counts = v.counts()
+        plans = v.plans()
+    }
+
+    // MARK: - Pose et fiche
+
+    var selected: SurveyEvent? { current.first { $0.id == selectedId } }
+
+    func select(_ id: String?) {
+        selectedId = id
+        onSelectionChanged?(id)
+    }
+
+    /// Plan affiché (nil = grille en mètres).
+    var plan: PlanRef? { plans.first { $0.id == planId } }
+
+    func choose(_ code: String) {
+        if draft.code != code {
+            draft.code = code
+            // Comme Android : le sous-type ne suit pas d'une famille à l'autre.
+            draft.values["sous_type"] = nil
+        }
+    }
+
+    var canSave: Bool { draft.code != nil && picked != nil }
+
+    /// « Enregistrer le relevé » : pose l'objet choisi au point touché, avec la fiche saisie.
+    func saveSurvey() {
+        guard let v = visit, let code = draft.code, let it = item(code), let at = picked else { return }
+        do {
+            let d = try DetailsForm.build(draft.values)
+            let n = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let e = try v.place(it, at: at, note: n.isEmpty ? nil : n, details: d)
+            draft.note = ""
+            picked = nil
+            recents = LsRecents.push(recents, it.code, limit: 6)
+            defaults.set(recents.joined(separator: "|"), forKey: "releve.recents")
+            refresh()
+            select(e.id)
+            message = "Relevé enregistré."
+        } catch { message = error.localizedDescription }
+    }
+
+    func edit(_ id: String, _ action: (VisitFolder, String) throws -> SurveyEvent?) {
+        guard let v = visit else { return }
+        do {
+            if let e = try action(v, id) { if selectedId == id { select(e.id) } }
+            refresh()
+        } catch { message = "Modification non enregistrée : \(error.localizedDescription)" }
+    }
+
+    func move(_ id: String, to p: Enu) { edit(id) { try $0.move($1, to: p) } }
+    func setNote(_ id: String, _ note: String) { edit(id) { try $0.setNote($1, note) } }
+    func changeKind(_ id: String, to item: CatalogItem) { edit(id) { try $0.changeKind($1, to: item) } }
+
+    func setDetails(_ id: String, values: [String: String]) {
+        do {
+            let d = try DetailsForm.build(values)
+            edit(id) { try $0.setDetails($1, d) }
+        } catch { message = error.localizedDescription }
+    }
+
+    func duplicate(_ id: String, at p: Enu) {
+        guard let v = visit else { return }
+        do { if let e = try v.duplicate(id, at: p) { refresh(); select(e.id) } } catch { message = error.localizedDescription }
+    }
+
+    func delete(_ id: String) {
+        guard let v = visit else { return }
+        do {
+            if let e = try v.delete(id) {
+                undoDeleteId = e.id
+                if selectedId == id { select(nil) }
+                refresh()
+                message = "Relevé supprimé."
+            }
+        } catch { message = error.localizedDescription }
+    }
+
+    func undoDelete() {
+        guard let v = visit, let id = undoDeleteId else { return }
+        do {
+            if let e = try v.undelete(id) { select(e.id); message = "Relevé rétabli." }
+            undoDeleteId = nil
+            refresh()
+        } catch { message = error.localizedDescription }
+    }
+
+    func attachPhoto(_ jpeg: Data, role: String) {
+        guard let id = selectedId else { return }
+        edit(id) { try $0.attach($1, data: jpeg, role: role) }
+        message = "Photo rattachée à l'objet."
+    }
+
+    func photoCount(_ e: SurveyEvent, role: String) -> Int { (e.attachments ?? []).filter { $0.role == role }.count }
+
+    // MARK: - Plans
+
+    /// Importe un plan (PDF : première page ; image : telle quelle), réduit à 4096 px au plus, nommé d'après le niveau.
+    func importPlan(from url: URL, name: String) {
+        guard let v = visit else { return }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let image = Self.render(url), let png = image.pngData() else { message = "Plan illisible."; return }
+        do {
+            let ref = try v.addPlan(name: name.isEmpty ? url.deletingPathExtension().lastPathComponent : name, imageData: png,
+                                    widthPx: Int(image.size.width * image.scale), heightPx: Int(image.size.height * image.scale))
+            refresh()
+            showPlan(ref.id)
+            message = "Plan importé : réglez maintenant son échelle."
+        } catch { message = "Plan non importé : \(error.localizedDescription)" }
+    }
+
+    nonisolated static func render(_ url: URL) -> UIImage? {
+        let maxSide: CGFloat = 4096
+        if url.pathExtension.lowercased() == "pdf" {
+            guard let doc = PDFDocument(url: url), let page = doc.page(at: 0) else { return nil }
+            let box = page.bounds(for: .mediaBox)
+            guard box.width > 0, box.height > 0 else { return nil }
+            let k = maxSide / max(box.width, box.height)
+            let size = CGSize(width: (box.width * k).rounded(), height: (box.height * k).rounded())
+            let format = UIGraphicsImageRendererFormat.default(); format.scale = 1; format.opaque = true
+            return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+                ctx.cgContext.translateBy(x: 0, y: size.height); ctx.cgContext.scaleBy(x: k, y: -k)
+                page.draw(with: .mediaBox, to: ctx.cgContext)
+            }
+        }
+        guard let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return nil }
+        let k = min(1, maxSide / max(img.size.width * img.scale, img.size.height * img.scale))
+        if k >= 1 { return img }
+        let size = CGSize(width: (img.size.width * img.scale * k).rounded(), height: (img.size.height * img.scale * k).rounded())
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+
+    func planImage(_ p: PlanRef) -> UIImage? {
+        guard let v = visit else { return nil }
+        return UIImage(contentsOfFile: v.url.appendingPathComponent(p.file).path)
+    }
+
+    func showPlan(_ id: String?) {
+        planId = id
+        picked = nil
+        // Le plan d'un niveau propose son nom comme niveau de la saisie.
+        if let p = plans.first(where: { $0.id == id }) { draft.values["niveau"] = p.name }
+    }
+
+    func setScale(_ id: String, metresPerPixel: Double) {
+        guard let v = visit else { return }
+        do { _ = try v.setPlanScale(id, metresPerPixel: metresPerPixel); refresh() } catch { message = error.localizedDescription }
+    }
+
+    func renamePlan(_ id: String, _ name: String) {
+        try? visit?.renamePlan(id, to: name)
+        refresh()
+    }
+
+    // MARK: - Partage
+
+    /// Scelle puis compresse le dossier de visite (le journal est en ajout seul : on re-scelle avant chaque partage).
+    func prepareShare() {
+        guard let v = visit, !busy else { return }
+        busy = true
+        let dir = v.url
+        do { try v.seal() } catch { message = "Scellement impossible : \(error.localizedDescription)"; busy = false; return }
+        Task.detached(priority: .userInitiated) {
+            var out: URL?
+            var err: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: dir, options: .forUploading, error: &err) { zipped in
+                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("LumiSite_Releve_\(dir.lastPathComponent)_build\(AppVersion.build).zip")
+                try? FileManager.default.removeItem(at: dest)
+                if (try? FileManager.default.copyItem(at: zipped, to: dest)) != nil { out = dest }
+            }
+            let result = out
+            await MainActor.run {
+                self.busy = false
+                if let result { self.shareURL = result } else { self.message = "Export impossible (espace disque ?)" }
+            }
+        }
+    }
+}
+
+/// Position de l'appareil, demandée une fois à la création d'une visite (origine du site ; facultative).
+final class OneShotLocation: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var done: ((LatLon?) -> Void)?
+    private var finished = false
+
+    func request(_ completion: @escaping (LatLon?) -> Void) {
+        done = completion
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        manager.requestLocation()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.finish(nil) }
+    }
+
+    private func finish(_ p: LatLon?) {
+        guard !finished else { return }
+        finished = true
+        done?(p)
+        done = nil
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let l = locations.last { finish(LatLon(lat: l.coordinate.latitude, lon: l.coordinate.longitude)) }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { finish(nil) }
+}

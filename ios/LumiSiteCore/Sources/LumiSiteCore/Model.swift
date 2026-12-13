@@ -94,9 +94,16 @@ public struct CatalogItem {
     public var calque: String?
     public var blocDwg: String?
     public var isBlock: Bool
-    public init(version: String, code: String, label: String, famille: String, calque: String? = nil, blocDwg: String? = nil, isBlock: Bool = true) {
+    /// Champs de navigation du sélecteur (recherche, symbole) : lus dans le catalogue commun, jamais écrits dans la visite.
+    public var type: String
+    public var synonyms: [String]
+    public var aliases: [String]
+    public var symbole: String?
+    public init(version: String, code: String, label: String, famille: String, calque: String? = nil, blocDwg: String? = nil, isBlock: Bool = true,
+                type: String? = nil, synonyms: [String] = [], aliases: [String] = [], symbole: String? = nil) {
         self.version = version; self.code = code; self.label = label; self.famille = famille
         self.calque = calque; self.blocDwg = blocDwg; self.isBlock = isBlock
+        self.type = type ?? label; self.synonyms = synonyms; self.aliases = aliases; self.symbole = symbole
     }
 }
 
@@ -127,6 +134,28 @@ public struct SurveyEvent: Codable {
     public var poseT: Stamp?
     public var supersedes: String?
     public var deleted: Bool?
+    /// Photos rattachées à l'objet (même forme que `Attachment` côté Android) ; absent = aucune.
+    public var attachments: [Attachment]?
+}
+
+/// Pièce jointe d'un objet relevé : le fichier est relatif au dossier de la visite (`attachments/…`).
+public struct Attachment: Codable, Equatable {
+    public var file: String
+    public var mediaType: String
+    public var sha256: String?
+    /// « etiquette » | « vue » (photos).
+    public var role: String?
+    public var startUtcMs: Int64?
+    public var monotonicNs: Int64?
+    public var capDeg: Double?
+    public var inclinaisonDeg: Double?
+    public var precisionBoussole: Int?
+    public init(file: String, mediaType: String, sha256: String? = nil, role: String? = nil, startUtcMs: Int64? = nil,
+                monotonicNs: Int64? = nil, capDeg: Double? = nil, inclinaisonDeg: Double? = nil, precisionBoussole: Int? = nil) {
+        self.file = file; self.mediaType = mediaType; self.sha256 = sha256; self.role = role
+        self.startUtcMs = startUtcMs; self.monotonicNs = monotonicNs
+        self.capDeg = capDeg; self.inclinaisonDeg = inclinaisonDeg; self.precisionBoussole = precisionBoussole
+    }
 }
 
 /// Valeurs d'état proposées. La liste reste OUVERTE : tout texte libre est accepté.
@@ -140,22 +169,61 @@ public enum EtatProposes {
 public enum DetailsError: Error, Equatable {
     /// La quantité doit être un entier ≥ 1 (jamais 0, jamais négatif).
     case quantiteInvalide(Int)
+    /// Puissance : 0 < W ≤ 5000.
+    case puissanceInvalide
+    /// Température de couleur : 1000 à 10000 K.
+    case temperatureInvalide
+    /// Statut hors de la liste fermée (existant, projeté, à déposer, en défaut).
+    case statutInconnu(String)
+}
+
+/// Valeurs du statut (liste fermée d'Android, `Details.STATUS`), à côté de l'état (liste ouverte).
+public enum StatutProposes {
+    public static let all = ["existant", "projeté", "à déposer", "en défaut"]
+}
+
+/// Choix du sous-type proposés pour les spots (`Details.SUBTYPES` côté Android).
+public enum SousTypeProposes {
+    public static let spots = ["PAR20", "MR16 dichroïque", "GU10 LED", "LED basique", "autre"]
+    public static let codesAvecSousType: Set<String> = ["LS_ECLAIRAGE_DOWNLIGHT", "LS_ECLAIRAGE_SPOT_SURFACE", "LS_ECLAIRAGE_POINT_LUMINEUX", "spot"]
 }
 
 /// Contrat de champs communs, dans `payload.details` de l'objet relevé (facultatifs, jamais de 0 inventé).
 /// Les chaînes sont rognées ; vide = absent. `quantite` absente vaut 1.
+/// Les autres clés (`status`, `sous_type`, `technologie`, `culot`, `puissance_W`, `temp_couleur_K`, `ref_etiquette`)
+/// sont celles de la fiche objet Android (`Details.FIELDS`), écrites à l'identique.
 public struct SurveyDetails: Codable, Equatable {
     public private(set) var niveau: String?
     public private(set) var piece: String?
     public private(set) var quantite: Int?
     public private(set) var etat: String?
+    public private(set) var status: String?
+    public private(set) var sousType: String?
+    public private(set) var technologie: String?
+    public private(set) var culot: String?
+    public private(set) var puissanceW: Double?
+    public private(set) var tempCouleurK: Double?
+    public private(set) var refEtiquette: String?
 
-    public init(niveau: String? = nil, piece: String? = nil, quantite: Int? = nil, etat: String? = nil) throws {
+    public init(niveau: String? = nil, piece: String? = nil, quantite: Int? = nil, etat: String? = nil,
+                status: String? = nil, sousType: String? = nil, technologie: String? = nil, culot: String? = nil,
+                puissanceW: Double? = nil, tempCouleurK: Double? = nil, refEtiquette: String? = nil) throws {
         if let q = quantite, q < 1 { throw DetailsError.quantiteInvalide(q) }
+        if let p = puissanceW, !(p > 0 && p <= 5000) { throw DetailsError.puissanceInvalide }
+        if let t = tempCouleurK, !(t >= 1000 && t <= 10000) { throw DetailsError.temperatureInvalide }
+        let st = Self.clean(status)
+        if let s = st, !StatutProposes.all.contains(s) { throw DetailsError.statutInconnu(s) }
         self.niveau = Self.clean(niveau)
         self.piece = Self.clean(piece)
         self.quantite = quantite
         self.etat = Self.clean(etat)
+        self.status = st
+        self.sousType = Self.clean(sousType)
+        self.technologie = Self.clean(technologie)
+        self.culot = Self.clean(culot)
+        self.puissanceW = puissanceW
+        self.tempCouleurK = tempCouleurK
+        self.refEtiquette = Self.clean(refEtiquette)
     }
 
     private static func clean(_ s: String?) -> String? {
@@ -163,7 +231,8 @@ public struct SurveyDetails: Codable, Equatable {
         return t
     }
 
-    /// Relecture tolérante : une quantité < 1 (fichier étranger) est ignorée plutôt que de refuser la visite.
+    /// Relecture tolérante : une valeur invalide lue dans un fichier étranger (quantité < 1, puissance hors plage…)
+    /// est ignorée plutôt que de refuser la visite.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         niveau = Self.clean(try c.decodeIfPresent(String.self, forKey: .niveau))
@@ -171,12 +240,42 @@ public struct SurveyDetails: Codable, Equatable {
         etat = Self.clean(try c.decodeIfPresent(String.self, forKey: .etat))
         let q = try c.decodeIfPresent(Int.self, forKey: .quantite)
         quantite = (q ?? 0) >= 1 ? q : nil
+        status = Self.clean(try c.decodeIfPresent(String.self, forKey: .status))
+        sousType = Self.clean(try c.decodeIfPresent(String.self, forKey: .sousType))
+        technologie = Self.clean(try c.decodeIfPresent(String.self, forKey: .technologie))
+        culot = Self.clean(try c.decodeIfPresent(String.self, forKey: .culot))
+        refEtiquette = Self.clean(try c.decodeIfPresent(String.self, forKey: .refEtiquette))
+        let p = try? c.decodeIfPresent(Double.self, forKey: .puissanceW)
+        puissanceW = (p ?? 0) > 0 && (p ?? 0) <= 5000 ? p : nil
+        let t = try? c.decodeIfPresent(Double.self, forKey: .tempCouleurK)
+        tempCouleurK = (t ?? 0) >= 1000 && (t ?? 0) <= 10000 ? t : nil
     }
 
-    private enum Keys: String, CodingKey { case niveau, piece, quantite, etat }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encodeIfPresent(niveau, forKey: .niveau)
+        try c.encodeIfPresent(piece, forKey: .piece)
+        try c.encodeIfPresent(quantite, forKey: .quantite)
+        try c.encodeIfPresent(etat, forKey: .etat)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(sousType, forKey: .sousType)
+        try c.encodeIfPresent(technologie, forKey: .technologie)
+        try c.encodeIfPresent(culot, forKey: .culot)
+        try c.encodeIfPresent(puissanceW, forKey: .puissanceW)
+        try c.encodeIfPresent(tempCouleurK, forKey: .tempCouleurK)
+        try c.encodeIfPresent(refEtiquette, forKey: .refEtiquette)
+    }
+
+    private enum Keys: String, CodingKey {
+        case niveau, piece, quantite, etat, status, technologie, culot
+        case sousType = "sous_type", puissanceW = "puissance_W", tempCouleurK = "temp_couleur_K", refEtiquette = "ref_etiquette"
+    }
 
     /// Aucun champ renseigné : on n'écrit pas `details`.
-    public var isEmpty: Bool { niveau == nil && piece == nil && quantite == nil && etat == nil }
+    public var isEmpty: Bool {
+        niveau == nil && piece == nil && quantite == nil && etat == nil && status == nil && sousType == nil
+            && technologie == nil && culot == nil && puissanceW == nil && tempCouleurK == nil && refEtiquette == nil
+    }
     /// Quantité effective (absente = 1).
     public var quantiteEffective: Int { quantite ?? 1 }
 }

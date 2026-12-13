@@ -10,6 +10,17 @@ public enum CatalogReader {
     public struct Catalog {
         public let version: String
         public let items: [CatalogItem]
+        let legacy: [String: CatalogItem]
+
+        public init(version: String, items: [CatalogItem]) {
+            self.version = version
+            self.items = items
+            // Anciens noms (catalogue 1.0) : alias d'abord, puis nom de bloc ; la première entrée gagne (comme Android).
+            var m: [String: CatalogItem] = [:]
+            for i in items { for n in i.aliases { let k = LsText.normalize(n); if m[k] == nil { m[k] = i } } }
+            for i in items { if let b = i.blocDwg { let k = LsText.normalize(b); if m[k] == nil { m[k] = i } } }
+            self.legacy = m
+        }
     }
 
     private struct Raw: Decodable {
@@ -20,6 +31,10 @@ public enum CatalogReader {
             var calque: String?
             var bloc_dwg: String?
             var is_block: Bool?
+            var type: String?
+            var synonyms: [String]?
+            var aliases: [String]?
+            var symbole: String?
         }
         var version: String?
         var items: [Entry]?
@@ -41,7 +56,8 @@ public enum CatalogReader {
                 throw CatalogError.entreeInvalide(index: i)
             }
             items.append(CatalogItem(version: version, code: code, label: label, famille: famille,
-                                     calque: e.calque, blocDwg: e.bloc_dwg, isBlock: e.is_block ?? true))
+                                     calque: e.calque, blocDwg: e.bloc_dwg, isBlock: e.is_block ?? true,
+                                     type: e.type, synonyms: e.synonyms ?? [], aliases: e.aliases ?? [], symbole: e.symbole))
         }
         return Catalog(version: version, items: items)
     }

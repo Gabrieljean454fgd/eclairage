@@ -37,8 +37,9 @@ jobs:
           path: visite-ios
       - name: Relecture par le code Android
         run: |
-          LUMISITE_VISITE_IOS="$PWD/visite-ios" ./gradlew --console=plain :core:test --tests app.lumisite.core.IosVisitFolderTest --tests app.lumisite.core.IosContractFieldsTest --tests app.lumisite.core.IosImageFrameFieldsTest --rerun
+          LUMISITE_VISITE_IOS="$PWD/visite-ios" ./gradlew --console=plain :core:test --tests app.lumisite.core.IosVisitFolderTest --tests app.lumisite.core.IosContractFieldsTest --tests app.lumisite.core.IosImageFrameFieldsTest --tests app.lumisite.core.IosReleveSaisieTest --rerun
           # Le test ne doit jamais passer « à vide » : la visite doit être là.
           test -s visite-ios/relu.ok
           test -s visite-ios/champs.ok
           test -s visite-ios/images.ok
+          test -s visite-ios/saisie.ok

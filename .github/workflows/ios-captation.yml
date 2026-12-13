@@ -5,7 +5,7 @@ name: iOS captation (esclave)
 on:
   push:
     branches: ['ios/**']
-    paths: ['ios/**', '.github/workflows/ios-captation.yml']
+    paths: ['ios/**', 'catalog/**', '.github/workflows/ios-captation.yml']
   workflow_dispatch: {}
 
 jobs:
@@ -24,11 +24,13 @@ jobs:
             CURRENT_PROJECT_VERSION=$(cat ANDROID_VERSION) LUMISITE_COMMIT=${GITHUB_SHA::7} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -skipPackagePluginValidation -skipMacroValidation build 2>&1 | grep -E "error:|warning: .*(LumiSite|isolated)|BUILD (SUCCEEDED|FAILED)" | head -60
           # 03/12 : une compilation ratée passait « verte » (le grep masquait l'échec, le dossier .app existait sans exécutable).
           test -f build/Build/Products/Release-iphoneos/LumiSiteCapteur.app/LumiSiteCapteur
+          # Le catalogue commun doit être dans l'application, identique à celui du dépôt (sinon le sélecteur resterait vide).
+          cmp ../catalog/lumisite_catalog_2.json build/Build/Products/Release-iphoneos/LumiSiteCapteur.app/lumisite_catalog_2.json
       - name: Paquet .ipa
         run: |
           cd ios
           mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/LumiSiteCapteur.app Payload/
-          V=$(cat ANDROID_VERSION); zip -qry "LumiSiteCapteur-ios-0.3.0-build${V}-android-v${V}-${GITHUB_SHA::7}-non-signe.ipa" Payload
+          V=$(cat ANDROID_VERSION); zip -qry "LumiSiteCapteur-ios-0.4.0-build${V}-android-v${V}-${GITHUB_SHA::7}-non-signe.ipa" Payload
           shasum -a 256 LumiSiteCapteur-*.ipa
       - uses: actions/upload-artifact@v4
         with:

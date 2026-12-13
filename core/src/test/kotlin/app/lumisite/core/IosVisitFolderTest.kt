@@ -31,10 +31,11 @@ class IosVisitFolderTest {
         assertEquals(data.header.siteId, site.id)
 
         val positions = SurveyPositions.resolveAll(data.events).map { it.site }
-        assertEquals(listOf<Enu?>(Enu(1.0, 2.0), Enu(7.5, -8.25)), positions)
+        assertEquals(listOf<Enu?>(Enu(1.0, 2.0), Enu(7.5, -8.25), Enu(9.0, 9.0)), positions)
 
         val index = LumiJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), File(dir, "copies.json").readText())
-        assertEquals(3, index.size)
+        // en-tête, site, journal, plus la photo rattachée à l'objet déplacé
+        assertEquals(4, index.size)
         index.forEach { (path, sha) ->
             val actual = MessageDigest.getInstance("SHA-256").digest(File(dir, path).readBytes()).joinToString("") { "%02x".format(it) }
             assertEquals(sha, actual, path)

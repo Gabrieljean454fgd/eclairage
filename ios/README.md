@@ -1,4 +1,11 @@
-# LumiSite Capteur (iOS) — esclave de captation
+# LumiSite Capteur (iOS) — relevé (onglet « Relevé ») et esclave de captation (onglet « Capteur »)
+
+## Onglet « Relevé » (iPad et iPhone)
+Saisie du relevé comme sur Android : choix d'un type du catalogue commun (`catalog/lumisite_catalog_2.json`, 99 entrées, lu dans l'application, jamais copié dans le dépôt), pose au doigt sur un plan importé (PDF ou image, échelle réglée par deux points et une distance) ou sur une grille en mètres, fiche objet (niveau, pièce, quantité, état, statut, sous-type, technologie, culot, puissance, température, référence, commentaire), photos rattachées (étiquette, vue), déplacement, suppression et rétablissement par versions (`supersedes`, `deleted`), compteurs par niveau et pièce, partage du dossier de visite (zip scellé, `copies.json`) relu par le code Kotlin. Voir `CONTRAT_CHAMPS.md`.
+Sur l'iPhone, l'objet sélectionné est transmis au mode mesure : les images portent son identifiant (`objet_lie`).
+Dossiers : `Documents/LumiSiteReleve/ses-…` (visible dans l'app Fichiers).
+
+## Esclave de captation (onglet « Capteur »)
 
 App iPhone / iPad minimale qui **capte et horodate** pendant une visite, au format d'échange D9
 (`docs/FORMAT_ECHANGE_CAPTATION.md`). Elle ne fait pas de relevé : c'est un capteur supplémentaire du maître Android.

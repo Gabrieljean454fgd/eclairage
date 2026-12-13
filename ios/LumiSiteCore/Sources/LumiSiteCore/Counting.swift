@@ -22,6 +22,17 @@ public enum Counting {
         return events.filter { !replaced.contains($0.id) && $0.deleted != true }
     }
 
+    /// Dernière version de l'objet dont `id` est une version quelconque : suit la chaîne `supersedes` vers l'avant.
+    /// nil si `id` est inconnu. Une dernière version supprimée est rendue telle quelle (`deleted == true`).
+    public static func head(of id: String, in events: [SurveyEvent]) -> SurveyEvent? {
+        var byReplaced: [String: SurveyEvent] = [:]
+        for e in events { if let s = e.supersedes { byReplaced[s] = e } }
+        guard var cur = events.first(where: { $0.id == id }) else { return nil }
+        var hops = 0
+        while let next = byReplaced[cur.id], hops < 10_000 { cur = next; hops += 1 }
+        return cur
+    }
+
     /// Totaux par niveau puis par pièce, sur la dernière version de chaque objet ; quantité absente = 1.
     /// Tri : valeurs nommées par ordre alphabétique, « non renseigné » (absent ou vide) en dernier.
     public static func count(_ events: [SurveyEvent]) -> [LevelCount] {

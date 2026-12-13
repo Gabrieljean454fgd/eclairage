@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     LUMISITE_COMMIT: "local"
     SWIFT_VERSION: "5.9"
@@ -20,7 +20,11 @@ targets:
   LumiSiteCapteur:
     type: application
     platform: iOS
-    sources: [LumiSiteCapteur]
+    sources:
+      - LumiSiteCapteur
+      # Catalogue commun Android / Apple : référencé, jamais copié dans le dépôt (la CI vérifie qu'il est dans l'application).
+      - path: ../catalog/lumisite_catalog_2.json
+        buildPhase: resources
     dependencies:
       - package: LumiSiteCore
       - package: NearbyConnections
@@ -37,6 +41,7 @@ targets:
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Se connecter au téléphone maître LumiSite (Nearby Connections)."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Se connecter au téléphone maître LumiSite sur le réseau Wi-Fi local."
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

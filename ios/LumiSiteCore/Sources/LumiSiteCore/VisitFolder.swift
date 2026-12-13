@@ -26,6 +26,7 @@ public enum Clock {
 public final class VisitFolder {
     public let url: URL
     public let header: SessionHeader
+    public let site: Site
     public private(set) var events: [SurveyEvent] = []
     private let journal: URL
 
@@ -44,6 +45,7 @@ public final class VisitFolder {
         header = SessionHeader(
             id: id, siteId: site.id, name: name, createdUtcMs: now, device: device, timeBases: [base],
             localFrame: CrsInfo(id: "session-local", kind: "LOCAL", definition: "Visite sans AR : positions saisies sur le plan"))
+        self.site = site
         url = parent.appendingPathComponent(id, isDirectory: true)
         let seg = url.appendingPathComponent("seg", isDirectory: true)
         try FileManager.default.createDirectory(at: seg, withIntermediateDirectories: true)
@@ -51,6 +53,23 @@ public final class VisitFolder {
         try Self.encoder().encode(header).write(to: url.appendingPathComponent("session_header.json"), options: .atomic)
         try Self.encoder().encode(site).write(to: url.appendingPathComponent("site.json"), options: .atomic)
         try Data().write(to: journal)
+    }
+
+    /// Rouvre une visite déjà écrite (l'application a pu être fermée en cours de visite) : relit l'en-tête, le site et le journal.
+    /// Les lignes illisibles sont ignorées ; le journal reste en ajout seul.
+    public init(reopening url: URL) throws {
+        let dec = JSONDecoder()
+        header = try dec.decode(SessionHeader.self, from: Data(contentsOf: url.appendingPathComponent("session_header.json")))
+        site = try dec.decode(Site.self, from: Data(contentsOf: url.appendingPathComponent("site.json")))
+        self.url = url
+        let seg = url.appendingPathComponent("seg", isDirectory: true)
+        journal = seg.appendingPathComponent("events.000001.ndjson")
+        let text = (try? String(contentsOf: journal, encoding: .utf8)) ?? ""
+        var read: [SurveyEvent] = []
+        for line in text.split(separator: "\n") {
+            if let e = try? dec.decode(SurveyEvent.self, from: Data(line.utf8)), e.type == "survey" { read.append(e) }
+        }
+        events = read
     }
 
     private func stamp() -> Stamp {
@@ -118,6 +137,55 @@ public final class VisitFolder {
         return e
     }
 
+    /// Remplace le commentaire d'un objet (vide = effacé).
+    @discardableResult
+    public func setNote(_ id: String, _ note: String?) throws -> SurveyEvent? {
+        guard var e = replacement(of: id) else { return nil }
+        let n = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        e.note = (n?.isEmpty ?? true) ? nil : n
+        try append(e)
+        return e
+    }
+
+    /// « Changer de famille » : un autre type du catalogue pour le même objet (position et champs communs conservés).
+    @discardableResult
+    public func changeKind(_ id: String, to item: CatalogItem) throws -> SurveyEvent? {
+        guard var e = replacement(of: id), var p = e.payload else { return nil }
+        let block = item.blocDwg ?? item.code
+        p.catalog_version = item.version; p.ls_code = item.code; p.ls_label = item.label; p.ls_famille = item.famille
+        p.calque = item.calque; p.bloc_dwg = item.blocDwg; p.block_name = block
+        e.kind = item.code
+        e.payload = p
+        e.dxf = item.isBlock ? DxfHint(layer: item.calque ?? "RES - Elec", blockName: block) : nil
+        try append(e)
+        return e
+    }
+
+    /// Rattache un fichier (photo JPEG) à l'objet : copié dans `attachments/`, nouvel événement qui remplace l'ancien.
+    @discardableResult
+    public func attach(_ id: String, data: Data, mediaType: String = "image/jpeg", role: String, ext: String = "jpg",
+                       capDeg: Double? = nil, inclinaisonDeg: Double? = nil, precisionBoussole: Int? = nil) throws -> SurveyEvent? {
+        guard var e = replacement(of: id) else { return nil }
+        let dir = url.appendingPathComponent("attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let now = stamp()
+        let name = "ph_\(now.utcEpochMs)_\(Int.random(in: 1000...9999)).\(ext)"
+        try data.write(to: dir.appendingPathComponent(name), options: .atomic)
+        let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let a = Attachment(file: "attachments/" + name, mediaType: mediaType, sha256: sha, role: role,
+                           startUtcMs: now.utcEpochMs, monotonicNs: now.monotonicNs,
+                           capDeg: capDeg.flatMap { $0.isFinite ? ImageFrame.normalizedCap($0) : nil },
+                           inclinaisonDeg: inclinaisonDeg.flatMap { $0.isFinite ? $0 : nil },
+                           precisionBoussole: precisionBoussole.flatMap { $0 >= 0 ? $0 : nil })
+        e.attachments = (e.attachments ?? []) + [a]
+        try append(e)
+        return e
+    }
+
+    /// Dernière version de l'objet dont `id` est une version quelconque (suit `supersedes` vers l'avant), supprimée comprise.
+    /// Sert à résoudre `objet_lie` d'une image prise avant une modification de l'objet.
+    public func head(of id: String) -> SurveyEvent? { Counting.head(of: id, in: events) }
+
     /// Copie un objet (même type, mêmes champs communs) à une autre position, sous un nouvel identifiant.
     @discardableResult
     public func duplicate(_ id: String, at position: Enu) throws -> SurveyEvent? {
@@ -151,7 +219,10 @@ public final class VisitFolder {
 
     /// `copies.json` : chemin relatif → SHA-256, vérifié par Android à la réimportation.
     public func seal() throws {
-        let names = ["session_header.json", "site.json", "seg/events.000001.ndjson"]
+        var names = ["session_header.json", "site.json", "seg/events.000001.ndjson"]
+        // Les photos rattachées sont scellées aussi (sinon la réimportation ne pourrait pas les vérifier).
+        let files = Set(events.flatMap { $0.attachments ?? [] }.map { $0.file })
+        names += files.sorted().filter { FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path) }
         var index: [String: String] = [:]
         for n in names {
             let data = try Data(contentsOf: url.appendingPathComponent(n))

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -102,6 +103,29 @@ def apply_validated(pkgs: list[Package], path: str) -> None:
                 pkg.features[i] = u
 
 
+def photo_hyperlinks(path: str, pkgs: list[Package], out_dir: Path, include_proposed: bool) -> tuple[dict[str, tuple[str, str]], dict]:
+    """photo_links.json (validé) → {id de Feature: (lien relatif au DXF, description)} + compte rendu. Seuls certain / validé (+ proposé sur demande)."""
+    from . import photos
+    res = json.loads(Path(path).read_text(encoding="utf-8"))
+    ids = {f["id"] for pkg in pkgs for f in pkg.features if f["properties"].get("kind") == "equipment"}
+    links: dict[str, tuple[str, str]] = {}
+    unmatched: list[str] = []
+    for oid, ls in photos.links_for_dxf(res, include_proposed).items():
+        if oid not in ids:
+            unmatched.append(oid)
+            continue
+        first = ls[0].get("chemin") or ls[0]["photo"]
+        try:
+            target = os.path.relpath(first, out_dir)
+        except ValueError:  # autre lecteur
+            target = first
+        links[oid] = (target.replace("\\", "/"), ", ".join(l["photo"] for l in ls))
+    from collections import Counter
+    rep = {"par_niveau": dict(Counter(l["niveau"] for l in res["liens"])), "objets_lies_dxf": len(links), "liens_sans_objet_dans_le_paquet": sorted(unmatched),
+           "objets_sans_photo": res.get("objets_sans_photo", []), "photos_sans_objet": res.get("photos_sans_objet", [])}
+    return links, rep
+
+
 def run(args) -> dict:
     pkgs = [load_package(p, args.apply_pending_renames) for p in args.packages]
     for path in getattr(args, "validated", None) or []:
@@ -115,6 +139,8 @@ def run(args) -> dict:
         presentation.update(json.loads(Path(args.presentation).read_text(encoding="utf-8")))
     opts = DxfOptions(presentation=presentation, apply_pending_renames=args.apply_pending_renames)
     report: dict = {"packages": [str(p.root) for p in pkgs]}
+    if getattr(args, "photo_links", None):
+        opts.photo_links, report["photos"] = photo_hyperlinks(args.photo_links, pkgs, Path(args.out).resolve().parent, args.photo_links_proposed)
     if args.homologous and args.xref:
         src, dst = _read_pairs(args.homologous)
         opts.xref_name, opts.xref_fit = args.xref, geo.fit_similarity(src, dst, fixed_scale=not args.free_scale)
@@ -124,6 +150,8 @@ def run(args) -> dict:
     elif not args.no_osm:
         opts.osm_rings = osm_rings(pkgs)
     stats = generate(args.template, res.objects, shapes, args.out, opts)
+    if "photos" in report:
+        report["photos"]["hyperliens_ecrits"] = stats.photo_links
     out = Path(args.out)
     write_counts_csv(stats.counts, out.with_suffix(".counts.csv"))
     report.update({
@@ -168,6 +196,8 @@ def main(argv=None) -> int:
     ap.add_argument("--apply-pending-renames", action="store_true", help="les 4 renommages en attente de validation")
     ap.add_argument("--default-sigma", type=float, default=DEFAULT_SIGMA_M)
     ap.add_argument("--validated", action="append", help="révisions vocales validées (session2dxf.voice apply)")
+    ap.add_argument("--photo-links", help="photo_links.json (session2dxf.photos link/apply) : hyperlien objet → photo (certain et validé)")
+    ap.add_argument("--photo-links-proposed", action="store_true", help="inclure aussi les liens « proposé » non validés")
     ap.add_argument("--oda", help="chemin d'ODAFileConverter pour produire le DWG")
     rep = run(ap.parse_args(argv))
     print(json.dumps({k: rep[k] for k in ("inserts", "comptages", "conflits", "audit_erreurs", "erreurs")}, ensure_ascii=False, indent=2))

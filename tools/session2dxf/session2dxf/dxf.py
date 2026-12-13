@@ -53,6 +53,8 @@ class DxfOptions:
     mleader_style: str = "Standard"
     mleader_height: float = 0.36
     osm_rings: list[list[tuple[float, float]]] = field(default_factory=list)
+    # objet (id de Feature) → (lien du fichier photo, description) : hyperlien de l'INSERT ; vide = sortie inchangée
+    photo_links: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -63,6 +65,7 @@ class DxfStats:
     renamed_blocks: list[str] = field(default_factory=list)
     geodata_removed: bool = False
     audit_errors: int = 0
+    photo_links: int = 0
     notes: list[str] = field(default_factory=list)
 
 
@@ -189,6 +192,10 @@ def generate(template: str | Path, objects: list[Obj], shapes: list[Shape], out:
         ins = msp.add_blockref(o.block, (o.x, o.y), dxfattribs={
             "layer": LAYER_EQUIP, "xscale": -s if mirror else s, "yscale": s, "zscale": s, "rotation": rot})
         ins.add_auto_attribs(_attr_values(o))
+        link = next((opts.photo_links[i] for i in (o.sources or [o.id]) if i in opts.photo_links), None)
+        if link:
+            ins.set_hyperlink(link[0], description=link[1])
+            stats.photo_links += 1
         h = o.props.get("height_m")
         if h is not None:
             msp.add_mtext(f"H {float(h):.2f} m", dxfattribs={"layer": LAYER_DIM, "char_height": 0.5, "insert": (o.x + 0.3, o.y - 0.3)})

@@ -5,7 +5,8 @@ Outil : `tools/session2dxf/session2dxf/photos.py`. Aucune modification de l'appl
 ## Entrées
 
 Export ZIP de l'appli (dossier ou `.zip`) : `session.json` (appareil maître = `session.device.id`), `derived/survey_points.ndjson` (objets : `surveyEventId`, `utcEpochMs`, `site {e,n}`), `derived/trajectory_site.ndjson` (trajectoire du maître), `raw/events.ndjson` (chaînes `supersedes`), `media/<photo>.json` (fiches : `heure_utc`, `t_mono_ns`, `cap_deg`, `inclinaison_deg`, `precision_boussole`, `objet_lie`, `device_id`) et les JPEG.
-Photos natives : celles de `media/` et, en plus, `--photos DOSSIER`. Une fiche et son JPEG sont réunis par le nom de fichier ; l'heure de la fiche prime sur l'EXIF.
+Photos natives : celles de `media/` et, en plus, `--photos DOSSIER` (fiches `.json` et JPEG d'un esclave y sont lus comme ceux de `media/`). Une fiche et son JPEG sont réunis par le nom de fichier (deux appareils ayant des fichiers de même nom : le premier lu l'emporte) ; l'heure de la fiche prime sur l'EXIF.
+`chemin` dans la sortie : absolu pour un dossier ; `media/<nom>` pour un `.zip` (dossier temporaire supprimé), à résoudre à côté de l'archive.
 
 Objets, trajectoire et cap sont dans le même repère (ENU du site). Le cap est comparé tel quel au gisement site (déclinaison magnétique non corrigée).
 
@@ -22,7 +23,7 @@ Une photo à heure peu fiable ne dépasse jamais `à valider`.
 |---|---|
 | Photo de l'appareil maître (fiche, `device_id` = appareil de la session) | aucun décalage : même horloge que la trajectoire et les objets (hypothèse énoncée, pas mesurée) |
 | `--clock-offset APPAREIL=S` (répétable ; `natif` = photos sans fiche) | secondes ajoutées à l'heure UTC (ex. décalage calculé par chirps, comme `voice propose`) |
-| `--synchro synchro_header.json` (esclave, `SynchroArchive`) | le décalage est **monotone** (`monotone_maître ≈ monotone_esclave + offsetNs`, `Sync.kt`) : appliqué à `t_mono_ns` de la fiche, puis converti en UTC par la trajectoire du maître (point le plus proche à moins de 60 s ; `timeBaseId` doit concorder). Jamais ajouté à une heure UTC |
+| `--synchro synchro_header.json` (esclave, `SynchroArchive`) | le décalage est **monotone** et vaut `esclave − maître` (`ClockAlign.sample`, renvoyé à l'esclave par `ClockInfo`) : `t_mono_ns` de la fiche − `clockOffsetNs` = monotone du maître, converti en UTC par la trajectoire du maître (point le plus proche à moins de 60 s). Jamais ajouté à une heure UTC. Le `timeBaseId` de l'en-tête est celui de l'esclave : il n'est pas comparable à la trajectoire et la fiche photo ne porte pas le sien, donc un redémarrage de l'esclave entre le top et la photo n'est pas détecté |
 | Rien de tout cela | horloge `inconnue` : la photo est forcée en `à valider` |
 
 ## Rattachement
@@ -48,11 +49,11 @@ python -m session2dxf.photos validate photo_links.json --out decisions.json     
 python -m session2dxf.photos apply photo_links.json decisions.json --out photo_links_validated.json
 ```
 
-accepter / corriger = `validé` ; réattribuer = `validé` sur l'objet choisi ; rejeter = `rejeté`. Accepter sans objet est refusé (comme pour la voix).
+accepter / corriger = `validé` ; réattribuer = `validé` sur l'objet choisi ; rejeter = `rejeté` (la photo rejoint `photos_sans_objet`). Accepter sans objet est refusé (comme pour la voix). L'écran ne pose la question que pour la photo principale d'une rafale ; sa décision s'étend aux membres sans décision propre.
 
 ## DXF
 
-`python -m session2dxf PAQUET … --photo-links photo_links_validated.json` : hyperlien (XDATA `PE_URL`) sur l'INSERT de l'objet, chemin relatif au DXF, description = noms des photos. Seuls `certain` et `validé` sont écrits (`--photo-links-proposed` ajoute `proposé`). Sans l'option, la sortie est inchangée ; `ATTR_TAGS` n'est pas modifié. Le compte rendu `.report.json` reçoit `photos` (niveaux, hyperliens écrits, liens sans objet dans le paquet). Le lien objet ↔ INSERT suppose que l'id de la Feature du paquet GeoJSON est l'id racine de l'événement. Hyperlien non encore ouvert dans AutoCAD (à tester, comme GEODATA).
+`python -m session2dxf PAQUET … --photo-links photo_links_validated.json` : hyperlien (XDATA `PE_URL`) sur l'INSERT de l'objet, chemin relatif au DXF, description = noms des photos. Seuls `certain` et `validé` sont écrits (`--photo-links-proposed` ajoute `proposé`). Sans l'option, la sortie est inchangée ; `ATTR_TAGS` n'est pas modifié. Le compte rendu `.report.json` reçoit `photos` (niveaux, hyperliens écrits, liens sans objet dans le paquet). Lien objet ↔ INSERT (vérifié dans `GeoJsonExport.append`) : l'id de la Feature est l'id racine de la chaîne `supersedes` et `properties.event_id` la dernière révision ; les deux sont reconnus. Un chemin relatif (`media/<nom>`, entrée `.zip`) est écrit tel quel. Hyperlien non encore ouvert dans AutoCAD (à tester, comme GEODATA).
 
 ## Limites
 

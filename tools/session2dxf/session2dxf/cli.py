@@ -107,16 +107,24 @@ def photo_hyperlinks(path: str, pkgs: list[Package], out_dir: Path, include_prop
     """photo_links.json (validé) → {id de Feature: (lien relatif au DXF, description)} + compte rendu. Seuls certain / validé (+ proposé sur demande)."""
     from . import photos
     res = json.loads(Path(path).read_text(encoding="utf-8"))
-    ids = {f["id"] for pkg in pkgs for f in pkg.features if f["properties"].get("kind") == "equipment"}
+    # id de la Feature = id racine de la chaîne de révisions ; properties.event_id = dernière révision (GeoJsonExport.append)
+    ids = {}
+    for pkg in pkgs:
+        for f in pkg.features:
+            if f["properties"].get("kind") == "equipment":
+                ids[f["id"]] = f["id"]
+                if f["properties"].get("event_id"):
+                    ids.setdefault(f["properties"]["event_id"], f["id"])
     links: dict[str, tuple[str, str]] = {}
     unmatched: list[str] = []
     for oid, ls in photos.links_for_dxf(res, include_proposed).items():
         if oid not in ids:
             unmatched.append(oid)
             continue
+        oid = ids[oid]
         first = ls[0].get("chemin") or ls[0]["photo"]
-        try:
-            target = os.path.relpath(first, out_dir)
+        try:  # chemin absolu → relatif au DXF ; chemin déjà relatif (export lu depuis un .zip : media/<nom>) laissé tel quel
+            target = os.path.relpath(first, out_dir) if os.path.isabs(first) else first
         except ValueError:  # autre lecteur
             target = first
         links[oid] = (target.replace("\\", "/"), ", ".join(l["photo"] for l in ls))

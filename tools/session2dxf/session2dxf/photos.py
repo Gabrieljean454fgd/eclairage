@@ -188,6 +188,7 @@ class Session:
     tracks: list[Track]
     mono_utc: list[tuple[int, int, str | None]]   # (monotonicNs, utcEpochMs, timeBaseId) de la trajectoire maître
     root_of: dict[str, str]
+    extracted: bool = False   # lu depuis un .zip : les fichiers vivent dans un dossier temporaire
 
 
 def _root_dir(path: Path) -> Path:
@@ -240,31 +241,38 @@ def load_session(path: str | Path) -> Session:
     traj = _ndjson(root / "derived" / "trajectory_site.ndjson")
     tracks = [Track(t["utcEpochMs"] / 1000.0, t["site"]["e"], t["site"]["n"]) for t in traj if t.get("site")]
     mono = [(t["monotonicNs"], t["utcEpochMs"], t.get("timeBaseId")) for t in traj if "monotonicNs" in t]
-    return Session(root, device, objects, tracks, mono, ids)
+    return Session(root, device, objects, tracks, mono, ids, extracted=Path(path).is_file())
+
+
+def _file_ref(f: Path, session: Session) -> str:
+    """Chemin absolu d'une photo ; pour un export lu depuis un .zip (dossier temporaire supprimé) : media/<nom>, relatif à l'archive."""
+    if session.extracted and f.parent == session.root / "media":
+        return f"media/{f.name}"
+    return str(f.resolve())
 
 
 def read_photos(session: Session, photos_dir: str | Path | None = None, exif_utc_offset_h: float | None = None) -> list[Photo]:
     """Fiches media/<photo>.json de l'appli + photos natives (media/ et dossier fourni). Une fiche et son JPEG sont réunis par le nom de fichier."""
     sidecars: dict[str, dict] = {}
+    files: dict[str, Path] = {}
     media = session.root / "media"
-    if media.is_dir():
-        for j in sorted(media.glob("*.json")):
+    for folder in [media, Path(photos_dir)] if photos_dir else [media]:  # fiches et photos d'un esclave : même lecture que celles du maître
+        if not folder.is_dir():
+            continue
+        for j in sorted(folder.glob("*.json")):
             try:
                 d = json.loads(j.read_text(encoding="utf-8"))
             except ValueError:
                 continue
             if isinstance(d, dict) and "photo" in d:
-                sidecars[Path(d["photo"]).name.lower()] = d
-    files: dict[str, Path] = {}
-    for folder in [media, Path(photos_dir)] if photos_dir else [media]:
-        if folder.is_dir():
-            for f in sorted(folder.iterdir()):
-                if f.suffix.lower() in IMAGE_EXT:
-                    files.setdefault(f.name.lower(), f)
+                sidecars.setdefault(Path(d["photo"]).name.lower(), d)
+        for f in sorted(folder.iterdir()):
+            if f.suffix.lower() in IMAGE_EXT:
+                files.setdefault(f.name.lower(), f)
     out = []
     for key in sorted(set(sidecars) | set(files)):
         sc, f = sidecars.get(key), files.get(key)
-        ph = Photo(name=(f.name if f else Path(sc["photo"]).name), path=str(f) if f else None)
+        ph = Photo(name=(f.name if f else Path(sc["photo"]).name), path=_file_ref(f, session) if f else None)
         ph.exif = read_exif(f) if f else {}
         et, quality = exif_time(ph.exif, exif_utc_offset_h)
         if sc:
@@ -291,7 +299,8 @@ def read_photos(session: Session, photos_dir: str | Path | None = None, exif_utc
 # ───────────────────────────── horloge ─────────────────────────────
 
 def read_synchro(path: str | Path) -> dict:
-    """synchro_header.json (SynchroArchive) d'un esclave → {deviceId, offset_ns, timeBaseId}. offset_ns : monotone_maître ≈ monotone_esclave + offset."""
+    """synchro_header.json (SynchroArchive) d'un esclave → {deviceId, offset_ns, timeBaseId}. offset_ns = monotone_esclave − monotone_maître
+    (ClockAlign.sample : ((slaveRx − masterTx) + (slaveTx − masterRx)) / 2, renvoyé à l'esclave par ClockInfo) ; time_base = celle de l'esclave."""
     p = Path(path)
     p = p / "synchro_header.json" if p.is_dir() else p
     h = json.loads(p.read_text(encoding="utf-8"))
@@ -302,7 +311,7 @@ def apply_clocks(photos: list[Photo], session: Session, utc_offsets_s: dict[str,
     """Ramène chaque photo à l'horloge du maître (celle de la trajectoire et des objets).
     1. appareil de la session : aucun décalage (même horloge que la trajectoire) ;
     2. --clock-offset APPAREIL=S (domaine UTC, ex. chirps) : ajouté à l'heure ; « natif » = photos sans fiche ;
-    3. --synchro (esclave) : décalage MONOTONE → t_mono_ns de la fiche + décalage, puis conversion en UTC par la trajectoire du maître ;
+    3. --synchro (esclave) : décalage MONOTONE (esclave − maître) → t_mono_ns de la fiche − décalage, puis conversion en UTC par la trajectoire du maître ;
     sinon horloge inconnue : la photo ne peut être que « à valider »."""
     by_dev = {s["device"]: s for s in synchro if s.get("device") and s.get("offset_ns") is not None}
     for ph in photos:
@@ -315,14 +324,11 @@ def apply_clocks(photos: list[Photo], session: Session, utc_offsets_s: dict[str,
             ph.t_common, ph.clock = ph.t + utc_offsets_s[key], "décalage"
         elif ph.device in by_dev and ph.t_mono_ns is not None and session.mono_utc:
             s = by_dev[ph.device]
-            m = ph.t_mono_ns + s["offset_ns"]
+            m = ph.t_mono_ns - s["offset_ns"]  # offsetNs = esclave − maître (ClockAlign.sample, NearbyMesh.kt) ; sa timeBaseId est celle de l'esclave
             near = min(session.mono_utc, key=lambda p: abs(p[0] - m))
             if abs(near[0] - m) / 1e9 > MONO_MAX_GAP_S:
                 ph.t_common = ph.t
                 ph.notes.append(f"photo à plus de {MONO_MAX_GAP_S:.0f} s de la trajectoire du maître : conversion monotone impossible")
-            elif s.get("time_base") and near[2] and s["time_base"] != near[2]:
-                ph.t_common = ph.t
-                ph.notes.append("base de temps du décalage différente de celle de la trajectoire")
             else:
                 ph.t_common, ph.clock = (near[1] + (m - near[0]) / 1e6) / 1000.0, "décalage"
         else:
@@ -432,11 +438,12 @@ def link(photos: list[Photo], session: Session) -> dict:
     for ph in ordered:
         g, first = groups[ph.name]
         r = own(ph) if (first or ph.objet_lie) else None
-        if r is None:
+        inherited = r is None
+        if inherited:
             p = results[principal[g].name]
             r = {"objet": p["objet"], "niveau": PROPOSED if p["niveau"] == CERTAIN else p["niveau"], "score": p["score"],
                  "raisons": [f"rafale < {BURST_S:.0f} s : suit la photo principale {principal[g].name}"] + p["raisons"], "candidats": p["candidats"]}
-        r.update(photo=ph.name, chemin=ph.path, groupe=g, principale=first, horloge=ph.clock, heure_fiable=ph.reliable,
+        r.update(photo=ph.name, chemin=ph.path, groupe=g, principale=first, herite=inherited, horloge=ph.clock, heure_fiable=ph.reliable,
                  heure_commune_utc=None if ph.t_common is None else datetime.fromtimestamp(ph.t_common, timezone.utc).isoformat(),
                  source_heure=ph.time_source, notes=ph.notes)
         results[ph.name] = r
@@ -453,7 +460,7 @@ def validation_proposals(result: dict) -> list[dict]:
     return [{"segment_id": l["photo"], "t": l["heure_commune_utc"], "text": f"photo {l['photo']} ({l['groupe']})", "extracted": {},
              "status": l["niveau"], "object_id": l["objet"], "raisons": l["raisons"],
              "candidates": [{"id": c["objet"], "block": "", "score": c["score"]} for c in l["candidats"]]}
-            for l in result["liens"] if l["niveau"] in (PROPOSED, TO_VALIDATE)]
+            for l in result["liens"] if l["niveau"] in (PROPOSED, TO_VALIDATE) and not l.get("herite")]  # les membres d'une rafale suivent leur principale
 
 
 def apply_decisions(result: dict, decisions: list[dict]) -> dict:
@@ -476,6 +483,13 @@ def apply_decisions(result: dict, decisions: list[dict]) -> dict:
             raise ValueError(f"photo {l['photo']} : objet {oid} absent de la session")
         t.update(objet=oid, niveau=VALIDATED)
         t["raisons"] = t["raisons"] + [f"validé par l'opérateur ({d['action']})"]
+    decided = {d["segment_id"] for d in decisions}
+    head = {l["groupe"]: l for l in out["liens"] if l["principale"]}
+    for l in out["liens"]:  # la décision sur la principale s'étend aux membres de la rafale sans décision propre
+        p = head.get(l["groupe"])
+        if l.get("herite") and l["photo"] not in decided and p and p["niveau"] in (VALIDATED, REJECTED):
+            l.update(objet=p["objet"], niveau=p["niveau"], raisons=l["raisons"] + [f"décision de la photo principale {p['photo']} étendue à la rafale"])
+    out["photos_sans_objet"] = [l["photo"] for l in out["liens"] if l["niveau"] in (NONE_, REJECTED) and not l["objet"]]
     linked = {l["objet"] for l in out["liens"] if l["objet"]}
     out["objets_sans_photo"] = sorted(set(out["objets"]) - linked - {c["objet"] for l in out["liens"] if l["niveau"] not in (VALIDATED, REJECTED) for c in l["candidats"]})
     return out

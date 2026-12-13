@@ -22,16 +22,16 @@ def iso(t):
 def _ifd(entries, start):
     """entries : [(tag, type, count, bytes)] → octets de l'IFD placé à `start`."""
     entries = sorted(entries)
-    table = struct.pack("<H", len(entries))
+    table = struct.pack(E + "H", len(entries))
     extra = b""
     base = start + 2 + 12 * len(entries) + 4
     for tag, typ, cnt, data in entries:
         if len(data) <= 4:
-            table += struct.pack("<HHI", tag, typ, cnt) + data.ljust(4, b"\0")
+            table += struct.pack(E + "HHI", tag, typ, cnt) + data.ljust(4, b"\0")
         else:
-            table += struct.pack("<HHII", tag, typ, cnt, base + len(extra))
+            table += struct.pack(E + "HHII", tag, typ, cnt, base + len(extra))
             extra += data + (b"\0" if len(data) % 2 else b"")
-    return table + struct.pack("<I", 0) + extra
+    return table + struct.pack(E + "I", 0) + extra
 
 
 def _ascii(s):
@@ -40,11 +40,23 @@ def _ascii(s):
 
 
 def _rat(vals):
-    return (5, len(vals), b"".join(struct.pack("<II", int(round(v * 1000)), 1000) for v in vals))
+    return (5, len(vals), b"".join(struct.pack(E + "II", int(round(v * 1000)), 1000) for v in vals))
 
 
-def jpeg(path, dt=None, offset=None, orientation=None, gps=None, gps_utc=None):
-    """gps = (lat, lon) ; gps_utc = (« YYYY:MM:DD », h, m, s)."""
+E = "<"
+
+
+def jpeg(path, dt=None, offset=None, orientation=None, gps=None, gps_utc=None, big=False):
+    """gps = (lat, lon) ; gps_utc = (« YYYY:MM:DD », h, m, s) ; big = EXIF « MM » (gros-boutiste)."""
+    global E
+    E = ">" if big else "<"
+    try:
+        _jpeg(path, dt, offset, orientation, gps, gps_utc)
+    finally:
+        E = "<"
+
+
+def _jpeg(path, dt, offset, orientation, gps, gps_utc):
     ex = []
     if dt:
         t = _ascii(dt); ex.append((0x9003, t[0], t[1], t[2]))
@@ -61,14 +73,14 @@ def jpeg(path, dt=None, offset=None, orientation=None, gps=None, gps_utc=None):
         gp.append((7, *_rat(list(gps_utc[1:]))))
     ifd0, ptrs = [], {}
     if orientation:
-        ifd0.append((0x0112, 3, 1, struct.pack("<H", orientation)))
+        ifd0.append((0x0112, 3, 1, struct.pack(E + "H", orientation)))
     # mise en page : IFD0 puis Exif puis GPS ; tailles calculées en deux passes
     def build(off_ex, off_gps):
         e0 = list(ifd0)
         if ex:
-            e0.append((0x8769, 4, 1, struct.pack("<I", off_ex)))
+            e0.append((0x8769, 4, 1, struct.pack(E + "I", off_ex)))
         if gp:
-            e0.append((0x8825, 4, 1, struct.pack("<I", off_gps)))
+            e0.append((0x8825, 4, 1, struct.pack(E + "I", off_gps)))
         return e0
     b0 = _ifd(build(0, 0), 8)
     bex = _ifd(ex, 8 + len(b0)) if ex else b""
@@ -76,7 +88,7 @@ def jpeg(path, dt=None, offset=None, orientation=None, gps=None, gps_utc=None):
     b0 = _ifd(build(8 + len(b0), off_gps), 8)
     bex = _ifd(ex, 8 + len(b0)) if ex else b""
     bgps = _ifd(gp, 8 + len(b0) + len(bex)) if gp else b""
-    tiff = b"II*\0" + struct.pack("<I", 8) + b0 + bex + bgps
+    tiff = (b"MM\0*" if E == ">" else b"II*\0") + struct.pack(E + "I", 8) + b0 + bex + bgps
     app1 = b"Exif\0\0" + tiff
     Path(path).write_bytes(b"\xff\xd8" + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + b"\xff\xd9")
 
@@ -100,12 +112,13 @@ def make_session(root: Path, objects, track=None, device="dev-m", events=()):
     return root
 
 
-def sidecar(root, name, t=None, device="dev-m", **kw):
+def sidecar(root, name, t=None, device="dev-m", folder="media", **kw):
     d = {"photo": f"media/{name}", "device_id": device, **kw}
     if t is not None:
         d["heure_utc"] = iso(t)
-    (root / "media" / (name + ".json")).write_text(json.dumps(d), encoding="utf-8")
-    jpeg_without_exif(root / "media" / name)
+    (root / folder).mkdir(exist_ok=True)
+    (root / folder / (name + ".json")).write_text(json.dumps(d), encoding="utf-8")
+    jpeg_without_exif(root / folder / name)
 
 
 def run_link(root, **kw):
@@ -246,14 +259,29 @@ def test_master_device_needs_no_offset_but_other_devices_do(tmp_path):
 
 def test_slave_monotonic_offset_converted_through_master_trajectory(tmp_path):
     make_session(tmp_path, [("o1", T0, 0, 3)], walk(T0 - 50))
-    # horloge monotone esclave en retard de 7 s sur celle du maître : monotone_maître = monotone_esclave + 7 s
+    # offsetNs = esclave − maître (ClockAlign.sample) : l'horloge monotone de l'esclave AVANCE de 7 s, donc maître = esclave − 7 s.
+    # La fiche et la photo de l'esclave sont lues dans un dossier à part (--photos) ; son heure UTC est fausse.
     mono_master = int((T0 + 10 - T0) * 1e9) + 5_000_000_000
-    sidecar(tmp_path, "s.jpg", T0 + 99999, device="dev-s", t_mono_ns=mono_master - 7_000_000_000)  # l'heure UTC de l'esclave est fausse
-    syn = {"device": "dev-s", "offset_ns": 7_000_000_000, "time_base": "tb-1"}
-    l = run_link(tmp_path, synchro=[syn])[0]["s.jpg"]
+    sidecar(tmp_path, "s.jpg", T0 + 99999, device="dev-s", folder="slave", t_mono_ns=mono_master + 7_000_000_000)
+    syn = {"device": "dev-s", "offset_ns": 7_000_000_000, "time_base": "tb-esclave"}
+    l = run_link(tmp_path, synchro=[syn], photos_dir=tmp_path / "slave")[0]["s.jpg"]
     assert l["horloge"] == "décalage" and l["niveau"] == "proposé" and l["heure_commune_utc"].startswith(iso(T0 + 10)[:-1])
-    bad = run_link(tmp_path, synchro=[{**syn, "time_base": "tb-autre"}])[0]["s.jpg"]
-    assert bad["niveau"] == "à valider" and bad["horloge"] == "inconnue"
+    assert run_link(tmp_path, photos_dir=tmp_path / "slave")[0]["s.jpg"]["horloge"] == "inconnue"
+    far = run_link(tmp_path, synchro=[{**syn, "offset_ns": -900_000_000_000}], photos_dir=tmp_path / "slave")[0]["s.jpg"]
+    assert far["niveau"] == "à valider" and far["horloge"] == "inconnue"
+
+
+def test_zip_input_keeps_media_relative_paths(tmp_path):
+    import zipfile
+    make_session(tmp_path / "ses", [("o1", T0, 0, 3)], walk(T0 - 50))
+    sidecar(tmp_path / "ses", "p.jpg", T0 + 10)
+    z = tmp_path / "ses.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for f in (tmp_path / "ses").rglob("*"):
+            if f.is_file():
+                zf.write(f, f.relative_to(tmp_path / "ses"))
+    assert run_link(z)[0]["p.jpg"]["chemin"] == "media/p.jpg"
+    assert Path(run_link(tmp_path / "ses")[0]["p.jpg"]["chemin"]).is_absolute()
 
 
 def test_no_trajectory_still_works_on_time_alone(tmp_path):
@@ -278,6 +306,24 @@ def test_validation_proposals_use_voice_shape_and_decisions_apply(tmp_path):
     assert photos.links_for_dxf(out) == {"b": [l["p.jpg"]]} and photos.links_for_dxf(res) == {}
 
 
+def test_decision_on_burst_principal_extends_to_members_and_rejection_is_listed(tmp_path):
+    make_session(tmp_path, [("a", T0, 0, 3), ("b", T0 + 8, 1.0, 3)], walk(T0 - 50))
+    for i, n in enumerate(["b1.jpg", "b2.jpg"]):
+        sidecar(tmp_path, n, T0 + 4 + 3 * i)
+    sidecar(tmp_path, "z.jpg", T0 + 100)
+    _, res = run_link(tmp_path)
+    assert [p["segment_id"] for p in photos.validation_proposals(res)] == ["b1.jpg", "z.jpg"]  # b2 suit b1 : une seule question
+    out = photos.apply_decisions(res, [{"segment_id": "b1.jpg", "action": "reassign", "object_id": "a"}, {"segment_id": "z.jpg", "action": "reject"}])
+    l = {x["photo"]: x for x in out["liens"]}
+    assert l["b2.jpg"]["niveau"] == "validé" and l["b2.jpg"]["objet"] == "a" and "z.jpg" in out["photos_sans_objet"]
+
+
+def test_exif_big_endian(tmp_path):
+    jpeg(tmp_path / "m.jpg", dt="2026:03:04 10:20:30", offset="+01:00", orientation=3, gps=(-5.5, 7.25), big=True)
+    x = photos.read_exif(tmp_path / "m.jpg")
+    assert x["orientation"] == 3 and abs(x["lat"] + 5.5) < 1e-3 and abs(x["lon"] - 7.25) < 1e-3 and iso(photos.exif_time(x, None)[0]) == "2026-03-04T09:20:30Z"
+
+
 def test_cli_link_validate_apply_roundtrip(tmp_path, monkeypatch):
     make_session(tmp_path / "ses", [("o1", T0, 0, 3)], walk(T0 - 50))
     sidecar(tmp_path / "ses", "p.jpg", T0 + 10)
@@ -295,11 +341,11 @@ def test_dxf_hyperlink_only_with_option_and_audit_clean(tmp_path):
     import ezdxf
     from session2dxf import cli
     tpl = make_template(tmp_path / "t.dxf")
-    pkg = make_package(tmp_path, {("devA", "s1"): [feature("o1", "spot", SBC[0], SBC[1]), feature("o2", "spot", SBC[0] + 0.0001, SBC[1])]})
+    pkg = make_package(tmp_path, {("devA", "s1"): [feature("o1", "spot", SBC[0], SBC[1]), feature("o2", "spot", SBC[0] + 0.0001, SBC[1], event_id="o2b")]})
     links = tmp_path / "links.json"
     links.write_text(json.dumps({"liens": [
         {"photo": "p1.jpg", "chemin": str(tmp_path / "media" / "p1.jpg"), "objet": "o1", "niveau": "certain", "groupe": "g1"},
-        {"photo": "p2.jpg", "chemin": None, "objet": "o2", "niveau": "proposé", "groupe": "g2"},
+        {"photo": "p2.jpg", "chemin": None, "objet": "o2b", "niveau": "proposé", "groupe": "g2"},
         {"photo": "p3.jpg", "chemin": None, "objet": "inconnu", "niveau": "validé", "groupe": "g3"}], "objets_sans_photo": ["o2"], "photos_sans_objet": []}), encoding="utf-8")
 
     def args(**kw):

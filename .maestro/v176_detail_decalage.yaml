@@ -25,10 +25,21 @@ name: "v176a Detail croix de decalage"
 - copyTextFrom: { id: "session_objet_decalage_valeur" }
 - evalScript: ${output.n0 = parseFloat(maestro.copiedText.split('N ')[1].replace(',', '.')); output.e0 = parseFloat(maestro.copiedText.split('E ')[1].replace(',', '.'))}
 - tapOn: { id: "session_objet_haut" }
+# 08/12 : le bandeau « Relevé déplacé · Annuler » réduit le panneau ; choisir le pas pendant qu'il est visible, puis redéfiler.
+- tapOn: { id: "session_objet_pas_50" }
+- repeat:
+    while: { notVisible: { id: "session_objet_bas" } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 800 }
 - copyTextFrom: { id: "session_objet_decalage_valeur" }
 - assertTrue: ${Math.abs(parseFloat(maestro.copiedText.split('N ')[1].replace(',', '.')) - output.n0 - 0.10) < 0.006}
-- tapOn: { id: "session_objet_pas_50" }
 - tapOn: { id: "session_objet_droite" }
+- repeat:
+    while: { notVisible: { id: "session_objet_bas" } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 800 }
 - copyTextFrom: { id: "session_objet_decalage_valeur" }
 - assertTrue: ${Math.abs(parseFloat(maestro.copiedText.split('E ')[1].replace(',', '.')) - output.e0 - 0.50) < 0.006}
 - assertNotVisible: "N \\+0.1"

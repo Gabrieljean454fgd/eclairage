@@ -1,0 +1,53 @@
+{
+  "_doc": "Correspondance catalogue LumiSite -> blocs du gabarit AutoCAD (acad cartouche2.dwt). par_code : bloc du gabarit à utiliser pour un code LumiSite. autre_par_note : pour LS_AUTRE_A_CLASSER, mot trouvé dans la note -> bloc. nouveaux/sigles : blocs absents du gabarit, créés à la volée (cercle + sigle).",
+  "par_code": {
+    "LS_ELEC_TABLEAU_GENERAL": "tgbt",
+    "LS_ELEC_TABLEAU_DIVISIONNAIRE": "tableau divisionaire",
+    "LS_ELEC_PRISE_2P_T_16A": "prise électrique",
+    "LS_ELEC_INTERRUPTEUR_SIMPLE": "interrupteur",
+    "LS_ELEC_BOITE_DERIVATION": "boîte de dérivation",
+    "LS_ECLAIRAGE_POINT_LUMINEUX": "lampe",
+    "LS_ECLAIRAGE_PROJO_LED_FACADE": "projecteur",
+    "LS_ECLAIRAGE_LINEAIRE_LED": "lineaire fluo",
+    "LS_ECLAIRAGE_HUBLOT": "hublot ecl",
+    "LS_ECLAIRAGE_DOWNLIGHT": "spot",
+    "LS_SECOURS_BAES": "bloc secour",
+    "LS_INCENDIE_EXTINCTEUR": "extincteur",
+    "LS_INCENDIE_DECLENCHEUR_MANUEL": "Déclencheur Manuel",
+    "LS_ECLAIRAGE_SUSPENSION": "suspension",
+    "LS_ECLAIRAGE_SPOT_SOL": "encastre sol",
+    "LS_ECLAIRAGE_SPOT_SURFACE": "spot",
+    "LS_CAMERA_DOME": "Camera",
+    "LS_CAMERA_BULLET": "Camera",
+    "LS_CAMERA_PTZ": "Camera",
+    "LS_CAMERA_THERMIQUE": "Camera",
+    "LS_CAMERA_FISHEYE": "Camera",
+    "LS_ELEC_DETECTEUR_MOUVEMENT": "détecteur",
+    "LS_ECLAIRAGE_APPLIQUE": "applique",
+    "LS_ELEC_PRISE_RJ45": "prise RJ45",
+    "LS_INCENDIE_ALARME_GENERALE": "alarme incendie",
+    "LS_INCENDIE_SIRENE": "sirène"
+  },
+  "autre_par_note": {
+    "radiateur": "chauffage",
+    "chauffage": "chauffage",
+    "capteur": "détecteur",
+    "détecteur": "détecteur",
+    "detecteur": "détecteur",
+    "fil tendu": "fil tendu",
+    "suspension": "suspension",
+    "haut-parleur": "haut-parleur",
+    "caméra": "Camera",
+    "camera": "Camera"
+  },
+  "nouveaux": {},
+  "sigles": {
+    "applique": "AP",
+    "prise RJ45": "RJ",
+    "alarme incendie": "AL",
+    "sirène": "SI",
+    "détecteur": "DT",
+    "fil tendu": "~",
+    "autre à classer": "?"
+  }
+}

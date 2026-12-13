@@ -28,7 +28,7 @@
         "plafonnier spot"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "spot",
       "aliases": [],
       "symbole": "spot_surface",
       "is_block": true
@@ -61,7 +61,7 @@
         "profilé"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "lineaire fluo",
       "aliases": [],
       "symbole": "lineaire",
       "is_block": true
@@ -121,7 +121,7 @@
         "pendant"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "suspension",
       "aliases": [],
       "symbole": "suspension",
       "is_block": true
@@ -135,7 +135,7 @@
         "murale"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "applique",
       "aliases": [],
       "symbole": "applique",
       "is_block": true
@@ -164,7 +164,7 @@
         "sol"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "encastre sol",
       "aliases": [],
       "symbole": "spot_sol",
       "is_block": true
@@ -179,7 +179,7 @@
         "projo"
       ],
       "calque": "LUMI-ECLAIRAGE",
-      "bloc_dwg": null,
+      "bloc_dwg": "projecteur",
       "aliases": [],
       "symbole": "projecteur",
       "is_block": true
@@ -293,6 +293,53 @@
       "is_block": true
     },
     {
+      "code": "LS_ECLAIRAGE_SPOT_RAIL",
+      "label": "Spot sur rail / track LED",
+      "famille": "ECLAIRAGE",
+      "type": "Spot sur rail / track LED",
+      "synonyms": [
+        "rail",
+        "track",
+        "spot rail"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "spot_rail",
+      "is_block": true
+    },
+    {
+      "code": "LS_ECLAIRAGE_MICRO_SPOT",
+      "label": "Micro-spot",
+      "famille": "ECLAIRAGE",
+      "type": "Micro-spot",
+      "synonyms": [
+        "micro spot",
+        "mini spot"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "micro_spot",
+      "is_block": true
+    },
+    {
+      "code": "LS_ECLAIRAGE_SPOT_FIL_TENDU",
+      "label": "Spot sur fil tendu (câble tendu)",
+      "famille": "ECLAIRAGE",
+      "type": "Spot sur fil tendu (câble tendu)",
+      "synonyms": [
+        "fil tendu",
+        "câble tendu",
+        "cable tendu"
+      ],
+      "calque": "LUMI-ECLAIRAGE",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "spot_fil",
+      "is_block": true
+    },
+    {
       "code": "LS_ELEC_PRISE_2P_T_16A",
       "label": "Prise de courant 2P+T 16 A encastrée",
       "famille": "ELEC",
@@ -336,7 +383,7 @@
         "informatique"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": null,
+      "bloc_dwg": "prise RJ45",
       "aliases": [],
       "symbole": "rj45",
       "is_block": true
@@ -415,7 +462,7 @@
         "sous-tableau"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": "tableau divisionnaire",
+      "bloc_dwg": "tableau divisionaire",
       "aliases": [
         "tableau divisionnaire",
         "tableau divisionaire"
@@ -497,7 +544,7 @@
         "commande"
       ],
       "calque": "LUMI-ELEC",
-      "bloc_dwg": null,
+      "bloc_dwg": "détecteur",
       "aliases": [],
       "symbole": "detecteur_mouvement",
       "is_block": true
@@ -520,6 +567,97 @@
       "is_block": true
     },
     {
+      "code": "LS_ELEC_CHAUFFAGE",
+      "label": "Chauffage / radiateur (dont infrarouge)",
+      "famille": "ELEC",
+      "type": "Chauffage / radiateur (dont infrarouge)",
+      "synonyms": [
+        "radiateur",
+        "infrarouge",
+        "convecteur"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": "chauffage",
+      "aliases": [],
+      "symbole": "chauffage",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_INTERRUPTEUR_CLE",
+      "label": "Interrupteur à clé",
+      "famille": "ELEC",
+      "type": "Interrupteur à clé",
+      "synonyms": [
+        "inter clé",
+        "à clé"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "interrupteur_cle",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_BANDEAU_PRISES",
+      "label": "Bandeau de prises (goulotte)",
+      "famille": "ELEC",
+      "type": "Bandeau de prises (goulotte)",
+      "synonyms": [
+        "goulotte prises",
+        "multiprise murale"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "bandeau_prises",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_PRISE_TEL",
+      "label": "Prise téléphonique",
+      "famille": "ELEC",
+      "type": "Prise téléphonique",
+      "synonyms": [
+        "téléphone",
+        "rj11"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "prise_tel",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_ALIM_CHAUFFE_EAU",
+      "label": "Alimentation chauffe-eau / départ dédié",
+      "famille": "ELEC",
+      "type": "Alimentation chauffe-eau / départ dédié",
+      "synonyms": [
+        "chauffe-eau",
+        "cumulus",
+        "départ dédié"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "alim_dediee",
+      "is_block": true
+    },
+    {
+      "code": "LS_ELEC_BOITE_RACCORDEMENT",
+      "label": "Boîte de raccordement",
+      "famille": "ELEC",
+      "type": "Boîte de raccordement",
+      "synonyms": [
+        "raccordement"
+      ],
+      "calque": "LUMI-ELEC",
+      "bloc_dwg": null,
+      "aliases": [],
+      "symbole": "boite_raccord",
+      "is_block": true
+    },
+    {
       "code": "LS_SECOURS_BAES",
       "label": "BAES — bloc autonome d'éclairage de sécurité",
       "famille": "SECOURS",
@@ -529,7 +667,7 @@
         "secours"
       ],
       "calque": "LUMI-SECOURS",
-      "bloc_dwg": "bloc secours",
+      "bloc_dwg": "bloc secour",
       "aliases": [
         "bloc secours",
         "bloc secour",
@@ -974,7 +1112,7 @@
         "alarme générale"
       ],
       "calque": "LUMI-INCENDIE",
-      "bloc_dwg": null,
+      "bloc_dwg": "alarme incendie",
       "aliases": [],
       "symbole": "alarme",
       "is_block": true
@@ -1018,7 +1156,7 @@
         "sirène"
       ],
       "calque": "LUMI-INCENDIE",
-      "bloc_dwg": null,
+      "bloc_dwg": "sirène",
       "aliases": [],
       "symbole": "sirene",
       "is_block": true
@@ -1090,7 +1228,7 @@
         "dôme"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_dome",
       "is_block": true
@@ -1105,7 +1243,7 @@
         "tube"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_bullet",
       "is_block": true
@@ -1120,7 +1258,7 @@
         "motorisée"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_ptz",
       "is_block": true
@@ -1152,7 +1290,7 @@
         "thermique"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_thermique",
       "is_block": true
@@ -1167,7 +1305,7 @@
         "360"
       ],
       "calque": "LUMI-CAMERA",
-      "bloc_dwg": null,
+      "bloc_dwg": "Camera",
       "aliases": [],
       "symbole": "camera_fisheye",
       "is_block": true

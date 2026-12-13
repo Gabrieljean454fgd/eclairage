@@ -257,7 +257,7 @@ object ResumableExport {
                 // Paquet v6: business tags of each photo in a JSON file next to it (EXIF keeps GPS, orientation, date).
                 media.filter { it.first.mediaType.startsWith("image/") }.forEach { (a, _) ->
                     val name = a.file.substringAfterLast('/')
-                    entry("media/$name.json", "derived", "PhotoTags") { out -> out.write(PrettyJson.encodeToString(JsonObject.serializer(), Releves.photoTags(fc, name, a, header, events.filterIsInstance<SurveyEvent>().lastOrNull { e -> e.attachments.any { it.file == a.file } })).toByteArray()); 1 to emptyList() }
+                    entry("media/$name.json", "derived", "PhotoTags") { out -> out.write(PrettyJson.encodeToString(JsonObject.serializer(), Releves.photoTags(fc, name, a, header, events.filterIsInstance<SurveyEvent>().lastOrNull { e -> e.attachments.any { it.file == a.file } }, events.filterIsInstance<SurveyEvent>().lastOrNull { e -> e.attachments.any { it.file == a.file } }?.let { o -> SurveyPositions.rootId(events, o.id) })).toByteArray()); 1 to emptyList() }
                 }
                 audio.forEach { f ->
                     entry("media/" + f.name, "media", "audio/x-wav") { out -> f.inputStream().use { copyBlocks(it, out) { b -> done += b } }; 1 to emptyList() }
@@ -508,13 +508,18 @@ object Releves {
     }
 
     /** Sidecar media/<photo>.json: the photo, its fingerprint and the business tags of its survey feature. */
-    fun photoTags(fc: JsonObject, name: String, a: Attachment, header: SessionHeader, origin: SurveyEvent? = null): JsonObject {
+    fun photoTags(fc: JsonObject, name: String, a: Attachment, header: SessionHeader, origin: SurveyEvent? = null, objetLie: String? = null): JsonObject {
         val feature = (fc["features"] as JsonArray).map { it as JsonObject }.firstOrNull { f ->
             ((f["properties"] as JsonObject)["photos"] as? JsonArray)?.any { (it as JsonObject)["path"]?.jsonPrimitive?.contentOrNull == "media/$name" } == true
         }
         return buildJsonObject {
             put("photo", "media/$name"); put("sha256", a.sha256); put("role", a.role)
             put("session_id", header.id); put("device_id", header.device.id)
+            // Lot A5 : mêmes clés que la trame `image` de l'iPhone.
+            a.startUtcMs?.let { put("heure_utc", java.time.Instant.ofEpochMilli(it).toString()) }
+            a.monotonicNs?.let { put("t_mono_ns", it) }
+            a.capDeg?.let { put("cap_deg", it) }; a.inclinaisonDeg?.let { put("inclinaison_deg", it) }; a.precisionBoussole?.let { put("precision_boussole", it) }
+            (feature?.get("id")?.jsonPrimitive?.contentOrNull ?: objetLie ?: origin?.id)?.let { put("objet_lie", it) }
             put("releve", feature ?: JsonNull)
             // Photo replaced or survey deleted: no final feature, the tags of the journal event that carried it are kept.
             if (feature == null && origin != null) put("releve_journal", LumiJson.encodeToJsonElement(SessionEvent.serializer(), origin))

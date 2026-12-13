@@ -187,6 +187,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (imuCount % 50 == 0L) _state.update { it.copy(imuCount = imuCount) }
     }
     private val gps = GpsRecorder(ctx, { stamps }, ::onGps, ::onGpsStatus)
+    /** 09/12 : sauvegarde continue du micro du maître (voix), segments dans <session>/voix/. */
+    private val voice = app.lumisite.android.capture.VoiceRecorder(java.io.File(repo.sessionDir(sessionId), "voix")) { DiagLog.i("VOIX", it) }
     val ar = ArTracker(ctx, { stamps }, ::onArFrame).also {
         it.onAnchors = { m -> onAnchors(m) }; it.sensorTiltDeg = { sensors.cameraTiltDeg }; it.ceilingHeightM = site.ceilingHeightM
         it.rawPolygonsOn.value = app.lumisite.android.capture.ArDiagnose.rawPolygons(ctx)
@@ -277,6 +279,8 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     fun startCapture(hasLocation: Boolean) {
         if (paused) { paused = false; streamState(listOf("imu", "gps", "arcore"), "RESUMED", "APP_RESUMED") }
         sensors.start()
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) voice.start()
+        else DiagLog.i("VOIX", "voix : permission micro refusée, pas de sauvegarde audio")
         tick.removeCallbacks(gnssTick); tick.post(gnssTick)
         if (hasLocation) gps.start() else onGpsStatus(GpsStatusSample(stamps.now(), "gps", "NO_PERMISSION"))
     }
@@ -295,7 +299,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     private fun stopCapture() {
-        runCatching { sensors.stop() }; runCatching { gps.stop() }; ar.pause()
+        runCatching { sensors.stop() }; runCatching { gps.stop() }; runCatching { voice.stop() }; ar.pause()
         if (activeSegment() != null && simThread == null) checkAfterPause = true
         // Capteurs coupés : le lacet « game » n'est plus garanti continu.
         gyroHeading.invalidate(); frameYaw.clear()
@@ -392,6 +396,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             val (afterInterrupt, prevInterrupt) = consumeSurfaceInterrupt()
             val ref = if (afterInterrupt) prevInterrupt else jumpRef
             jumpRef = pose
+            // Après une interruption, l'ancienne fenêtre ne vaut plus.
+            if (afterInterrupt) jumpWatch.clear()
+            jumpWatch.add(pose.t.monotonicNs, pose.p)?.let {
+                DiagLog.i("POSITION", "Saut suspect (observation seule) : %.2f m en %d ms".format(it.distanceM, it.dtNs / 1_000_000))
+            }
             if (ref != null) {
                 val dt = pose.t.monotonicNs - ref.t.monotonicNs
                 val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
@@ -400,7 +409,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                     return false
                 }
             }
-        } else { jumpRef = null; frameYaw.clear() }
+        } else { jumpRef = null; jumpWatch.clear(); frameYaw.clear() }
         logTracking(state, reason)
         if (pose != null) {
             latestPose = pose
@@ -419,6 +428,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
 
     @Volatile private var checkAfterPause = false
     private var jumpRef: PoseSample? = null
+    private val jumpWatch = app.lumisite.core.compute.JumpWatch()
     private var interruptRef: PoseSample? = null
     @Volatile private var afterSurfaceInterrupt = false
     private val jumpLock = Any()
@@ -827,9 +837,11 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     /** Session > Calibrer > « Valider le point » and Session > Recaler > « Je suis ici : recaler »: one more row, transform solved again. */
-    fun addControlPoint(kind: String, tapped: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null) {
+    fun addControlPoint(kind: String, tapped: ReferencePoint, headingDeg: Double? = null, headingSource: String? = null, headingCorrectionDeg: Double? = null, note: String? = null,
+                        atPhone: Boolean = false) {
+        // [atPhone] (terrain 08/12) : « je suis debout sur ce point » — position du téléphone, sans visée ni cible.
         // 04/12 : cible verrouillée du réseau du site en vue → sa position de référence fait foi, jamais le point touché au doigt.
-        val ref = (if (simThread == null) ar.visibleTarget() else null)?.let { t -> targetNetwork()[t.id]?.takeIf { it.locked } }
+        val ref = (if (simThread == null && !atPhone) ar.visibleTarget() else null)?.let { t -> targetNetwork()[t.id]?.takeIf { it.locked } }
             ?.let { tapped.copy(site = Enu(it.e, it.n), latLon = null, source = "TARGET", uncertaintyM = null) } ?: tapped
         val reloc = kind == "RELOCALIZATION"
         val st = _state.value
@@ -838,9 +850,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         if (reloc && before == null) return fail("Recalage impossible : aucun calibrage actif.")
         // v176c: the AR side of the point is where the reticle hits the floor, not the phone (1 m away on 15/11). Simulated poses
         // (debug/CI, no camera) keep the phone pose.
-        val aimNow = ar.aim.value
+        val aimNow = if (atPhone) null else ar.aim.value
         // 30/11 : cible imprimée visible → le point AR est le centre du QR (centimétrique), et la cible est enregistrée.
-        val target = if (simThread == null) ar.visibleTarget() else null
+        val target = if (simThread == null && !atPhone) ar.visibleTarget() else null
         // Build 259 : un repère visé sur une ESTIMATION (sol supposé 1,4 m sous l'appareil) fausse l'échelle de 15–20 % (retour terrain
         // 24/11 : écart de 3–4,6 m sur 22 × 13 m) → seuls un plan de sol détecté ou une distance mesurée (profondeur, visée au sol) sont admis.
         val floorHit = (aimNow as? app.lumisite.core.compute.AimResult.Hit)?.takeIf { floorAimOk(it.source) }
@@ -881,6 +893,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             aimSession = aimed?.p, aimSource = aimSrc, independentControl = target == null && nextIsControl(kind, active))
         gyroRot?.let { gyroRotation[e.id] = it }
         record(e)
+        if (atPhone) DiagLog.i("POSITION", "point $kind pris à la position du téléphone (sans viser)")
         if (target != null) { axisYaw(target.xAxis)?.let { targetAxisYaw[e.id] = it }; registerTarget(target.id, ref.site) }
         ar.requestAnchor(e.id, aimed ?: pose, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
         resolve(e, before, headingCorrectionDeg, listOfNotNull(note, target?.let { "cible ${it.id}" }, gyroRot?.let { "orientation par gyroscope" }).joinToString(" · ").ifBlank { null })
@@ -1561,12 +1574,14 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val e = SurveyEvent(
             id = Ids.new("srv"), t = stamps.now(), kind = fam.kind, note = noteOut, pose = pose ?: latestPose,
             tracking = st.tracking, estimatedSite = est, positionSource = source, manualSite = manual?.site, lastGps = st.lastGps,
-            payloadSchema = fam.schema, payload = if (triangulated == null) equipment else buildJsonObject {
+            payloadSchema = fam.schema, payload = buildJsonObject {
                 equipment.forEach { (key, value) -> put(key, value) }
-                put("ar_triangulation", buildJsonObject {
+                if (triangulated != null) put("ar_triangulation", buildJsonObject {
                     put("angle_deg", triangulated.angleDeg)
                     put("ray_gap_m", triangulated.rayGapM)
                 })
+                // 09/12 (retour chantier § 7.2) : conditions de la visée, pour le traitement au bureau.
+                viseeOf(pose ?: latestPose, hit?.point?.let { listOf(it.x, it.y, it.z) })?.let { put("visee", it) }
             },
             dxf = fam.dxf,
             poseT = secondSight?.pose?.t,
@@ -1711,7 +1726,13 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Returns the id of the superseding record. [replacePath] drops that attachment from the record (its file stays on disk). */
     fun attach(surveyId: String, file: File, mediaType: String, role: String?, startUtcMs: Long? = null, monotonicNs: Long? = null, replacePath: String? = null): String? {
         val rel = file.relativeTo(repo.sessionDir(sessionId)).invariantSeparatorsPath
-        return editSurvey(surveyId, attach = Attachment(rel, mediaType, sha256(file), role, startUtcMs, monotonicNs), replacePath = replacePath)
+        val photo = mediaType.startsWith("image/")
+        val tilt = if (!photo) null else latestPose?.let { app.lumisite.core.position.Tilt.fromArQuaternion(it.q.toDoubleArray()) } ?: sensors.cameraTiltDeg
+        val cap = if (photo) sensors.cameraHeadingDeg else null
+        return editSurvey(surveyId, attach = Attachment(rel, mediaType, sha256(file), role, startUtcMs ?: if (photo) System.currentTimeMillis() else null,
+            monotonicNs ?: if (photo) AndroidClock.monotonicNs() else null,
+            capDeg = cap?.let { Math.round(it * 10) / 10.0 }, inclinaisonDeg = tilt?.let { Math.round(it * 10) / 10.0 },
+            precisionBoussole = if (cap != null) sensors.headingAccuracy else null), replacePath = replacePath)
     }
 
     fun sessionRelPath(file: File): String = file.relativeTo(repo.sessionDir(sessionId)).invariantSeparatorsPath
@@ -1784,6 +1805,22 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     fun syncEvents() = _state.value.events.filterIsInstance<SyncEvent>()
     fun deviceId() = header.device.id
     fun timeBaseId() = stamps.timeBase.id
+    /** Cap (boussole), inclinaison, précision de boussole, distance visée, hauteur de la caméra et instant de la pose, ou null sans aucune mesure. */
+    private fun viseeOf(pose: PoseSample?, aim: List<Double>?): JsonObject? {
+        val tilt = pose?.let { app.lumisite.core.position.Tilt.fromArQuaternion(it.q.toDoubleArray()) } ?: sensors.cameraTiltDeg
+        val heading = sensors.cameraHeadingDeg
+        val dist = if (pose != null && aim != null && pose.p.size >= 3 && aim.size >= 3)
+            Math.sqrt((0..2).sumOf { (pose.p[it] - aim[it]).let { d -> d * d } }) else null
+        if (tilt == null && heading == null && dist == null) return null
+        return buildJsonObject {
+            heading?.let { put("cap_deg", Math.round(it * 10) / 10.0) }
+            tilt?.let { put("inclinaison_deg", Math.round(it * 10) / 10.0) }
+            sensors.headingAccuracy?.takeIf { heading != null }?.let { put("precision_boussole", it) }
+            dist?.let { put("distance_visee_m", Math.round(it * 1000) / 1000.0) }
+            pose?.let { put("hauteur_camera_m", Math.round(PoseGeometry.height(it) * 1000) / 1000.0); put("pose_t_ns", it.t.monotonicNs) }
+        }
+    }
+
     fun sessionDir() = repo.sessionDir(sessionId)
     fun flush() = journal.flushAll()
 }

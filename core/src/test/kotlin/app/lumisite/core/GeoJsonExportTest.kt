@@ -79,6 +79,27 @@ class GeoJsonExportTest {
         assertEquals(listOf(1, 2, 3), lines.map { it["properties"]!!.jsonObject["rev"]!!.jsonPrimitive.int })
     }
 
+    @Test fun movedArObjectKeepsItsArCaptureAndAimConditions() {
+        val ar = SurveyEvent(
+            id = "a", t = Fixtures.stamp(1), kind = "spot", tracking = TrackingState.TRACKING, positionSource = "AR_PLANE",
+            estimatedSite = Enu(4.0, 5.0, 0.0), payloadSchema = "lumisite-equipment/1",
+            payload = buildJsonObject {
+                put("catalog_version", "x")
+                put("visee", buildJsonObject { put("cap_deg", 115.5); put("inclinaison_deg", -42.0); put("distance_visee_m", 2.4); put("precision_boussole", 2) })
+            },
+        )
+        val moved = ar.copy(id = "a2", t = Fixtures.stamp(2), positionSource = "MANUAL_EDIT", estimatedSite = null, manualSite = Enu(6.0, 5.0, 0.0), payload = buildJsonObject { put("catalog_version", "x") }, supersedes = "a")
+        val lines = GeoJsonFeatures.lines(listOf(ar, moved), ltp, "dev-1", "sess-1")
+        val first = lines[0]["properties"]!!.jsonObject; val last = lines[1]["properties"]!!.jsonObject
+        assertEquals(null, first["capture_ar"], "première version : pas de doublon")
+        assertEquals(115.5, first["cap_deg"]!!.jsonPrimitive.double); assertEquals(-42.0, first["inclinaison_deg"]!!.jsonPrimitive.double)
+        assertEquals(2.4, first["visee"]!!.jsonObject["distance_visee_m"]!!.jsonPrimitive.double)
+        assertEquals(6.0, last["local"]!!.jsonObject["x"]!!.jsonPrimitive.double, "position finale = correction manuelle")
+        val cap = last["capture_ar"]!!.jsonObject
+        assertEquals("AR_PLANE", cap["position_source"]!!.jsonPrimitive.content)
+        assertEquals(4.0, cap["local"]!!.jsonObject["x"]!!.jsonPrimitive.double, "la capture AR d'origine reste exportée")
+    }
+
     @Test fun sessionFromBeforeLot6ResumedKeepsAllObjectsInExport() {
         val sessDir = tmp()
         SessionJournal(sessDir, Fixtures.header).use { j ->

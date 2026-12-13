@@ -95,7 +95,25 @@ class Repository(private val ctx: Context) {
      * doigt à chaque nouvelle session. Au premier appel sur un site sans réseau, il est repris de la session la plus récente qui a
      * calé des cibles (son `cibles.json`) : le calage d'une visite sert aux suivantes.
      */
+    /**
+     * Réseau du site, rechargé et amélioré tout seul (08/12, « je ne veux pas avoir à recharger le JSON ») : tant qu'une cible
+     * n'est pas verrouillée, il est recalculé à partir des mesures AR des sessions du site.
+     */
     fun siteTargets(site: Site): TargetNetwork {
+        val stored = storedSiteTargets(site)
+        if (stored.targets.isEmpty() || stored.targets.all { it.locked }) return stored
+        return runCatching {
+            val past = sessions(site.id).sortedBy { it.createdUtcMs }.map { h ->
+                app.lumisite.core.journal.Ndjson.readAll(app.lumisite.core.journal.Segments.files(sessionDir(h.id), Streams.EVENTS), app.lumisite.core.model.SessionEvent.serializer())
+            }.map { it.items }
+            val r = app.lumisite.core.position.TargetAdjust.adjust(stored, past, System.currentTimeMillis()) ?: return stored
+            saveSiteTargets(site, r.network)
+            DiagLog.i("CIBLE", "Réseau de cibles calculé automatiquement : ${r.locked.size} cible(s) verrouillée(s), cohérence ${(r.rmsM * 100).toInt()} cm")
+            r.network
+        }.getOrElse { DiagLog.e("CIBLE", "Calcul automatique du réseau de cibles impossible", it); stored }
+    }
+
+    private fun storedSiteTargets(site: Site): TargetNetwork {
         val siteId = site.id
         val f = siteTargetsFile(siteId)
         if (f.isFile) {

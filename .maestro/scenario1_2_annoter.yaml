@@ -9,7 +9,7 @@ name: "Scénario 1.2 — Session, Annoter"
 - tapOn: { id: "session_carte", point: "40%,45%" }
 - tapOn: { id: "session_carte", point: "57%,45%" }
 - tapOn: { id: "session_carte", point: "50%,70%" }
-- assertVisible: ".*3 sommets. Touchez à nouveau le dernier sommet.*"
+- assertVisible: ".*3 sommets.*à nouveau le dernier sommet.*"
 - tapOn: { id: "session_carte", point: "50%,70%" }   # étape 2 : toucher à nouveau le dernier sommet ferme le polygone
 - assertVisible: ".*0 sommet.*"
 - tapOn: { id: "session_annoter" }

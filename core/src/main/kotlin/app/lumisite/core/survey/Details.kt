@@ -6,7 +6,11 @@ import kotlinx.serialization.json.buildJsonObject
 
 /** Optional equipment details (fiche F § 6). Empty fields stay absent (power absent = null, never 0). No size/mirror field. */
 object Details {
-    val FIELDS = listOf("sous_type", "technologie", "culot", "puissance_W", "temp_couleur_K", "ref_etiquette", "etat", "status")
+    val FIELDS = listOf("sous_type", "technologie", "culot", "puissance_W", "temp_couleur_K", "ref_etiquette", "etat", "status",
+        // Contrat commun Android / Apple (retour chantier 07/12) : facultatifs, mêmes clés écrites par l'iPad.
+        "niveau", "piece", "quantite")
+    /** Valeurs proposées pour « etat » (liste ouverte : le texte libre reste accepté). */
+    val ETATS = listOf("en service", "éteint", "hors service")
     val STATUS = listOf("existant", "projeté", "à déposer", "en défaut")
     val ANNOTATIONS = listOf("Passage de câble", "Câble à nu", "En default", "Capteur", "Cablette de terre", "Niveau", "Texte")
     private val SPOT_SUBTYPES = listOf("PAR20", "MR16 dichroïque", "GU10 LED", "LED basique", "autre")
@@ -32,6 +36,7 @@ object Details {
                 if (it == null || it !in CCT_RANGE) "Température de couleur invalide (1000 à 10000 K)" else null
             }
             "status" -> if (v in STATUS) null else "Statut inconnu"
+            "quantite" -> if (v.toIntOrNull()?.let { it >= 1 } == true) null else "Quantité invalide (entier, 1 ou plus)"
             else -> null
         }
     }
@@ -41,7 +46,11 @@ object Details {
         values.forEach { (k, v) -> validate(k, v)?.let { throw IllegalArgumentException(it) } }
         val o = buildJsonObject {
             values.filterValues { it.isNotBlank() }.filterKeys { it in FIELDS }.forEach { (k, v) ->
-                put(k, if (k == "puissance_W" || k == "temp_couleur_K") JsonPrimitive(v.trim().replace(',', '.').toDouble()) else JsonPrimitive(v.trim()))
+                put(k, when (k) {
+                    "puissance_W", "temp_couleur_K" -> JsonPrimitive(v.trim().replace(',', '.').toDouble())
+                    "quantite" -> JsonPrimitive(v.trim().toInt())
+                    else -> JsonPrimitive(v.trim())
+                })
             }
         }
         return o.takeIf { it.isNotEmpty() }

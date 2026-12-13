@@ -61,7 +61,7 @@ object GeoJsonFeatures {
     fun feature(
         s: SurveyEvent, site: Enu?, ltp: LocalTangentPlane, featureId: String, rev: Int,
         deviceId: String, sessionId: String, operator: String? = null,
-        sync: AudioOffset? = null,
+        sync: AudioOffset? = null, captureAr: JsonObject? = null,
     ): JsonObject {
         val op = when { s.deleted == true -> "delete"; s.supersedes != null -> "update"; else -> "create" }
         val payload = s.payload
@@ -101,6 +101,12 @@ object GeoJsonFeatures {
                 put("event_id", s.id)
                 s.note?.let { put("note", it) }
                 payload?.get("details")?.let { put("details", it) }
+                (payload?.get("visee") as? JsonObject)?.let { v ->
+                    // Retour chantier 09/12 : cap et inclinaison portent les mêmes noms que ceux de l'iPhone ; le reste reste groupé.
+                    v["cap_deg"]?.let { put("cap_deg", it) }; v["inclinaison_deg"]?.let { put("inclinaison_deg", it) }
+                    put("visee", v)
+                }
+                captureAr?.let { put("capture_ar", it) }
                 s.supersedes?.let { put("supersedes", it) }
                 val photos = s.attachments.filter { it.mediaType.startsWith("image/") }
                 if (photos.isNotEmpty()) put("photos", buildJsonArray { photos.forEach { a -> add(buildJsonObject {
@@ -132,7 +138,7 @@ object GeoJsonFeatures {
     fun lines(events: List<SessionEvent>, ltp: LocalTangentPlane, deviceId: String, sessionId: String, sync: AudioOffset? = null): List<JsonObject> {
         val timeline = TrajectoryCorrector.timeline(events)
         val zones = Zones.current(events)
-        val root = HashMap<String, String>(); val rev = HashMap<String, Int>()
+        val root = HashMap<String, String>(); val rev = HashMap<String, Int>(); val firstAr = HashMap<String, SurveyEvent>()
         return events.mapNotNull { e ->
             val (eid, sup) = when (e) { is SurveyEvent -> e.id to e.supersedes; is ShapeEvent -> e.id to e.supersedes; is ZoneEvent -> e.id to e.supersedes; else -> return@mapNotNull null }
             val id = sup?.let { root[it] ?: it } ?: eid
@@ -140,7 +146,16 @@ object GeoJsonFeatures {
             val n = (rev[id] ?: 0) + 1; rev[id] = n
             when (e) {
                 is SurveyEvent -> SurveyPositions.resolve(e, timeline).site.let { site ->
-                    val f = feature(e, site, ltp, id, n, deviceId, sessionId, sync = sync)
+                    // Première saisie faite par la réalité augmentée : sa position reste exportée à côté de la position finale (corrections manuelles comprises).
+                    if (e.supersedes == null && e.positionSource.startsWith("AR")) firstAr[id] = e
+                    val capture = if (e.supersedes != null) firstAr[id]?.takeIf { it !== e }?.let { o ->
+                        SurveyPositions.resolve(o, timeline).site?.let { cs -> buildJsonObject {
+                            put("event_id", o.id); put("position_source", o.positionSource)
+                            put("captured_utc", Instant.ofEpochMilli(o.t.utcEpochMs).toString())
+                            put("local", buildJsonObject { put("frame_id", FRAME_ID); put("x", r(cs.e, 3)); put("y", r(cs.n, 3)); put("z", r(cs.u, 3)) })
+                        } }
+                    } else null
+                    val f = feature(e, site, ltp, id, n, deviceId, sessionId, sync = sync, captureAr = capture)
                     site?.let { Zones.zoneOf(it, zones) }?.let { z -> withProperty(f, "zone_id", z.id) } ?: f
                 }
                 is ShapeEvent -> shape(e, ltp, id, n, deviceId, sessionId, e.parentZoneId?.let { root[it] ?: it })

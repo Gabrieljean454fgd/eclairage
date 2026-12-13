@@ -56,6 +56,19 @@ class ShapesDetailsTest {
         assertNull(Details.build(mapOf("puissance_W" to "")))
     }
 
+    @Test fun levelRoomAndQuantityAreOptionalCommonFields() {
+        val d = Details.build(mapOf("niveau" to " N-1 ", "piece" to "Salle A", "quantite" to "13", "etat" to "éteint"))!!
+        assertEquals("N-1", d["niveau"]!!.jsonPrimitive.content)
+        assertEquals("Salle A", d["piece"]!!.jsonPrimitive.content)
+        assertEquals(13, d["quantite"]!!.jsonPrimitive.content.toInt()) // un entier JSON, pas une chaîne
+        assertEquals("éteint", d["etat"]!!.jsonPrimitive.content)
+        assertNull(Details.build(mapOf("niveau" to "", "quantite" to " ")))
+        assertNotNull(Details.validate("quantite", "0"))
+        assertNotNull(Details.validate("quantite", "2,5"))
+        assertNull(Details.validate("quantite", "1"))
+        assertFailsWith<IllegalArgumentException> { Details.build(mapOf("quantite" to "0")) }
+    }
+
     @Test fun editChainUndoAndGeometryHelpers() {
         val a = ShapeEvent("a", Fixtures.stamp(1), "shape", "rectangle", listOf(Enu(0.0, 0.0, 0.0), Enu(4.0, 2.0, 0.0)), label = "local TGBT")
         val moved = Shapes.translate(a, 1.0, 0.0).copy(id = "a2", supersedes = "a")

@@ -137,6 +137,8 @@ final class ParcoursTests: LumiUITestCase {
         tap("nouveau_site_tracer_le_rectangle")
         tap("nouveau_site_creer"); pause(10)
         shot("visite_fond_osm")
+        tapContaining("Grille"); pause(2); shot("visite_fond_grille")
+        tapContaining("OSM"); pause(6); shot("visite_fond_osm_retour")
 
         tap("session_synchro"); pause(1); shot("onglet_synchro")
         tap("session_calibrer"); pause(1); shot("onglet_calibrer_indisponible")

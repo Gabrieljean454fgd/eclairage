@@ -34,6 +34,7 @@ struct PlanView: View {
     @State private var viewSize: CGSize = .zero
     @State private var image: UIImage?
     @State private var fitted: String?
+    @ObservedObject private var tiles = OSMTiles.shared
 
     private var effMpp: Double { store.plan?.metresPerPixel ?? 0.01 }
 
@@ -51,10 +52,13 @@ struct PlanView: View {
             let w = Double(p.widthPx) * effMpp, h = Double(p.heightPx) * effMpp
             scale = CGFloat(min(Double(viewSize.width) / w, Double(viewSize.height) / h) * 0.95)
             cx = w / 2; cy = h / 2
+        } else if store.showOSM {
+            // Carte OSM : environ 110 m de large autour de l'origine du site (échelle ≈ 20 m sur la barre d'échelle).
+            scale = viewSize.width / 110; cx = 0; cy = 0
         } else {
             scale = 30; cx = 5; cy = 5
         }
-        fitted = store.planId ?? "grille"
+        fitted = store.planId ?? (store.showOSM ? "osm" : "grille")
     }
 
     private func nearestObject(to p: CGPoint) -> SurveyEvent? {
@@ -142,9 +146,12 @@ struct PlanView: View {
             .onAppear { viewSize = geo.size; image = store.plan.flatMap { store.planImage($0) }; fit() }
             .onChange(of: geo.size) { s in viewSize = s; if fitted == nil { fit() } }
             .onChange(of: store.planId) { _ in image = store.plan.flatMap { store.planImage($0) }; fit() }
+            .onChange(of: store.showOSM) { _ in fit() }
             .onChange(of: store.plan?.metresPerPixel) { _ in fit() }
         }
         .clipped()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("plan_vue")
     }
 
     private func controlButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -161,6 +168,11 @@ struct PlanView: View {
             let w = Double(plan.widthPx) * effMpp, h = Double(plan.heightPx) * effMpp
             let a = toScreen(0, h), b = toScreen(w, 0)
             ctx.draw(Image(uiImage: img), in: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+        } else if store.showOSM, let frame = store.osmFrame {
+            _ = tiles.tick
+            tiles.draw(&ctx, size: size, frame: frame, scale: Double(scale), toWorld: { toWorld($0) }, toScreen: { toScreen($0, $1) })
+            ctx.draw(Text("© OpenStreetMap contributors").font(.system(size: 10)).foregroundColor(.black),
+                     at: CGPoint(x: size.width - 80, y: size.height - 10))
         } else {
             drawGrid(&ctx, size)
         }

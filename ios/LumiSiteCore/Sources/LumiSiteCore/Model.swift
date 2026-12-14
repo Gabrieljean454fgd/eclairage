@@ -29,6 +29,15 @@ public struct CrsInfo: Codable {
     }
 }
 
+/// Rectangle géographique (mêmes noms de champs que `BBox` du cœur Android).
+public struct BBox: Codable, Equatable {
+    public var south: Double
+    public var west: Double
+    public var north: Double
+    public var east: Double
+    public init(south: Double, west: Double, north: Double, east: Double) { self.south = south; self.west = west; self.north = north; self.east = east }
+}
+
 public struct Site: Codable {
     public var id: String
     public var name: String
@@ -36,9 +45,14 @@ public struct Site: Codable {
     public var originSource: String
     public var createdUtcMs: Int64
     public var crs: [CrsInfo]
-    public init(id: String, name: String, origin: LatLon, originSource: String, createdUtcMs: Int64, crs: [CrsInfo] = []) {
+    /// Rectangle du site choisi sur la carte (facultatif ; `rects` = les rectangles tracés, `bbox` = leur enveloppe), comme Android.
+    public var bbox: BBox?
+    public var rects: [BBox]?
+    public init(id: String, name: String, origin: LatLon, originSource: String, createdUtcMs: Int64, crs: [CrsInfo] = [],
+                bbox: BBox? = nil, rects: [BBox]? = nil) {
         self.id = id; self.name = name; self.origin = origin
         self.originSource = originSource; self.createdUtcMs = createdUtcMs; self.crs = crs
+        self.bbox = bbox; self.rects = rects
     }
 }
 

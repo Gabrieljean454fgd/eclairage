@@ -29,6 +29,9 @@ class IosVisitFolderTest {
         assertEquals(dir.name, data.header.id)
         val site = LumiJson.decodeFromString(Site.serializer(), File(dir, "site.json").readText())
         assertEquals(data.header.siteId, site.id)
+        // Rectangle du site tracé sur la carte Apple : relu comme celui d'Android.
+        assertEquals(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007), site.bbox)
+        assertEquals(listOf(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007)), site.rects)
 
         val positions = SurveyPositions.resolveAll(data.events).map { it.site }
         assertEquals(listOf<Enu?>(Enu(1.0, 2.0), Enu(7.5, -8.25), Enu(9.0, 9.0)), positions)

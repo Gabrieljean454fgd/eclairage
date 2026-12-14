@@ -4,33 +4,86 @@ import SwiftUI
 struct LumiSiteCapteurApp: App {
     @StateObject private var engine = CaptureEngine()
     @StateObject private var releve = ReleveStore()
+    @StateObject private var theme = ThemeModel()
+    @StateObject private var nav = AppNav()
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(engine).environmentObject(engine.nearby).environmentObject(releve)
+                .environmentObject(theme).environmentObject(nav)
         }
     }
 }
 
-/// Deux onglets : « Relevé » (saisie : catalogue, plan, fiche objet, compteurs, partage) et « Capteur » (captation esclave, inchangée).
+/// Écrans de l'accueil (même structure qu'Android : Accueil, Nouveau relevé, Réglages, Sync) ; la visite ouverte les remplace.
+enum Screen { case accueil, nouveauSite, reglages, synchro }
+
+@MainActor
+final class AppNav: ObservableObject {
+    @Published var screen: Screen = .accueil
+    /// Écran Capteur complet (captation, ARKit, LiDAR, journal, visites enregistrées) : fenêtre ouverte depuis Sync et Réglages.
+    @Published var showCapteur = false
+}
+
+/// Racine : barre du haut avec le bouton de thème, puis l'écran courant. Plus d'onglets : l'écran Capteur vit sous « Sync », comme Android.
 struct RootView: View {
     @EnvironmentObject var engine: CaptureEngine
     @EnvironmentObject var sync: NearbySlave
     @EnvironmentObject var releve: ReleveStore
+    @EnvironmentObject var nav: AppNav
 
     var body: some View {
-        TabView {
-            ReleveView()
-                .tabItem { Label("Relevé", systemImage: "doc.text") }
-            ContentView()
-                .tabItem { Label("Capteur", systemImage: "dot.radiowaves.left.and.right") }
+        ThemedRoot {
+            VStack(spacing: 0) {
+                HStack {
+                    if let v = releve.visit {
+                        Text("\(v.header.name) · \(releve.siteTitle)").font(.footnote).lineLimit(1).padding(.leading, 12)
+                            .accessibilityIdentifier("visite_titre")
+                    }
+                    Spacer()
+                    ThemeToggle()
+                }
+                .frame(height: 44)
+                Group {
+                    if releve.visit != nil {
+                        VisitShell()
+                    } else {
+                        switch nav.screen {
+                        case .accueil: AccueilView()
+                        case .nouveauSite: NouveauSiteView()
+                        case .reglages: ReglagesView()
+                        case .synchro: SyncScreen()
+                        }
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) { MessageBanner().padding(.bottom, releve.visit != nil ? 72 : 0) }
+            .sheet(isPresented: $nav.showCapteur) { CapteurSheet() }
+            .sheet(isPresented: Binding(get: { releve.shareURL != nil }, set: { if !$0 { releve.shareURL = nil } })) {
+                if let u = releve.shareURL { ActivityView(items: [u]) }
+            }
         }
         .onAppear {
             // Les images du mode mesure portent l'objet sélectionné dans le relevé (objet_lie).
             releve.onSelectionChanged = { [weak engine] id in engine?.linkImages(toObject: id) }
-            // La synchro (Nearby) démarre dès l'ouverture de l'application, quel que soit l'onglet affiché.
             engine.refreshSessions()
+            // La synchro (Nearby) démarre dès l'ouverture de l'application (rôle esclave), sauf en parcours de test.
             if !sync.active && !UITestMode.on { sync.start() }
+        }
+    }
+}
+
+/// Écran Capteur existant, présenté en fenêtre avec un bouton de fermeture.
+struct CapteurSheet: View {
+    @EnvironmentObject var nav: AppNav
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("← Retour") { nav.showCapteur = false }.buttonStyle(.bordered).accessibilityIdentifier("capteur_retour")
+                Spacer()
+            }
+            .padding(8)
+            ContentView()
         }
     }
 }

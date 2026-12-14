@@ -64,18 +64,111 @@ class LumiUITestCase: XCTestCase {
     func pause(_ s: TimeInterval = 1) { Thread.sleep(forTimeInterval: s) }
 }
 
+extension LumiUITestCase {
+    func dismissKeyboard() {
+        guard app.keyboards.count > 0 else { return }
+        for k in ["Return", "return", "Done", "done", "Terminé", "Search", "Rechercher"] {
+            let b = app.keyboards.buttons[k]
+            if b.exists { b.tap(); pause(0.5); return }
+        }
+        app.swipeDown(); pause(0.5)
+    }
+
+    /// Bouton dont le libellé contient le texte (sans tenir compte de la casse).
+    @discardableResult
+    func tapContaining(_ text: String, timeout: TimeInterval = 8) -> Bool {
+        let b = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+        guard b.waitForExistence(timeout: timeout) else { XCTFail("Bouton introuvable : \(text)"); return false }
+        b.tap(); return true
+    }
+
+    func dismissSheet() {
+        for label in ["Close", "Fermer"] {
+            let b = app.buttons[label].firstMatch
+            if b.exists { b.tap(); pause(1); return }
+        }
+        app.swipeDown(); pause(1)
+    }
+
+    func planPoint(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        find("plan_vue").coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+}
+
+/// Parcours du relevé Apple 0.5.0 : mêmes étapes que les parcours Maestro d'Android (accueil, thèmes, site, carte, plan, pose, export).
 final class ParcoursTests: LumiUITestCase {
-    /// État de l'appli 0.4.0 telle qu'elle est : onglets, création d'une visite, plan, onglet Capteur.
-    func testParcoursActuel() {
+    func testAccueilThemesReglagesSync() {
         pause(2)
-        shot("demarrage")
-        tap("Capteur"); pause(1); shot("onglet_capteur")
-        tap("Relevé"); pause(1)
-        type("Nom du site", "Église de test")
-        shot("saisie_site")
-        tap("Créer la visite"); pause(2)
-        shot("visite_ouverte")
-        tap("Importer un plan…"); pause(2)
-        shot("plan_importe_echelle_non_reglee")
+        shot("accueil_jour")
+        tap("theme_iconbutton"); pause(1); shot("accueil_nuit")
+        tap("theme_iconbutton"); pause(1); shot("accueil_nuit_rouge")
+        tap("theme_iconbutton"); pause(1)
+        tap("accueil_reglages"); pause(1); shot("reglages")
+        tap("reglages_retour")
+        tap("accueil_synchro"); pause(1); shot("synchro_depuis_accueil")
+        tap("synchro_retour"); pause(1)
+        shot("accueil_retour")
+    }
+
+    func testSiteCartePlanPoseExport() {
+        tap("accueil_nouveau_releve"); pause(1)
+        shot("nouveau_site_vide")
+        type("nouveau_site_latitude_wgs84", "43.6045")
+        dismissKeyboard()
+        type("nouveau_site_longitude", "1.444")
+        dismissKeyboard()
+        tap("nouveau_site_utiliser_ces_coordonnees"); pause(5)
+        shot("site_origine_carte")
+        let nom = find("nouveau_site_nom_du_site")
+        if (nom.value as? String ?? "").contains("Nom du site") || (nom.value as? String ?? "").isEmpty { type("nouveau_site_nom_du_site", "Site de test"); dismissKeyboard() }
+        shot("site_nom_ville")
+        tap("nouveau_site_autour_de_l_origine"); pause(2)
+        shot("site_rectangle_autour_origine")
+        tap("nouveau_site_tracer_le_rectangle"); pause(1)
+        let carte = find("nouveau_site_carte")
+        carte.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.2, thenDragTo: carte.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.55)))
+        pause(1); shot("site_rectangle_deplace")
+        tap("nouveau_site_tracer_le_rectangle")
+        tap("nouveau_site_creer"); pause(5)
+        shot("visite_fond_osm")
+
+        tap("session_synchro"); pause(1); shot("onglet_synchro")
+        tap("session_calibrer"); pause(1); shot("onglet_calibrer_indisponible")
+        tap("session_recaler"); pause(1); shot("onglet_recaler_indisponible")
+        tap("session_releve"); pause(1)
+        tap("plan_importer"); pause(3)
+        shot("plan_importe_echelle_bloquee")
+        planPoint(0.4, 0.6).tap(); pause(1)
+        shot("pose_bloquee_message")
+        tap("plan_regler_echelle"); pause(1)
+        planPoint(0.15, 0.7).tap(); pause(0.5)
+        planPoint(0.85, 0.7).tap(); pause(1)
+        shot("echelle_deux_points")
+        type("plan_distance", "10"); dismissKeyboard()
+        tap("plan_echelle_valider"); pause(2)
+        shot("plan_echelle_reglee")
+
+        let recherche = app.textFields["Rechercher une famille ou un type"].firstMatch
+        if recherche.waitForExistence(timeout: 5) { recherche.tap(); recherche.typeText("downlight"); dismissKeyboard() } else { XCTFail("Recherche du catalogue introuvable") }
+        pause(1); shot("catalogue_recherche")
+        tapContaining("downlight")
+        planPoint(0.4, 0.4).tap(); pause(1)
+        shot("point_touche")
+        tapContaining("Enregistrer le relevé"); pause(1)
+        shot("objet_pose_et_selectionne")
+        planPoint(0.9, 0.9).tap(); pause(1)
+
+        tap("session_annoter"); pause(1); shot("onglet_annoter")
+        tap("theme_iconbutton"); pause(1); shot("visite_nuit")
+        tap("theme_iconbutton"); pause(1); shot("visite_nuit_rouge")
+        tap("theme_iconbutton"); pause(1)
+        tap("session_export"); pause(1); shot("onglet_export")
+        tap("export_visite"); pause(4); shot("export_feuille_de_partage")
+        dismissSheet(); shot("export_apres_partage")
+        tap("session_terminer_la_session"); pause(2)
+        shot("accueil_avec_releve")
+        tap("accueil_site_exporter"); pause(4); shot("accueil_export_feuille")
+        dismissSheet()
+        shot("accueil_export_fin")
     }
 }

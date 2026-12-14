@@ -50,6 +50,8 @@ final class ReleveStore: ObservableObject {
     @Published private(set) var counts: [LevelCount] = []
     @Published private(set) var plans: [PlanRef] = []
     @Published var planId: String?
+    /// Fond OpenStreetMap (sans plan) : disponible quand le site a une origine géographique.
+    @Published var showOSM = false
     @Published private(set) var selectedId: String?
     /// Point touché sur le plan (mètres du repère du plan, ou de la grille sans plan).
     @Published var picked: Enu?
@@ -58,6 +60,8 @@ final class ReleveStore: ObservableObject {
     /// Identifiant de la dernière suppression : « Annuler » la rétablit.
     @Published private(set) var undoDeleteId: String?
     @Published var shareURL: URL?
+    /// Dernier zip exporté (le bouton « Partager le dernier export » le rouvre sans refaire le zip).
+    @Published private(set) var lastExport: URL?
     @Published var busy = false
     @Published private(set) var recents: [String] = []
     @Published private(set) var pins: Set<String> = []
@@ -128,11 +132,12 @@ final class ReleveStore: ObservableObject {
         Device(id: deviceId, model: UIDevice.current.model, osVersion: UIDevice.current.systemVersion, appVersion: AppVersion.text)
     }
 
-    /// Crée une visite. `origin` = position de l'appareil si elle est connue (sinon 0, 0 et source « UNKNOWN »).
-    func createVisit(siteName: String, visitName: String, origin: LatLon?) {
+    /// Crée une visite. `origin` = origine géographique du site (sinon 0, 0 et source « UNKNOWN » : pas de carte, positions en mètres).
+    func createVisit(siteName: String, visitName: String, origin: LatLon?, originSource: String = "DEVICE_GNSS", zone: BBox? = nil) {
         let s = siteName.trimmingCharacters(in: .whitespacesAndNewlines)
         let site = Site(id: Ids.new("site"), name: s.isEmpty ? "Site" : s, origin: origin ?? LatLon(lat: 0, lon: 0),
-                        originSource: origin == nil ? "UNKNOWN" : "DEVICE_GNSS", createdUtcMs: Clock.utcMs())
+                        originSource: origin == nil ? "UNKNOWN" : originSource, createdUtcMs: Clock.utcMs(),
+                        bbox: zone, rects: zone.map { [$0] })
         let v = visitName.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let f = try VisitFolder(parent: Self.rootDir, site: site, name: v.isEmpty ? "Visite" : v, device: device)
@@ -151,6 +156,7 @@ final class ReleveStore: ObservableObject {
         draft = Draft()
         refresh()
         planId = plans.first?.id
+        showOSM = planId == nil && osmFrame != nil
         if let p = plans.first(where: { $0.id == planId }) { draft.values["niveau"] = p.name }
         onSelectionChanged?(nil)
     }
@@ -177,6 +183,7 @@ final class ReleveStore: ObservableObject {
     // MARK: - Pose et fiche
 
     var selected: SurveyEvent? { current.first { $0.id == selectedId } }
+    var siteTitle: String { visit?.site.name ?? "" }
 
     func select(_ id: String?) {
         selectedId = id
@@ -311,8 +318,17 @@ final class ReleveStore: ObservableObject {
         return UIImage(contentsOfFile: v.url.appendingPathComponent(p.file).path)
     }
 
+    /// Repère géographique du site (nil quand la visite n'a pas d'origine connue : pas de carte).
+    var osmFrame: GeoFrame? {
+        guard let o = visit?.site.origin, !(o.lat == 0 && o.lon == 0) else { return nil }
+        return GeoFrame(o)
+    }
+
+    func showOSMBase() { planId = nil; picked = nil; showOSM = true }
+
     func showPlan(_ id: String?) {
         planId = id
+        showOSM = false
         picked = nil
         // Le plan d'un niveau propose son nom comme niveau de la saisie.
         if let p = plans.first(where: { $0.id == id }) { draft.values["niveau"] = p.name }
@@ -328,14 +344,29 @@ final class ReleveStore: ObservableObject {
         refresh()
     }
 
-    // MARK: - Partage
+    // MARK: - Export (zip de la visite)
 
-    /// Scelle puis compresse le dossier de visite (le journal est en ajout seul : on re-scelle avant chaque partage).
+    /// Visite en cours d'export (accueil : la ligne correspondante affiche « Export… »).
+    @Published private(set) var exportingId: URL?
+    /// Dernier export prêt : « Visite … : 3,2 Mo » (affiché dans l'onglet Export et à l'accueil).
+    @Published var exportInfo: String?
+
+    /// Scelle puis compresse le dossier de visite (le journal est en ajout seul : on re-scelle avant chaque export).
+    /// Fonctionne pour la visite ouverte comme pour une visite de la liste d'accueil.
+    func export(_ v: ReleveVisit) { exportFolder(at: v.url, name: v.name, open: nil) }
+
+    /// Export de la visite ouverte (onglet Export).
     func prepareShare() {
-        guard let v = visit, !busy else { return }
-        busy = true
-        let dir = v.url
-        do { try v.seal() } catch { message = "Scellement impossible : \(error.localizedDescription)"; busy = false; return }
+        guard let v = visit else { return }
+        exportFolder(at: v.url, name: v.header.name, open: v)
+    }
+
+    private func exportFolder(at dir: URL, name: String, open: VisitFolder?) {
+        guard !busy else { return }
+        busy = true; exportingId = dir; exportInfo = nil
+        do { try (open ?? VisitFolder(reopening: dir)).seal() } catch {
+            message = "Scellement impossible : \(error.localizedDescription)"; busy = false; exportingId = nil; return
+        }
         Task.detached(priority: .userInitiated) {
             var out: URL?
             var err: NSError?
@@ -346,8 +377,12 @@ final class ReleveStore: ObservableObject {
             }
             let result = out
             await MainActor.run {
-                self.busy = false
-                if let result { self.shareURL = result } else { self.message = "Export impossible (espace disque ?)" }
+                self.busy = false; self.exportingId = nil
+                if let result {
+                    let size = (try? FileManager.default.attributesOfItem(atPath: result.path)[.size] as? Int64) ?? 0
+                    self.exportInfo = "Export prêt : \(name) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) (\(result.lastPathComponent))"
+                    self.shareURL = result; self.lastExport = result
+                } else { self.message = "Export impossible (espace disque ?)" }
             }
         }
     }

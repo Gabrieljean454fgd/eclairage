@@ -14,8 +14,9 @@ final class VisitFolderTests: XCTestCase {
         let parent = URL(fileURLWithPath: kept ?? NSTemporaryDirectory() + UUID().uuidString, isDirectory: true)
         let cat = try CatalogReader.read(at: catalogURL)
 
+        let zone = BBox(south: 44.9995, west: 2.9993, north: 45.0005, east: 3.0007)
         let site = Site(id: Ids.new("site"), name: "Essai iPad", origin: LatLon(lat: 45.0, lon: 3.0),
-                        originSource: "COORDINATES", createdUtcMs: Clock.utcMs())
+                        originSource: "COORDINATES", createdUtcMs: Clock.utcMs(), bbox: zone, rects: [zone])
         let visit = try VisitFolder(parent: parent, site: site, name: "Visite fictive",
                                     device: Device(id: Ids.new("dev"), model: "iPad", osVersion: "17", appVersion: "test"))
         let item = try XCTUnwrap(cat.byCode("LS_ECLAIRAGE_DOWNLIGHT"))

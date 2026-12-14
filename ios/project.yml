@@ -15,7 +15,7 @@ packages:
     path: LumiSiteCore
   NearbyConnections:
     url: https://github.com/google/nearby
-    branch: main
+    revision: f3c2b083034b9dc83ec23d55672b0ab540ece2db
 schemes:
   LumiSiteCapteur:
     build:

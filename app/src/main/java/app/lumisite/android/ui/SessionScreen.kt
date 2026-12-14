@@ -134,6 +134,11 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     }
     var mode by remember { mutableStateOf(Mode.SYNC) }
     var picked by remember { mutableStateOf<LatLon?>(null) }
+    // v321 (terrain 14/12) : le point carte choisi est consommé par un point accepté (calibrage, recalage, y compris forcé) ; sinon le
+    // suivant reprenait le même point et était refusé (« Point carte déjà utilisé »). Les recalages automatiques sur cible ne comptent pas.
+    val acceptedPoints = st.events.count { it is app.lumisite.core.model.ControlPointEvent && it.forcedCause?.startsWith("cible ") != true }
+    var seenAccepted by remember { mutableStateOf(acceptedPoints) }
+    LaunchedEffect(acceptedPoints) { if (acceptedPoints > seenAccepted) picked = null; seenAccepted = acceptedPoints }
     var mapCenter by remember { mutableStateOf<LatLon?>(c.site.origin) }
     // 04/12 : le cadrage de la carte est gardé par site ; une session rouverte revient où l'on travaillait (s'il est encore dans le site).
     val savedCam = remember(c.site.id) {

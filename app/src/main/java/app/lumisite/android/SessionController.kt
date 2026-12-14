@@ -1138,6 +1138,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         // 04/12 : une cible verrouillée du réseau (place sûre) recale dès 10 cm d'écart ; un point touché, à partir de 25 cm.
         if (!forced && dev < TargetNetworks.recalThresholdM(targetNetwork()[t.id], app.lumisite.core.compute.Targets.RECAL_THRESHOLD_M)) return
+        // v321 (terrain 14/12) : un point validé sur cette cible, encore à sa place dans le repère AR, n'est jamais remplacé par un
+        // recalage « (auto) » : l'écart prédit venait du calage d'avant ce point, pas d'un repère qui aurait bougé.
+        val onTarget = activeControlEvents().filter { app.lumisite.core.compute.Targets.idOfAimSource(it.aimSource) == t.id }.mapNotNull { e ->
+            anchorPoses[e.id]?.let { PoseGeometry.plane(it) } ?: e.aimSession?.let { Vec2(it[0], -it[2]) }
+        }
+        if (!app.lumisite.core.compute.TargetRefix.shouldReplace(onTarget, Vec2(t.center.x, -t.center.z), dev, forced)) return
         val pose = trackedPose() ?: return
         // Terrain 02/12 : un seul point (et un seul drapeau) par cible : le nouveau remplace tous les anciens de cette cible.
         removeTargetPoints(t.id)
@@ -1364,7 +1370,22 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         resolve(null, before)
     }
 
+    /** Drapeaux déjà retirés de l'écran à la fermeture d'une fenêtre de calibrage (perte de suivi suivie d'un point repris). */
+    private val closedFlagsDropped = HashSet<String>()
+
+    /**
+     * v321 (terrain 14/12) : quand une perte de suivi ferme la fenêtre de calibrage, les drapeaux de ses points restaient à l'écran,
+     * décalés dans le nouveau repère AR (et en dehors des cibles). Ils sont retirés dès qu'un point repris ouvre la fenêtre suivante ;
+     * les points restent au journal et dans « session précédente ».
+     */
+    private fun dropClosedWindowFlags() {
+        ControlPointPolicy.closedByLoss(_state.value.events).forEach { old ->
+            if (closedFlagsDropped.add(old.id)) { ar.dropAnchor(old.id); anchorPoses.remove(old.id) }
+        }
+    }
+
     private fun resolve(trigger: ControlPointEvent?, before: TrajectoryCorrector.Segment?, headingCorrectionDeg: Double? = null, note: String? = null) {
+        dropClosedWindowFlags()
         if (trigger != null && isControlEvent(trigger)) {
             val d = controlResidualM()
             val msg = "Point de contrôle (5e point, hors calcul) : écart " + (d?.let { "%.2f m".format(java.util.Locale.FRANCE, it) } ?: "non calculé") +

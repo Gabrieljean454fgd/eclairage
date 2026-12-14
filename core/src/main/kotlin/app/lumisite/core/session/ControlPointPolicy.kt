@@ -57,6 +57,17 @@ object ControlPointPolicy {
     /** Points des repères AR précédents (lignes « session précédente », hors calcul). */
     fun previous(events: List<SessionEvent>): List<ControlPointEvent> = retained(previousWindow(events))
 
+    /**
+     * Points d'une fenêtre fermée par une PERTE de suivi (v321) : ceux d'après la dernière reprise et d'avant le début de la fenêtre
+     * courante. Leur drapeau AR ne vaut plus (repère ARCore décalé) : à retirer de l'écran. Vide tant que la perte n'a pas été
+     * suivie d'un point repris ; les points d'avant une reprise ne sont pas concernés (leurs ancres n'existent plus).
+     */
+    fun closedByLoss(events: List<SessionEvent>): List<ControlPointEvent> {
+        val resume = events.indexOfLast { it is TimeBaseAdded } + 1
+        val start = windowStart(events)
+        return if (start <= resume) emptyList() else retained(events.subList(resume, start))
+    }
+
     /** Ids à marquer retirés : « Nouveau calibrage » vide tout, « Nouveau recalage » les relocalisations seules. */
     fun idsToClear(events: List<SessionEvent>, relocalizationsOnly: Boolean): List<String> =
         active(events).filter { !relocalizationsOnly || it.kind == "RELOCALIZATION" }.map { it.id }

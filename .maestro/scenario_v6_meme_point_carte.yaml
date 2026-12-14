@@ -126,6 +126,8 @@ name: "Calibrage meme point carte refuse"
 # Marge : le bouton doit être entièrement sous la carte, sinon l'appui tombe sur la carte.
 - swipe: { start: "50%,76%", end: "50%,88%", duration: 600 }
 # 2e point sur le même point carte (la croix n'a pas bougé) : refusé, non forçable.
+# v321 : le point carte est vidé après un point accepté ; on le rechoisit (« Point à la croix », carte inchangée = même point).
+- tapOn: { id: "session_point_a_la_croix" }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 - extendedWaitUntil:
     visible: ".*Point carte déjà utilisé.*"

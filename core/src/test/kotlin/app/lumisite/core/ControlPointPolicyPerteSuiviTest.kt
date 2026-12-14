@@ -61,4 +61,22 @@ class ControlPointPolicyPerteSuiviTest {
         s.onMessage(MeshMsg.Ping(2, 0), 61_000_000_000L) { 61_000_000_001L }
         assertTrue(s.masterSilent(200_000_000_000L))
     }
+
+    // v321 : les drapeaux des points d'une fenêtre fermée par une perte ne doivent plus rester à l'écran.
+    @Test fun closedByLossListsThePointsOfTheClosedWindowOnly() {
+        val journal = listOf(point("cp-1"), point("cp-2"), lost(), point("cp-3"))
+        assertEquals(listOf("cp-1", "cp-2"), ControlPointPolicy.closedByLoss(journal).map { it.id })
+    }
+
+    @Test fun closedByLossIsEmptyUntilAPointIsTakenAfterTheLoss() {
+        assertTrue(ControlPointPolicy.closedByLoss(listOf(point("cp-1"), lost())).isEmpty())
+        assertTrue(ControlPointPolicy.closedByLoss(listOf(point("cp-1"), point("cp-2"))).isEmpty())
+    }
+
+    @Test fun closedByLossIgnoresPointsBeforeAResumeAndRemovedOnes() {
+        val resume = app.lumisite.core.model.TimeBaseAdded("tb-$seq", at(), Fixtures.timeBase, "session resumed")
+        val journal = listOf(point("cp-0"), resume, point("cp-1"), point("cp-2"),
+            app.lumisite.core.model.ControlPointRemoved("rm-1", at(), "cp-2"), lost(), point("cp-3"))
+        assertEquals(listOf("cp-1"), ControlPointPolicy.closedByLoss(journal).map { it.id })
+    }
 }

@@ -22,7 +22,7 @@ struct SyncPanel: View {
             Button {
                 if sync.active { sync.stop() } else { sync.start() }
             } label: { Text(sync.active ? "Arrêter la synchro" : "Activer la synchro").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(sync.active ? .red : .accentColor).controlSize(.large)
+                .buttonStyle(.borderedProminent).tint(sync.active ? Color.red : Color.accentColor).controlSize(.large)
                 .accessibilityIdentifier(sync.active ? "synchro_arreter" : "synchro_activer")
             Text("Même réseau Wi-Fi que le maître (ou son partage de connexion), Bluetooth et localisation activés. Les tops de synchro sont lancés depuis le maître ; cet appareil répond par son chirp.")
                 .font(.caption).foregroundStyle(.secondary)

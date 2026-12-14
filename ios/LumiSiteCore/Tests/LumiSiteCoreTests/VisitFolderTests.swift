@@ -44,8 +44,19 @@ final class VisitFolderTests: XCTestCase {
         // 5. Plan de fond : dossier propre au carnet Apple, toléré par le cœur Android.
         let plan = try visit.addPlan(name: "RDC", imageData: jpeg, widthPx: 100, heightPx: 80)
         try visit.setPlanScale(plan.id, metresPerPixel: 0.05)
+        // 6. Annoter : une note de câble, une polyligne, un rectangle et un cercle supprimé (relus par Android comme ses propres formes).
+        let note = try visit.addShape(kind: "annotation", geometryType: "point", points: [Enu(e: 2, n: 2)], label: "câble coupé",
+                                      annotationType: "Câble à nu")
+        let ligne = try visit.addShape(kind: "shape", geometryType: "polyline", points: [Enu(e: 0, n: 0), Enu(e: 4, n: 0), Enu(e: 4, n: 3)],
+                                       label: "chemin de câbles", style: ShapeStyle(stroke: "bleu"))
+        try visit.addShape(kind: "shape", geometryType: "rectangle", points: [Enu(e: 1, n: 1), Enu(e: 5, n: 4)], comment: "local technique")
+        let rond = try visit.addShape(kind: "shape", geometryType: "circle", points: [Enu(e: 8, n: 8)], radiusM: 1.5)
+        try visit.setShapeDeleted(rond.id, true)
         try visit.seal()
 
+        XCTAssertEqual(visit.shapes.count, 3)
+        XCTAssertEqual(visit.shapes.first?.id, note.id)
+        XCTAssertEqual(ligne.style.stroke, "bleu")
         XCTAssertEqual(visit.current.map(\.id), [kept1.id, moved.id, n3.id])
         XCTAssertEqual(visit.head(of: toMove.id)?.id, moved.id)
         XCTAssertEqual(visit.head(of: edit.id)?.id, n3.id)

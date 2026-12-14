@@ -33,6 +33,16 @@ class IosVisitFolderTest {
         assertEquals(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007), site.bbox)
         assertEquals(listOf(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007)), site.rects)
 
+        // Annoter (Apple) : formes et annotations relues comme celles d'Android, la dernière version de chacune.
+        val shapes = data.events.filterIsInstance<app.lumisite.core.model.ShapeEvent>()
+        assertEquals(5, shapes.size) // note, polyligne, rectangle, cercle + sa suppression
+        val live = shapes.filter { s -> shapes.none { it.supersedes == s.id } && s.deleted != true }
+        assertEquals(listOf("point", "polyline", "rectangle"), live.map { it.geometryType })
+        assertEquals("Câble à nu", live[0].annotationType)
+        assertEquals("annotation", live[0].kind)
+        assertEquals("bleu", live[1].style.stroke)
+        assertEquals(3, live[1].points.size)
+
         val positions = SurveyPositions.resolveAll(data.events).map { it.site }
         assertEquals(listOf<Enu?>(Enu(1.0, 2.0), Enu(7.5, -8.25), Enu(9.0, 9.0)), positions)
 

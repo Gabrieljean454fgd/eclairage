@@ -65,6 +65,7 @@ struct VisitShell: View {
             if case .success(let url) = result { store.importPlan(from: url, name: "") }
         }
         .onChange(of: store.selectedId) { _ in moving = false; moveTarget = nil }
+        .onChange(of: tab) { t in if t != .annoter { store.setTool(.select) } }
         .onChange(of: store.planId) { _ in planName = store.plan?.name ?? ""; calibration = nil }
     }
 
@@ -74,7 +75,12 @@ struct VisitShell: View {
         VStack(spacing: 0) {
             planBar
             ZStack(alignment: .top) {
-                PlanView(store: store, moving: moving, moveTarget: $moveTarget, calibration: $calibration)
+                PlanView(store: store, moving: moving, moveTarget: $moveTarget, calibration: $calibration,
+                         onStartMove: { moveTarget = nil; moving = true },
+                         onFinishMove: { ok in
+                             if ok, let t = moveTarget, let id = store.selectedId { store.move(id, to: t) }
+                             moving = false; moveTarget = nil
+                         })
                 if let p = store.plan, p.metresPerPixel == nil, calibration == nil { scaleBanner }
             }
         }
@@ -263,17 +269,86 @@ struct ExportPanel: View {
     }
 }
 
-/// Annoter : sélectionner, déplacer, dupliquer, supprimer les objets posés (le mini-menu de la carte et les notes arrivent ensuite).
+/// Annoter (comme Android) : Ligne, Formes, Note, Sélection ; libellé et commentaire ; « Annuler » ; liste des formes ; objets posés.
+/// Pas encore : tracé libre, formes modifiables (déplacer / dupliquer une forme), zones, photo d'une note.
 struct AnnoterPanel: View {
     @EnvironmentObject var store: ReleveStore
+    @EnvironmentObject var theme: ThemeModel
     @Binding var moving: Bool
     @Binding var moveTarget: Enu?
 
+    private func tool(_ t: DrawTool, _ icon: String, _ word: String, _ id: String) -> some View {
+        Button { store.setTool(store.drawTool == t && t != .select ? .select : t) } label: {
+            VStack(spacing: 2) {
+                Text(icon).font(.system(size: 24))
+                Text(word).font(.subheadline.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(RoundedRectangle(cornerRadius: 12).fill(store.drawTool == t ? theme.selected : theme.surface))
+        }
+        .buttonStyle(.plain).accessibilityLabel(word).accessibilityIdentifier(id)
+    }
+
+    private func shapeTitle(_ s: ShapeEvent) -> String {
+        "◇ \(s.annotationType ?? s.geometryType)" + (s.label.map { " · \($0)" } ?? "") + (s.comment.map { " · \($0)" } ?? "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Touchez un objet sur le plan ou dans la liste : son menu s'ouvre.").font(.footnote)
-                .accessibilityIdentifier("session_annoter_aide")
+            HStack(spacing: 8) {
+                tool(.line, "〰️", "Ligne", "session_annoter_ligne")
+                tool(.shape, "⬠", "Formes", "session_annoter_formes")
+                tool(.note, "⚠️", "Note", "session_annoter_note")
+                tool(.select, "☝️", "Sélection", "session_annoter_selection")
+            }
+            switch store.drawTool {
+            case .select:
+                Text("Touchez un objet ou une forme sur le plan, ou dans la liste : son menu s'ouvre.").font(.footnote)
+                    .accessibilityIdentifier("session_annoter_aide")
+            case .note:
+                Text("Type de note :").font(.footnote.weight(.medium))
+                FlowLayout {
+                    ForEach(ReleveStore.annotationTypes, id: \.self) { a in
+                        Chip(title: a, selected: store.annotationType == a) { store.annotationType = a }
+                    }
+                }
+                Text("Touchez le plan pour poser « \(store.annotationType) ».").font(.footnote).accessibilityIdentifier("session_annoter_aide")
+            case .line:
+                Text("\(store.drawPts.count) point(s). Touchez les points successifs, puis « Fin ».").font(.footnote)
+                    .accessibilityIdentifier("session_annoter_aide")
+                Button("Fin") { store.finishLine() }.buttonStyle(.borderedProminent).disabled(store.drawPts.count < 2)
+                    .accessibilityIdentifier("session_annoter_fin")
+            case .shape:
+                HStack {
+                    Chip(title: "Rectangle", selected: store.shapeKind == "rectangle") { store.shapeKind = "rectangle"; store.drawPts = [] }
+                    Chip(title: "Cercle", selected: store.shapeKind == "circle") { store.shapeKind = "circle"; store.drawPts = [] }
+                }
+                Text(store.shapeKind == "rectangle" ? "Touchez deux coins opposés." : "Touchez le centre, puis un point du bord.").font(.footnote)
+                    .accessibilityIdentifier("session_annoter_aide")
+            }
+            if store.drawTool != .select {
+                TextField("Libellé (facultatif)", text: $store.drawLabel).textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("session_annoter_libelle_facultatif")
+                TextField("Commentaire (facultatif)", text: $store.drawComment).textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("session_annoter_commentaire_facultatif")
+            }
+            HStack {
+                Button { store.undoDraw() } label: { Text("↶ Annuler") }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(store.drawPts.isEmpty && store.shapes.isEmpty).accessibilityIdentifier("session_annoter_annuler")
+            }
             if let e = store.selected { SelectedPanel(store: store, event: e, moving: $moving, moveTarget: $moveTarget) }
+            Text("Formes et notes (\(store.shapes.count))").font(.subheadline.weight(.semibold))
+            if store.shapes.isEmpty { Text("Rien d'annoté sur ce relevé").font(.caption) }
+            ForEach(store.shapes.reversed(), id: \.id) { sh in
+                HStack {
+                    Button { store.selectShape(sh.id) } label: {
+                        Text(shapeTitle(sh)).foregroundColor(sh.id == store.selectedShapeId ? .accentColor : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    Button { store.deleteShape(sh.id) } label: { Text("🗑") }.buttonStyle(.bordered).accessibilityLabel("Supprimer la forme")
+                }
+            }
             PlacedList()
         }
     }

@@ -66,7 +66,7 @@ final class OSMTiles: ObservableObject {
         if inflight.count >= 6 || inflight.contains(key) { return nil }
         if let f = failedAt[key], Date().timeIntervalSince(f) < 30 { return nil }
         inflight.insert(key)
-        Task {
+        Task { [self] in
             var r = URLRequest(url: URL(string: "https://tile.openstreetmap.org/\(key).png")!)
             r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             if let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: d) {

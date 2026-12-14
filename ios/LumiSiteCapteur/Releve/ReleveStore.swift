@@ -18,6 +18,9 @@ struct ReleveVisit: Identifiable {
     }
 }
 
+/// Outils de l'onglet Annoter (comme Android : poser une note, tracer une ligne, une forme, ou sélectionner).
+enum DrawTool: String { case select, note, line, shape }
+
 /// Saisie en cours (formulaire de la fiche objet, avant « Enregistrer le relevé »).
 struct Draft {
     var code: String?
@@ -49,6 +52,16 @@ final class ReleveStore: ObservableObject {
     @Published private(set) var current: [SurveyEvent] = []
     @Published private(set) var counts: [LevelCount] = []
     @Published private(set) var plans: [PlanRef] = []
+    /// Annoter : formes et notes visibles, outil courant et tracé en cours (points touchés).
+    @Published private(set) var shapes: [ShapeEvent] = []
+    @Published var drawTool: DrawTool = .select
+    @Published var annotationType = "Passage de câble"
+    @Published var shapeKind = "rectangle"
+    @Published var drawPts: [Enu] = []
+    @Published var drawLabel = ""
+    @Published var drawComment = ""
+    @Published var selectedShapeId: String?
+    static let annotationTypes = ["Passage de câble", "Câble à nu", "En default", "Capteur", "Cablette de terre", "Niveau", "Texte"]
     @Published var planId: String?
     /// Fond OpenStreetMap (sans plan) : disponible quand le site a une origine géographique.
     @Published var showOSM = false
@@ -153,6 +166,7 @@ final class ReleveStore: ObservableObject {
     private func openFolder(_ f: VisitFolder) {
         visit = f
         selectedId = nil; picked = nil; undoDeleteId = nil
+        drawTool = .select; drawPts = []; selectedShapeId = nil
         draft = Draft()
         refresh()
         planId = plans.first?.id
@@ -163,7 +177,8 @@ final class ReleveStore: ObservableObject {
 
     func close() {
         try? visit?.seal()
-        visit = nil; current = []; counts = []; plans = []; selectedId = nil; picked = nil
+        visit = nil; current = []; counts = []; plans = []; shapes = []; selectedId = nil; picked = nil
+        drawTool = .select; drawPts = []; selectedShapeId = nil
         onSelectionChanged?(nil)
         refreshVisits()
     }
@@ -178,7 +193,57 @@ final class ReleveStore: ObservableObject {
         current = v.current
         counts = v.counts()
         plans = v.plans()
+        shapes = v.shapes
     }
+
+    // MARK: - Annoter
+
+    func setTool(_ t: DrawTool) { drawTool = t; drawPts = []; selectedShapeId = nil; if t != .select { select(nil) } }
+
+    /// Toucher la carte avec un outil de tracé actif : vrai si le toucher a servi au tracé.
+    func tapDraw(_ p: Enu) -> Bool {
+        switch drawTool {
+        case .select: return false
+        case .note: commitShape(kind: "annotation", geometry: "point", points: [p], annotation: annotationType)
+        case .line: drawPts.append(p)
+        case .shape:
+            drawPts.append(p)
+            if drawPts.count == 2 {
+                if shapeKind == "rectangle" { commitShape(kind: "shape", geometry: "rectangle", points: drawPts) }
+                else { commitShape(kind: "shape", geometry: "circle", points: [drawPts[0]], radius: hypot(drawPts[1].e - drawPts[0].e, drawPts[1].n - drawPts[0].n)) }
+            }
+        }
+        return true
+    }
+
+    func finishLine() {
+        guard drawPts.count >= 2 else { return }
+        commitShape(kind: "shape", geometry: drawPts.count == 2 ? "line" : "polyline", points: drawPts)
+    }
+
+    private func commitShape(kind: String, geometry: String, points: [Enu], radius: Double? = nil, annotation: String? = nil) {
+        guard let v = visit else { return }
+        do {
+            let sh = try v.addShape(kind: kind, geometryType: geometry, points: points, radiusM: radius, label: drawLabel, comment: drawComment,
+                                    annotationType: annotation)
+            shapes = v.shapes; selectedShapeId = sh.id; drawPts = []; drawLabel = ""; drawComment = ""
+            message = kind == "annotation" ? "Note enregistrée." : "Forme enregistrée."
+        } catch { message = "Forme non enregistrée : \(error.localizedDescription)" }
+    }
+
+    func deleteShape(_ id: String) {
+        guard let v = visit else { return }
+        do { _ = try v.setShapeDeleted(id, true); shapes = v.shapes; if selectedShapeId == id { selectedShapeId = nil }; message = "Forme supprimée." }
+        catch { message = error.localizedDescription }
+    }
+
+    /// « Annuler » : abandonne le tracé en cours, sinon supprime la dernière forme posée.
+    func undoDraw() {
+        if !drawPts.isEmpty { drawPts = []; return }
+        if let last = shapes.last { deleteShape(last.id) }
+    }
+
+    func selectShape(_ id: String?) { selectedShapeId = id; if id != nil { select(nil) } }
 
     // MARK: - Pose et fiche
 
@@ -186,6 +251,7 @@ final class ReleveStore: ObservableObject {
     var siteTitle: String { visit?.site.name ?? "" }
 
     func select(_ id: String?) {
+        if id != nil { selectedShapeId = nil }
         selectedId = id
         onSelectionChanged?(id)
     }

@@ -28,6 +28,8 @@ public final class VisitFolder {
     public let header: SessionHeader
     public let site: Site
     public private(set) var events: [SurveyEvent] = []
+    /// Formes et annotations du journal (toutes les versions ; `shapes` donne les visibles).
+    public private(set) var shapeEvents: [ShapeEvent] = []
     private let journal: URL
 
     private static func encoder() -> JSONEncoder {
@@ -66,10 +68,13 @@ public final class VisitFolder {
         journal = seg.appendingPathComponent("events.000001.ndjson")
         let text = (try? String(contentsOf: journal, encoding: .utf8)) ?? ""
         var read: [SurveyEvent] = []
+        var readShapes: [ShapeEvent] = []
         for line in text.split(separator: "\n") {
             if let e = try? dec.decode(SurveyEvent.self, from: Data(line.utf8)), e.type == "survey" { read.append(e) }
+            else if let sh = try? dec.decode(ShapeEvent.self, from: Data(line.utf8)), sh.type == "shape" { readShapes.append(sh) }
         }
         events = read
+        shapeEvents = readShapes
     }
 
     private func stamp() -> Stamp {
@@ -85,6 +90,43 @@ public final class VisitFolder {
         try h.write(contentsOf: line)
         try h.synchronize()
         events.append(event)
+    }
+
+    private func appendShape(_ shape: ShapeEvent) throws {
+        var line = try Self.encoder().encode(shape)
+        line.append(0x0A)
+        let h = try FileHandle(forWritingTo: journal)
+        defer { try? h.close() }
+        try h.seekToEnd()
+        try h.write(contentsOf: line)
+        try h.synchronize()
+        shapeEvents.append(shape)
+    }
+
+    /// Ajoute une forme ou une annotation (onglet Annoter).
+    @discardableResult
+    public func addShape(kind: String, geometryType: String, points: [Enu], radiusM: Double? = nil, label: String? = nil, comment: String? = nil,
+                         annotationType: String? = nil, style: ShapeStyle = ShapeStyle()) throws -> ShapeEvent {
+        let blank: (String?) -> String? = { $0.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+        let e = ShapeEvent(id: Ids.new("shp"), t: stamp(), kind: kind, geometryType: geometryType, points: points, radiusM: radiusM,
+                           label: blank(label), comment: blank(comment), annotationType: annotationType, style: style)
+        try appendShape(e)
+        return e
+    }
+
+    /// Supprime (nouvel événement `deleted`) ou rétablit une forme ; le journal reste en ajout seul.
+    @discardableResult
+    public func setShapeDeleted(_ id: String, _ deleted: Bool) throws -> ShapeEvent? {
+        guard var e = shapeEvents.first(where: { $0.id == id }) else { return nil }
+        e.id = Ids.new("shp"); e.t = stamp(); e.supersedes = id; e.deleted = deleted ? true : nil
+        try appendShape(e)
+        return e
+    }
+
+    /// Formes visibles : ni remplacées ni supprimées.
+    public var shapes: [ShapeEvent] {
+        let replaced = Set(shapeEvents.compactMap { $0.supersedes })
+        return shapeEvents.filter { !replaced.contains($0.id) && $0.deleted != true }
     }
 
     /// Pose un équipement à l'endroit touché sur le plan.

@@ -293,3 +293,36 @@ public struct SurveyDetails: Codable, Equatable {
     /// Quantité effective (absente = 1).
     public var quantiteEffective: Int { quantite ?? 1 }
 }
+
+/// Style de tracé d'une forme (mêmes champs que `ShapeStyle` d'Android : couleur nommée, épaisseur en dp).
+public struct ShapeStyle: Codable, Equatable {
+    public var stroke: String
+    public var fill: String?
+    public var widthDp: Double
+    public var opacity: Double
+    public init(stroke: String = "rouge", fill: String? = nil, widthDp: Double = 3, opacity: Double = 1) {
+        self.stroke = stroke; self.fill = fill; self.widthDp = widthDp; self.opacity = opacity
+    }
+}
+
+/// Forme, note ou annotation posée sur la carte (onglet Annoter) : événement `shape` du journal, relu tel quel par Android.
+/// Géométrie en mètres dans le repère du site : rectangle = 2 coins opposés, cercle = centre + `radiusM`, ligne = 2 points,
+/// polyligne = n points, annotation ponctuelle = 1 point (`kind` = "annotation", `annotationType` = « Passage de câble »…).
+public struct ShapeEvent: Codable, Equatable {
+    public var type = "shape"
+    public var id: String
+    public var t: Stamp
+    /// "shape" | "annotation"
+    public var kind: String
+    /// "circle" | "rectangle" | "line" | "polyline" | "arrow" | "point"
+    public var geometryType: String
+    public var points: [Enu]
+    public var radiusM: Double?
+    public var label: String?
+    public var comment: String?
+    public var annotationType: String?
+    public var style = ShapeStyle()
+    public var supersedes: String?
+    public var deleted: Bool?
+    public var source: String? = "MANUAL_MAP"
+}

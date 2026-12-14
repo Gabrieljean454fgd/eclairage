@@ -24,6 +24,9 @@ struct PlanView: View {
     @Binding var moveTarget: Enu?
     /// Non nil = réglage de l'échelle : points touchés (pixels de l'image du plan).
     @Binding var calibration: [CGPoint]?
+    /// Mini-menu de la carte : « Déplacer » (ou la copie après « Dupliquer ») ; `onFinishMove(true)` valide, `false` annule.
+    var onStartMove: () -> Void = {}
+    var onFinishMove: (Bool) -> Void = { _ in }
 
     @State private var scale: CGFloat = 20          // points par mètre
     @State private var cx: Double = 0               // mètres au centre de la vue
@@ -72,6 +75,33 @@ struct PlanView: View {
         return best?.0
     }
 
+    /// Forme ou note la plus proche du toucher (sélection pour la supprimer).
+    private func nearestShape(to p: CGPoint) -> ShapeEvent? {
+        func dist(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> CGFloat {
+            let dx = c.x - b.x, dy = c.y - b.y, l2 = dx * dx + dy * dy
+            let t = l2 == 0 ? 0 : max(0, min(1, ((a.x - b.x) * dx + (a.y - b.y) * dy) / l2))
+            return hypot(a.x - (b.x + t * dx), a.y - (b.y + t * dy))
+        }
+        var best: (ShapeEvent, CGFloat)?
+        for s in store.shapes {
+            let pts = s.points.map { toScreen($0.e, $0.n) }
+            var d: CGFloat = .infinity
+            switch s.geometryType {
+            case "point": d = pts.first.map { hypot($0.x - p.x, $0.y - p.y) } ?? .infinity
+            case "circle": if let c = pts.first { d = abs(hypot(c.x - p.x, c.y - p.y) - CGFloat(s.radiusM ?? 0) * scale) }
+            case "rectangle":
+                if pts.count == 2 {
+                    let a = pts[0], b = pts[1]
+                    let c = [a, CGPoint(x: b.x, y: a.y), b, CGPoint(x: a.x, y: b.y), a]
+                    for i in 0..<4 { d = min(d, dist(p, c[i], c[i + 1])) }
+                }
+            default: if pts.count >= 2 { for i in 0..<(pts.count - 1) { d = min(d, dist(p, pts[i], pts[i + 1])) } }
+            }
+            if d <= 18, best == nil || d < best!.1 { best = (s, d) }
+        }
+        return best?.0
+    }
+
     private func tap(at p: CGPoint) {
         if calibration != nil, let plan = store.plan {
             let w = toWorld(p)
@@ -81,7 +111,12 @@ struct PlanView: View {
             }
             return
         }
+        if store.drawTool != .select {
+            if let plan = store.plan, plan.metresPerPixel == nil { store.message = "Réglez d'abord l'échelle du plan (bouton « Échelle »)."; return }
+            _ = store.tapDraw(toWorld(p)); return
+        }
         if let hit = nearestObject(to: p) { store.select(hit.id); return }
+        if let sh = nearestShape(to: p) { store.selectShape(sh.id); return }
         if let plan = store.plan, plan.metresPerPixel == nil {
             store.message = "Réglez d'abord l'échelle du plan (bouton « Échelle »)."
             return
@@ -136,6 +171,7 @@ struct PlanView: View {
                         }
                         .onEnded { _ in pinchStart = nil }
                 )
+                miniMenu
                 VStack(spacing: 6) {
                     controlButton("plus.magnifyingglass") { scale = min(600, scale * 1.5) }
                     controlButton("minus.magnifyingglass") { scale = max(2, scale / 1.5) }
@@ -152,6 +188,58 @@ struct PlanView: View {
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plan_vue")
+    }
+
+    // MARK: Mini-menu flottant (objet sélectionné) : Déplacer, Dupliquer, Supprimer, Fermer — comme MapMenus.kt d'Android
+
+    private func duplicateSelected() {
+        guard let e = store.selected, let p = e.manualSite else { return }
+        let d = Double(34 / scale)
+        store.duplicate(e.id, at: Enu(e: p.e + d, n: p.n - d, u: p.u))
+        store.message = "Relevé dupliqué : glissez la copie à sa place."
+        DispatchQueue.main.async { onStartMove() }
+    }
+
+    @ViewBuilder private var miniMenu: some View {
+        if calibration == nil, let e = store.selected, let s = e.manualSite {
+            let p = toScreen(s.e, s.n)
+            let width: CGFloat = moving ? 230 : 4 * 66
+            let x = min(max(p.x, width / 2 + 6), max(width / 2 + 6, viewSize.width - width / 2 - 6))
+            let y = p.y > 100 ? p.y - 56 : p.y + 64
+            Group {
+                if moving {
+                    HStack(spacing: 8) {
+                        Button { onFinishMove(true) } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
+                            .buttonStyle(.borderedProminent).disabled(moveTarget == nil).accessibilityIdentifier("carte_menu_valider")
+                        Button { onFinishMove(false) } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
+                            .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        menuItem("⤧", "Déplacer", "carte_menu_deplacer") { onStartMove() }
+                        menuItem("⧉", "Dupliquer", "carte_menu_dupliquer") { duplicateSelected() }
+                        menuItem("🗑", "Supprimer", "carte_menu_supprimer") { store.delete(e.id) }
+                        menuItem("✕", "Fermer", "carte_menu_fermer") { store.select(nil) }
+                    }
+                }
+            }
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial).shadow(radius: 4))
+            .position(x: x, y: y)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("carte_mini_menu")
+        }
+    }
+
+    private func menuItem(_ icon: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 1) {
+                Text(icon).font(.system(size: 20))
+                Text(label).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(width: 62, height: 46).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundColor(.primary)
+        .accessibilityLabel(label).accessibilityIdentifier(id)
     }
 
     private func controlButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -192,6 +280,7 @@ struct PlanView: View {
                 ctx.draw(Text(store.label(of: e)).font(.caption.bold()).foregroundColor(.black), at: CGPoint(x: p.x, y: p.y - 26))
             }
         }
+        drawShapes(&ctx)
         // Cible de déplacement.
         if moving, let t = moveTarget {
             let p = toScreen(t.e, t.n)
@@ -225,6 +314,48 @@ struct PlanView: View {
         ctx.stroke(bar, with: .color(.black), lineWidth: 3)
         let label = step >= 1 ? "\(Int(step)) m" : String(format: "%.1f m", step)
         ctx.draw(Text(label).font(.caption).foregroundColor(.black), at: CGPoint(x: 12 + len / 2, y: size.height - 26))
+    }
+
+    private static let namedColors: [String: Color] = [
+        "noir": .black, "rouge": Color(red: 0.83, green: 0.18, blue: 0.18), "orange": Color(red: 0.96, green: 0.49, blue: 0),
+        "jaune": Color(red: 0.98, green: 0.75, blue: 0.18), "vert": Color(red: 0.22, green: 0.56, blue: 0.24), "bleu": Color(red: 0.1, green: 0.46, blue: 0.82),
+    ]
+
+    /// Formes et notes de l'onglet Annoter (la sélectionnée en magenta, comme Android), puis le tracé en cours.
+    private func drawShapes(_ ctx: inout GraphicsContext) {
+        for s in store.shapes {
+            let color = s.id == store.selectedShapeId ? Color(red: 1, green: 0, blue: 1) : (Self.namedColors[s.style.stroke] ?? .red)
+            let pts = s.points.map { toScreen($0.e, $0.n) }
+            var path = Path()
+            switch s.geometryType {
+            case "point":
+                guard let c = pts.first else { continue }
+                path.addRect(CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14))
+                ctx.fill(path, with: .color(color.opacity(0.85)))
+                ctx.stroke(path, with: .color(.white), lineWidth: 2)
+                let text = ["✎", s.annotationType, s.label].compactMap { $0 }.joined(separator: " ")
+                ctx.draw(Text(text).font(.caption.bold()).foregroundColor(color), at: CGPoint(x: c.x, y: c.y - 18))
+                continue
+            case "circle":
+                guard let c = pts.first else { continue }
+                let r = CGFloat(s.radiusM ?? 0) * scale
+                path.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            case "rectangle":
+                guard pts.count == 2 else { continue }
+                path.addRect(CGRect(x: min(pts[0].x, pts[1].x), y: min(pts[0].y, pts[1].y), width: abs(pts[1].x - pts[0].x), height: abs(pts[1].y - pts[0].y)))
+            default:
+                guard pts.count >= 2 else { continue }
+                path.move(to: pts[0]); for q in pts.dropFirst() { path.addLine(to: q) }
+            }
+            ctx.stroke(path, with: .color(color), lineWidth: 3)
+            if let l = [s.label, s.comment].compactMap({ $0 }).first, let a = pts.first {
+                ctx.draw(Text(l).font(.caption).foregroundColor(color), at: CGPoint(x: a.x + 4, y: a.y - 10), anchor: .leading)
+            }
+        }
+        // Tracé en cours.
+        let cur = store.drawPts.map { toScreen($0.e, $0.n) }
+        if cur.count >= 2 { var l = Path(); l.move(to: cur[0]); for q in cur.dropFirst() { l.addLine(to: q) }; ctx.stroke(l, with: .color(.gray), style: StrokeStyle(lineWidth: 2, dash: [4, 3])) }
+        for q in cur { ctx.fill(Path(ellipseIn: CGRect(x: q.x - 5, y: q.y - 5, width: 10, height: 10)), with: .color(.gray)) }
     }
 
     private func niceStep(minPoints: CGFloat) -> Double {

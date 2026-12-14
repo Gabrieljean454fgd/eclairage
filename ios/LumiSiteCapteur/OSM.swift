@@ -64,7 +64,7 @@ final class OSMTiles: ObservableObject {
         let key = "\(z)/\(x)/\(y)"
         if let i = memory.object(forKey: key as NSString) { return i }
         if inflight.count >= 6 || inflight.contains(key) { return nil }
-        if let f = failedAt[key], Date().timeIntervalSince(f) < 30 { return nil }
+        if let f = failedAt[key], Date().timeIntervalSince(f) < 3 { return nil }
         inflight.insert(key)
         Task { [self] in
             var r = URLRequest(url: URL(string: "https://tile.openstreetmap.org/\(key).png")!)
@@ -72,7 +72,10 @@ final class OSMTiles: ObservableObject {
             if let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: d) {
                 memory.setObject(img, forKey: key as NSString)
                 tick += 1
-            } else { failedAt[key] = Date() }
+            } else {
+                failedAt[key] = Date()
+                Task { [self] in try? await Task.sleep(nanoseconds: 3_000_000_000); tick += 1 }
+            }
             inflight.remove(key)
         }
         return nil

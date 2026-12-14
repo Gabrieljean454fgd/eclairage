@@ -279,11 +279,20 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     fun startCapture(hasLocation: Boolean) {
         if (paused) { paused = false; streamState(listOf("imu", "gps", "arcore"), "RESUMED", "APP_RESUMED") }
         sensors.start()
-        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) voice.start()
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { voiceWanted = true; voice.start() }
         else DiagLog.i("VOIX", "voix : permission micro refusée, pas de sauvegarde audio")
         tick.removeCallbacks(gnssTick); tick.post(gnssTick)
         if (hasLocation) gps.start() else onGpsStatus(GpsStatusSample(stamps.now(), "gps", "NO_PERMISSION"))
     }
+
+    /** Vrai tant que la capture est active et que le micro est autorisé : la voix continue du maître doit tourner. */
+    @Volatile private var voiceWanted = false
+    /**
+     * v320 (A5) : un seul utilisateur du micro à la fois. La note vocale (MediaRecorder) ne pouvait pas démarrer pendant la
+     * sauvegarde continue (AudioRecord, v317) : celle-ci cède le micro à la note puis reprend (nouveau segment, jamais fusionné).
+     */
+    fun pauseVoiceForNote() { if (voiceWanted) { voice.stop(); DiagLog.i("VOIX", "voix : micro cédé à la note vocale") } }
+    fun resumeVoiceAfterNote() { if (voiceWanted && !closed && !closing && !paused) { voice.start(); DiagLog.i("VOIX", "voix : sauvegarde continue reprise après la note") } }
 
     @Volatile var closed = false; private set
     /** Set as soon as « Terminer » starts the background close: a later pause must not touch the session any more. */
@@ -299,7 +308,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     private fun stopCapture() {
-        runCatching { sensors.stop() }; runCatching { gps.stop() }; runCatching { voice.stop() }; ar.pause()
+        runCatching { sensors.stop() }; runCatching { gps.stop() }; voiceWanted = false; runCatching { voice.stop() }; ar.pause()
         if (activeSegment() != null && simThread == null) checkAfterPause = true
         // Capteurs coupés : le lacet « game » n'est plus garanti continu.
         gyroHeading.invalidate(); frameYaw.clear()

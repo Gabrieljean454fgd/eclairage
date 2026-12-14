@@ -98,39 +98,25 @@ fun SyncScreen(onBack: () -> Unit) {
 private fun SynchroExportBar() {
     val ctx = LocalContext.current
     val repo = remember { app.lumisite.android.data.Repository(ctx.applicationContext) }
-    val scope = rememberCoroutineScope()
-    var running by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<String?>(null) }
-    var pct by remember { mutableIntStateOf(0) }
+    // v320 : l'export est porté par le processus (ExportJobs) : il survit au pliage / à la rotation et l'écran se ré-abonne.
+    val job by app.lumisite.android.data.ExportJobs.state.collectAsState()
+    val running = job.key?.startsWith("synchro") == true
+    val pct = job.pct
+    val msg = app.lumisite.android.data.ExportJobs.tracker.recentMessage(System.currentTimeMillis())
     val n = repo.synchroArchives().size
     if (n == 0) return
     Text("Sauvegarde locale : $n captation(s) enregistrée(s) sur cet appareil (conservées après veille ou arrêt).", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("synchro_sauvegarde_locale"))
     // Terrain 02/12 : l'export de TOUTES les captations (3,7 Go sur le Pixel) figeait l'écran sans rien dire.
     // Par défaut : la dernière captation seulement, avec un pourcentage ; « tout exporter » est à part.
     fun runExport(all: Boolean) {
-        running = true; msg = null; pct = 0
-        scope.launch {
-            try {
-                val zip = withContext(Dispatchers.IO) {
-                    val list = repo.synchroArchives().let { if (all) it else it.take(1) }
-                    repo.exportSynchro(null, list) { pct = it }
-                }
-                pct = 100
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    withContext(Dispatchers.IO) { repo.publishToDownloads(zip) }
-                    msg = "Enregistré dans Téléchargements : ${zip.name}"
-                } else msg = "Paquet prêt : ${zip.name}"
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", zip)
-                ctx.startActivity(android.content.Intent.createChooser(
-                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
-                        .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    "Partager la captation"
-                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) { msg = "Échec de l'export : ${e.message ?: e}" }
-            finally { running = false }
+        val appCtx = ctx.applicationContext
+        app.lumisite.android.data.ExportJobs.tracker.start(if (all) "synchro:tout" else "synchro:derniere") { progress ->
+            val list = repo.synchroArchives().let { if (all) it else it.take(1) }
+            val zip = repo.exportSynchro(null, list, progress)
+            app.lumisite.android.data.ExportJobs.publishAndShare(appCtx, repo, zip, "Partager la captation", "Paquet prêt : ${zip.name}")
         }
     }
-    Button(enabled = !running, onClick = { runExport(false) }, modifier = Modifier.testTag("synchro_esclave_exporter")) {
+    Button(enabled = job.key == null, onClick = { runExport(false) }, modifier = Modifier.testTag("synchro_esclave_exporter")) {
         Text(if (running) "Export en cours… $pct %" else "Exporter la dernière captation")
     }
     if (running) androidx.compose.material3.LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().testTag("synchro_esclave_export_progression"))

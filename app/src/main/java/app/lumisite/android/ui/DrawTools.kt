@@ -593,14 +593,17 @@ fun AttachmentButtons(c: SessionController, surveyId: String, attachments: List<
             if (r == null) {
                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { perm.launch(Manifest.permission.RECORD_AUDIO); return@OutlinedButton }
                 val f = c.attachmentFile("vn", "m4a"); val st = c.stampNow()
+                c.pauseVoiceForNote()
                 rec = runCatching { VoiceRec(ctx, f, st.utcEpochMs, st.monotonicNs) }.onFailure { c.notify("Enregistrement impossible : ${it.message}") }.getOrNull()
-            } else { r.stop(); rec = null; c.attach(surveyId, r.file, "audio/mp4", "voix", r.startUtc, r.mono)?.let(onReselect) }
+                if (rec == null) { f.delete(); c.resumeVoiceAfterNote() }
+            } else { r.stop(); rec = null; c.resumeVoiceAfterNote(); c.attach(surveyId, r.file, "audio/mp4", "voix", r.startUtc, r.mono)?.let(onReselect) }
         }, modifier = Modifier.testTag("session_pieces_note_vocale")) { Text(if (rec == null) "Note vocale (${counts["voix"] ?: 0})" else "Arrêter la note") }
     }
     // Leaving the record while recording keeps the note instead of leaving an orphan file.
     DisposableEffect(surveyId) {
         onDispose {
             rec?.let { r -> r.stop(); if (r.file.length() > 0) c.attach(surveyId, r.file, "audio/mp4", "voix", r.startUtc, r.mono) else r.file.delete() }
+            if (rec != null) c.resumeVoiceAfterNote()
             rec = null
         }
     }

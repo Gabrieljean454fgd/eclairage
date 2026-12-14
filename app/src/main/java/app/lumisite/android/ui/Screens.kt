@@ -111,8 +111,13 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
         if (!NearbyMesh.state.value.running && app.lumisite.android.ui.nearbyPermissionsGranted(ctx))
             NearbyMesh.start(ctx, app.lumisite.core.sync.SyncRole2.CAPTATION_ESCLAVE, standby = true)
     }
-    var exporting by remember { mutableStateOf<String?>(null) }
-    var exportMsg by remember { mutableStateOf<String?>(null) }
+    // v320 : l'export est porté par le processus (ExportJobs) ; l'écran ne fait que lire son état, y compris après une recréation
+    // de l'activité (pliage de l'écran, rotation, thème).
+    val job by app.lumisite.android.data.ExportJobs.state.collectAsState()
+    val exporting = job.key
+    val exportPct = job.pct
+    var cleanMsg by remember { mutableStateOf<String?>(null) }
+    val exportMsg = cleanMsg ?: app.lumisite.android.data.ExportJobs.tracker.recentMessage(System.currentTimeMillis())
     // 04/12 : le Pixel 7 était plein (0 octet libre, 22 Go d'anciens ZIP d'export gardés dans l'application) et chaque écriture
     // bloquait l'AR. Place libre et anciens exports privés (Mo), relus après chaque export ou nettoyage.
     var storageTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -121,25 +126,15 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
     LaunchedEffect(storageTick, exporting) {
         storage = withContext(Dispatchers.IO) { (ctx.filesDir.usableSpace shr 20) to (repo.staleExportBytes(MANUAL_PRUNE_AGE_MS) shr 20) }
     }
-    var exportPct by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     fun exportProject(s: Site) {
-        exporting = s.id; exportMsg = null; exportPct = 0
-        val endingSynchro = NearbyMesh.finishSite(s.id)
-        scope.launch {
-            try {
-                endingSynchro?.join()
-                val zip = withContext(Dispatchers.IO) { repo.exportProject(s) { exportPct = it } }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    withContext(Dispatchers.IO) { repo.publishToDownloads(zip) }
-                    exportMsg = "Enregistré dans Téléchargements : ${zip.name}"
-                } else exportMsg = "Paquet prêt : ${zip.name} (Android < 10 : utilisez le partage)"
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", zip)
-                ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
-                    .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le projet")
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) { exportMsg = "Échec de l'export du projet : ${e.message ?: e}" }
-            finally { exporting = null }
+        cleanMsg = null
+        val appCtx = ctx.applicationContext
+        val started = app.lumisite.android.data.ExportJobs.tracker.start(s.id) { progress ->
+            NearbyMesh.finishSite(s.id)?.let { j -> kotlinx.coroutines.runBlocking { j.join() } }
+            val zip = repo.exportProject(s, progress)
+            app.lumisite.android.data.ExportJobs.publishAndShare(appCtx, repo, zip, "Partager le projet", "Paquet prêt : ${zip.name} (Android < 10 : utilisez le partage)")
         }
+        if (!started) cleanMsg = "Un export est déjà en cours : attendez sa fin."
     }
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Text("LumiSite : diagnostic éclairage", style = MaterialTheme.typography.headlineSmall)
@@ -160,7 +155,7 @@ fun HomeScreen(repo: Repository, onOpen: (Site) -> Unit, onNew: () -> Unit, onSe
                             scope.launch {
                                 val freed = withContext(Dispatchers.IO) { repo.pruneExports(MANUAL_PRUNE_AGE_MS) }
                                 cleaning = false; storageTick++
-                                exportMsg = "${storageLabel(freed shr 20)} libérés sur le téléphone"
+                                cleanMsg = "${storageLabel(freed shr 20)} libérés sur le téléphone"
                             }
                         }, modifier = Modifier.testTag("accueil_stockage_liberer")) { Text(if (cleaning) "Nettoyage…" else "Libérer ${storageLabel(staleMb)}") }
                     } else Text("Supprimez d'anciens fichiers du téléphone (Téléchargements : exports LumiSite déjà transférés, vidéos).", style = MaterialTheme.typography.bodySmall)
@@ -260,6 +255,8 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
     val osm = fetched?.snapshot
 
     fun setOrigin(p: LatLon, src: String) { origin = p; originSource = src; center = p; recenter++; latText = "%.7f".format(Locale.ROOT, p.lat); lonText = "%.7f".format(Locale.ROOT, p.lon) }
+    // A1 (v320) : cadrage d'un point choisi par adresse ou coordonnées = barre d'échelle d'environ 20 m, quel que soit l'écran.
+    fun siteZoom(lat: Double) = app.lumisite.core.map.ScaleZoom.zoomForInch(lat, ctx.resources.displayMetrics.xdpi)
     fun envelope() = app.lumisite.core.osm.SiteRects.envelope(rects)
     fun setRects(l: List<BBox>) {
         rects = l; selRect = selRect?.takeIf { it < l.size }; fetched = null; osmState = null; staged = null; failure = null; selected = emptyList()
@@ -469,7 +466,7 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
                         recentAddresses = repo.addRecentAddress(a.text, a.lat, a.lon)
                         val la = a.lat; val lo = a.lon
                         if (la != null && lo != null) {
-                            setOrigin(LatLon(la, lo), "ADRESSE RECENTE"); zoom = 19.0; missingOrigin = false
+                            setOrigin(LatLon(la, lo), "ADRESSE RECENTE"); zoom = siteZoom(la); missingOrigin = false
                             if (!nameTouched) name = placeName(a.text)
                             chosenAddress = a.text.trim()
                             results = emptyList()
@@ -480,7 +477,7 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
             results.forEach { r ->
                 Text("${r.name} (${r.source})", Modifier.fillMaxWidth().clickable {
                     focusManager.clearFocus()
-                    setOrigin(LatLon(r.lat, r.lon), "${r.source} ${r.ref ?: ""}".trim()); zoom = 19.0; missingOrigin = false
+                    setOrigin(LatLon(r.lat, r.lon), "${r.source} ${r.ref ?: ""}".trim()); zoom = siteZoom(r.lat); missingOrigin = false
                     recentAddresses = repo.addRecentAddress(r.name, r.lat, r.lon)
                     if (!nameTouched) name = r.siteName
                     chosenAddress = r.name.trim(); query = r.name; results = emptyList()
@@ -495,7 +492,7 @@ fun SiteEditorScreen(repo: Repository, stageOsmSource: (OsmClient.Fetched) -> ja
             OutlinedButton(onClick = {
                 focusManager.clearFocus() // otherwise the focused field is brought back into view whenever the form grows (OSM results)
                 val la = latText.replace(',', '.').toDoubleOrNull(); val lo = lonText.replace(',', '.').toDoubleOrNull()
-                if (la == null || lo == null || la !in -90.0..90.0 || lo !in -180.0..180.0) status = "Coordonnées invalides." else { setOrigin(LatLon(la, lo), "COORDINATES"); zoom = 18.0; missingOrigin = false }
+                if (la == null || lo == null || la !in -90.0..90.0 || lo !in -180.0..180.0) status = "Coordonnées invalides." else { setOrigin(LatLon(la, lo), "COORDINATES"); zoom = siteZoom(la); missingOrigin = false }
             }, modifier = Modifier.testTag("nouveau_site_utiliser_ces_coordonnees")) { Text("Utiliser ces coordonnées") }
             Text(origin?.let { "Origine : %.7f, %.7f (%s)".format(it.lat, it.lon, originSource) } ?: when {
                 lookingForPosition -> "Recherche de la position…"

@@ -24,7 +24,7 @@ class LumiUITestCase: XCTestCase {
         att.name = label
         att.lifetime = .keepAlways
         add(att)
-        let dir = "/tmp/lumi_shots/\(String(describing: type(of: self)))_\(self.name.split(separator: " ").last.map { String($0.dropLast()) } ?? "test")"
+        let dir = "/tmp/lumi_shots/\(String(describing: Swift.type(of: self)))_\(self.name.split(separator: " ").last.map { String($0.dropLast()) } ?? "test")"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         try? s.pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(label).png"))
     }
@@ -52,7 +52,7 @@ class LumiUITestCase: XCTestCase {
         return true
     }
 
-    func type(_ id: String, _ text: String) {
+    func saisir(_ id: String, _ text: String) {
         let e = find(id)
         guard e.exists else { XCTFail("Champ introuvable : \(id)"); return }
         e.tap()
@@ -113,14 +113,14 @@ final class ParcoursTests: LumiUITestCase {
     func testSiteCartePlanPoseExport() {
         tap("accueil_nouveau_releve"); pause(1)
         shot("nouveau_site_vide")
-        type("nouveau_site_latitude_wgs84", "43.6045")
+        saisir("nouveau_site_latitude_wgs84", "43.6045")
         dismissKeyboard()
-        type("nouveau_site_longitude", "1.444")
+        saisir("nouveau_site_longitude", "1.444")
         dismissKeyboard()
         tap("nouveau_site_utiliser_ces_coordonnees"); pause(5)
         shot("site_origine_carte")
         let nom = find("nouveau_site_nom_du_site")
-        if (nom.value as? String ?? "").contains("Nom du site") || (nom.value as? String ?? "").isEmpty { type("nouveau_site_nom_du_site", "Site de test"); dismissKeyboard() }
+        if (nom.value as? String ?? "").contains("Nom du site") || (nom.value as? String ?? "").isEmpty { saisir("nouveau_site_nom_du_site", "Site de test"); dismissKeyboard() }
         shot("site_nom_ville")
         tap("nouveau_site_autour_de_l_origine"); pause(2)
         shot("site_rectangle_autour_origine")
@@ -144,7 +144,7 @@ final class ParcoursTests: LumiUITestCase {
         planPoint(0.15, 0.7).tap(); pause(0.5)
         planPoint(0.85, 0.7).tap(); pause(1)
         shot("echelle_deux_points")
-        type("plan_distance", "10"); dismissKeyboard()
+        saisir("plan_distance", "10"); dismissKeyboard()
         tap("plan_echelle_valider"); pause(2)
         shot("plan_echelle_reglee")
 

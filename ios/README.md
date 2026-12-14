@@ -1,6 +1,25 @@
-# LumiSite Capteur (iOS) — relevé (onglet « Relevé ») et esclave de captation (onglet « Capteur »)
+# LumiSite Capteur (iOS) — relevé et esclave de captation (version Apple 0.5.0, bulle 320)
 
-## Onglet « Relevé » (iPad et iPhone)
+## Structure (calquée sur Android)
+Accueil : « Nouveau relevé / Réglages / Sync », thème ☀ ☾ ● en haut à droite, liste des relevés avec « ⇪ Exporter ».
+Nouveau site : carte OpenStreetMap, nom repris de la ville, recherche d'adresse (Nominatim), coordonnées, rectangle élastique.
+Relevé ouvert : plan / fond OSM / grille, mini-menu sur la carte (Déplacer, Dupliquer, Supprimer, Fermer), barre d'actions
+Synchro · Calibrer · Relevé · Annoter · Recaler · Export · Terminer. L'écran « Capteur » (captation, ARKit, LiDAR) s'ouvre depuis Sync et Réglages.
+Pas encore : calibrage et recalage (attendent la stabilisation côté Android : le panneau le dit), contours OSM du rectangle, tracé libre,
+placement du plan PDF sur la carte (le plan reste dans son repère en mètres), rôle maître de la synchro (Apple = esclave seulement).
+Tuiles OSM : User-Agent propre, cache disque, attribution affichée (politique d'usage d'OpenStreetMap).
+
+## Outil de test d'interface (équivalent de Maestro)
+Parcours XCUITest (`ios/LumiSiteUITests/ParcoursTests.swift`) rejoués par la CI « iOS captures d'écran (iPad et iPhone) »
+(`.github/workflows/ios-captures.yml`) dans le simulateur iPad ET iPhone : l'appli est lancée avec `-uitest` (pas de synchro Nearby ni de
+position réelle, plan PDF synthétique `UITestMode`), chaque étape appelle `shot("nom")` qui joint une capture au résultat et l'écrit dans
+`/tmp/lumi_shots`. Artefacts `captures-iPad` et `captures-iPhone` : `parcours/<parcours>/NN_etape.png`, `xcresult/`, `test.log`, `resume.txt`.
+Lecture locale (Windows) : `bash C:\Users\sebastien\analyse_0412\ios_captures.sh [copie git] [dossier] [minutes] [--lancer]` attend la CI du
+commit courant, télécharge les captures dans `analyse_0412\ios_captures\<date>_<sha7>\{iPad,iPhone}` et liste les échecs ; ouvrir les PNG avec Read.
+Ajouter un parcours : une méthode `test…` dans `ParcoursTests`, identifiants d'accessibilité (`accessibilityIdentifier`, mêmes noms que les testTag d'Android),
+`shot("étape")` après chaque action. Version sur appareil réel (WebDriverAgent, `iphone-bridge`) : plus tard, elle demande l'identifiant Apple.
+
+## Relevé
 Saisie du relevé comme sur Android : choix d'un type du catalogue commun (`catalog/lumisite_catalog_2.json`, 99 entrées, lu dans l'application, jamais copié dans le dépôt), pose au doigt sur un plan importé (PDF ou image, échelle réglée par deux points et une distance) ou sur une grille en mètres, fiche objet (niveau, pièce, quantité, état, statut, sous-type, technologie, culot, puissance, température, référence, commentaire), photos rattachées (étiquette, vue), déplacement, suppression et rétablissement par versions (`supersedes`, `deleted`), compteurs par niveau et pièce, partage du dossier de visite (zip scellé, `copies.json`) relu par le code Kotlin. Voir `CONTRAT_CHAMPS.md`.
 Sur l'iPhone, l'objet sélectionné est transmis au mode mesure : les images portent son identifiant (`objet_lie`).
 Dossiers : `Documents/LumiSiteReleve/ses-…` (visible dans l'app Fichiers).

@@ -17,7 +17,8 @@ struct SiteMap: View {
     private struct R { var w: Double, e: Double, s: Double, n: Double }
     private enum Mode { case pan, new(e: Double, n: Double), corner(e: Double, n: Double), left, right, top, bottom, move(e: Double, n: Double, start: R) }
 
-    @State private var cx = 0.0, cy = 0.0
+    @State private var cx = 0.0
+    @State private var cy = 0.0
     @State private var scale: CGFloat = 0.001
     @State private var viewSize: CGSize = .zero
     @State private var pinchStart: CGFloat?

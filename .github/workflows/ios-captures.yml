@@ -1,0 +1,87 @@
+name: iOS captures d'écran (iPad et iPhone)
+
+# Outil de test d'interface Apple (équivalent de Maestro) : parcours XCUITest rejoués dans le simulateur iPad ET iPhone,
+# une capture à chaque étape, publiées en artefact « captures-iPad » / « captures-iPhone ».
+# Lecture locale : C:\Users\sebastien\analyse_0412\ios_captures.sh (voir ios/README.md).
+on:
+  push:
+    branches: ['ios/**']
+    paths: ['ios/**', 'catalog/**', '.github/workflows/ios-captures.yml']
+  workflow_dispatch: {}
+
+jobs:
+  captures:
+    name: Captures ${{ matrix.nom }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: iPad
+            prefixe: iPad
+          - nom: iPhone
+            prefixe: iPhone
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Simulateur ${{ matrix.nom }}
+        id: sim
+        shell: bash
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+          UDID=$(python3 - "${{ matrix.prefixe }}" <<'EOF'
+          import json, subprocess, sys
+          d = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))['devices']
+          c = []
+          for rt, devs in d.items():
+              if 'iOS' not in rt: continue
+              for x in devs:
+                  if x['name'].startswith(sys.argv[1]) and x.get('isAvailable', True): c.append((rt, 'Pro' in x['name'], x['name'], x['udid']))
+          c.sort()
+          print(c[-1][3])
+          sys.stderr.write('Simulateur retenu : %s %s\n' % (c[-1][2], c[-1][0]))
+          EOF
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Compilation pour test
+        shell: bash
+        run: |
+          cd ios
+          xcodebuild build-for-testing -project LumiSiteCapteur.xcodeproj -scheme LumiSiteCapteur -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=$(cat ANDROID_VERSION) LUMISITE_COMMIT=${GITHUB_SHA::7} CODE_SIGNING_ALLOWED=NO \
+            -skipPackagePluginValidation -skipMacroValidation > build.log 2>&1 || { grep -E "error:" build.log | head -40; tail -5 build.log; exit 1; }
+          tail -3 build.log
+      - name: Parcours de test
+        id: test
+        shell: bash
+        run: |
+          cd ios
+          rm -rf /tmp/lumi_shots result.xcresult
+          set +e
+          xcodebuild test-without-building -project LumiSiteCapteur.xcodeproj -scheme LumiSiteCapteur -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -resultBundlePath result.xcresult > test.log 2>&1
+          code=$?
+          grep -E "Test Case|error:|Executed" test.log | head -60
+          exit $code
+      - name: Rassembler les captures
+        if: always()
+        shell: bash
+        run: |
+          cd ios
+          mkdir -p captures/xcresult
+          xcrun xcresulttool export attachments --path result.xcresult --output-path captures/xcresult || echo "export xcresult impossible"
+          [ -d /tmp/lumi_shots ] && cp -R /tmp/lumi_shots captures/parcours || true
+          cp test.log build.log captures/ 2>/dev/null || true
+          grep -E "Test Case|error:" test.log > captures/resume.txt 2>/dev/null || true
+          echo "PNG : $(find captures -name '*.png' | wc -l)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-${{ matrix.nom }}
+          path: ios/captures
+          if-no-files-found: error

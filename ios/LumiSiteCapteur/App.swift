@@ -30,7 +30,7 @@ struct RootView: View {
             releve.onSelectionChanged = { [weak engine] id in engine?.linkImages(toObject: id) }
             // La synchro (Nearby) démarre dès l'ouverture de l'application, quel que soit l'onglet affiché.
             engine.refreshSessions()
-            if !sync.active { sync.start() }
+            if !sync.active && !UITestMode.on { sync.start() }
         }
     }
 }
@@ -144,7 +144,7 @@ struct ContentView: View {
             }
             .navigationTitle("LumiSite Capteur")
             .sheet(item: $share) { item in ActivityView(items: [item.url]) }
-            .onAppear { engine.refreshSessions(); if !sync.active { sync.start() } }
+            .onAppear { engine.refreshSessions(); if !sync.active && !UITestMode.on { sync.start() } }
         }
     }
 }

@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "0.4.0"
+    MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
     LUMISITE_COMMIT: "local"
     SWIFT_VERSION: "5.9"
@@ -16,7 +16,28 @@ packages:
   NearbyConnections:
     url: https://github.com/google/nearby
     branch: main
+schemes:
+  LumiSiteCapteur:
+    build:
+      targets:
+        LumiSiteCapteur: all
+    test:
+      config: Debug
+      targets:
+        - LumiSiteUITests
 targets:
+  LumiSiteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - LumiSiteUITests
+    dependencies:
+      - target: LumiSiteCapteur
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lumisite.capteur.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: LumiSiteCapteur
   LumiSiteCapteur:
     type: application
     platform: iOS

@@ -361,6 +361,7 @@ final class OneShotLocation: NSObject, CLLocationManagerDelegate {
 
     func request(_ completion: @escaping (LatLon?) -> Void) {
         done = completion
+        if UITestMode.on { DispatchQueue.main.async { self.finish(LatLon(lat: UITestMode.fixedLat, lon: UITestMode.fixedLon)) }; return }
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }

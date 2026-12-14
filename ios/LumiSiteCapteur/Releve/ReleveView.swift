@@ -159,7 +159,7 @@ struct VisitScreen: View {
                     Text("Plan :").font(.footnote.weight(.medium))
                     Chip(title: "Grille", selected: store.planId == nil) { store.showPlan(nil) }
                     ForEach(store.plans) { p in Chip(title: p.name, selected: store.planId == p.id) { store.showPlan(p.id) } }
-                    Button("Importer un plan…") { importing = true }.buttonStyle(.bordered).font(.footnote)
+                    Button("Importer un plan…") { if UITestMode.on { store.importPlan(from: UITestMode.samplePlanURL(), name: "") } else { importing = true } }.buttonStyle(.bordered).font(.footnote)
                 }
             }
             if let p = store.plan {

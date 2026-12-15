@@ -172,7 +172,6 @@ struct PlanView: View {
                         .onEnded { _ in pinchStart = nil }
                 )
                 miniMenu
-                if UITestMode.on { Text("dbg \(Int(viewSize.width))x\(Int(viewSize.height)) s=\(scale) osm=\(store.showOSM ? 1 : 0) fr=\(store.osmFrame != nil ? 1 : 0) tick=\(tiles.tick) fit=\(fitted ?? "-")").font(.system(size: 9)).foregroundColor(.red).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).allowsHitTesting(false) }
                 VStack(spacing: 6) {
                     controlButton("plus.magnifyingglass") { scale = min(600, scale * 1.5) }
                     controlButton("minus.magnifyingglass") { scale = max(2, scale / 1.5) }

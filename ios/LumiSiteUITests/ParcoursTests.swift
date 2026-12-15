@@ -82,18 +82,19 @@ extension LumiUITestCase {
         b.tap(); return true
     }
 
+    /// Ferme la feuille de partage (processus distinct : ses boutons ne sont pas toujours visibles de XCUITest).
     func dismissSheet() {
-        func ouverte() -> Bool { app.buttons["Copy"].exists || app.buttons["Copier"].exists || app.staticTexts["ZIP Archive"].exists }
-        for _ in 0..<3 where ouverte() {
-            for label in ["Close", "Fermer"] {
-                let b = app.buttons[label].firstMatch
-                if b.exists { b.tap(); pause(1) }
-            }
-            if !ouverte() { return }
-            app.swipeDown(); pause(1)
-            if !ouverte() { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.97)).tap(); pause(1)
+        let large = app.windows.firstMatch.frame.width >= 700
+        for label in ["Close", "Fermer"] {
+            let b = app.buttons[label].firstMatch
+            if b.exists { b.tap(); pause(1); return }
         }
+        if large {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.55)).tap()
+        } else {
+            app.swipeDown()
+        }
+        pause(1)
     }
 
     func planPoint(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {

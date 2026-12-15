@@ -56,3 +56,4 @@ Le nom facultatif, saisi avant la captation, apparaît dans la liste des visites
 ## Usage terrain
 Démarrer la captation, poser l'appareil ou le porter, faire un **top de synchro au début et à la fin** à côté du maître
 (qui enregistre aussi), arrêter, partager le zip vers le PC.
+

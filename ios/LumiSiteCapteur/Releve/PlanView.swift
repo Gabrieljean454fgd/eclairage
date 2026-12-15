@@ -38,6 +38,7 @@ struct PlanView: View {
     @State private var image: UIImage?
     @State private var fitted: String?
     @ObservedObject private var tiles = OSMTiles.shared
+    @EnvironmentObject private var theme: ThemeModel
 
     private var effMpp: Double { store.plan?.metresPerPixel ?? 0.01 }
 
@@ -264,6 +265,8 @@ struct PlanView: View {
         } else {
             drawGrid(&ctx, size)
         }
+        // Thèmes nuit : le fond clair (plan blanc, tuiles OSM) est assombri pour ne pas éblouir.
+        if theme.mode != .day { ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62))) }
         // Objets (ceux d'un autre niveau que le plan affiché sont estompés).
         for e in store.current {
             guard let s = e.manualSite else { continue }

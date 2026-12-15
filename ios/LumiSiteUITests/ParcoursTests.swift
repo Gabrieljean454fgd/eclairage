@@ -92,7 +92,8 @@ extension LumiUITestCase {
         if large {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.55)).tap()
         } else {
-            app.swipeDown()
+            // iPhone : feuille plein écran, bouton de fermeture en haut à droite.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.118)).tap()
         }
         pause(1)
     }

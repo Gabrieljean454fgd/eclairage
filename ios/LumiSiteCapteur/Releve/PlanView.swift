@@ -417,7 +417,7 @@ struct PlanView: View {
             let a = toScreen(0, h), b = toScreen(w, 0)
             let r = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
             if theme.mode == .day { ctx.draw(Image(uiImage: img), in: r) }
-            else { ctx.drawLayer { l in l.addFilter(.colorInvert); l.draw(Image(uiImage: img), in: r) } }  // nuit : plan inversé, texte lisible
+            else { ctx.drawLayer { l in l.addFilter(.colorInvert()); l.draw(Image(uiImage: img), in: r) } }  // nuit : plan inversé, texte lisible
         } else if store.showOSM, let frame = store.osmFrame {
             _ = tiles.tick
             tiles.draw(&ctx, size: size, frame: frame, scale: Double(scale), toWorld: { toWorld($0) }, toScreen: { toScreen($0, $1) })

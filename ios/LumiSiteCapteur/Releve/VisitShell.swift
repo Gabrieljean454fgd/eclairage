@@ -54,7 +54,7 @@ struct VisitShell: View {
             Text(tab.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             Spacer()
             Button(collapsed ? "Déplier" : "Replier") { collapsed.toggle() }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote)
+                .buttonStyle(OutlinedStyle()).font(.footnote)
                 .accessibilityIdentifier("session_replier")
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -112,11 +112,13 @@ struct VisitShell: View {
                 HStack {
                     Spacer()
                     Button(mapFull ? "Réduire" : "Plein") { mapFull.toggle() }
-                        .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote)
+                        .buttonStyle(OutlinedStyle()).font(.footnote)
                         .background(.thinMaterial, in: Capsule())
                         .accessibilityIdentifier("session_plein")
                 }
                 .padding(.top, 6).padding(.trailing, 56)
+                // Message au bas de la carte (au-dessus de l'échelle) : ne masque ni les puces « Fond » ni les champs du panneau.
+                VStack { Spacer(); MessageBanner().padding(.bottom, 44) }.allowsHitTesting(true)
             }
         }
     }
@@ -128,7 +130,7 @@ struct VisitShell: View {
                 Button {
                     if UITestMode.on { store.importPlan(from: UITestMode.samplePlanURL(), name: "") } else { importing = true }
                 } label: { Label("Importer un plan…", systemImage: "doc.badge.plus").lineLimit(1) }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote)
+                    .buttonStyle(OutlinedStyle()).font(.footnote)
                     .accessibilityIdentifier("plan_importer")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
@@ -146,7 +148,7 @@ struct VisitShell: View {
                     HStack {
                         TextField("Nom du niveau", text: $planName).textFieldStyle(.roundedBorder).frame(maxWidth: 170)
                             .onSubmit { store.renamePlan(p.id, planName) }
-                        Button("Échelle") { calibration = [] }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        Button("Échelle") { calibration = [] }.buttonStyle(OutlinedStyle())
                             .accessibilityIdentifier("plan_echelle")
                         Text(p.metresPerPixel.map { String(format: "1 px = %.1f cm", $0 * 100) } ?? "échelle non réglée")
                             .font(.caption).foregroundColor(p.metresPerPixel == nil ? .red : .secondary)
@@ -192,9 +194,9 @@ struct VisitShell: View {
                             store.message = "Échelle réglée."
                         } else { store.message = "Distance invalide." }
                     }.buttonStyle(.borderedProminent).accessibilityIdentifier("plan_echelle_valider")
-                    Button("Reprendre") { calibration = [] }.buttonStyle(.bordered)
+                    Button("Reprendre") { calibration = [] }.buttonStyle(OutlinedStyle())
                 }
-                Button("Annuler") { calibration = nil; distance = "" }.buttonStyle(.bordered)
+                Button("Annuler") { calibration = nil; distance = "" }.buttonStyle(OutlinedStyle())
             }
         }
     }
@@ -295,7 +297,7 @@ struct ExportPanel: View {
                 Text(info).font(.footnote).foregroundStyle(.tint).accessibilityIdentifier("export_info")
             }
             if let last = store.lastExport, !store.busy {
-                Button("Partager le dernier export") { store.shareURL = last }.buttonStyle(.bordered)
+                Button("Partager le dernier export") { store.shareURL = last }.buttonStyle(OutlinedStyle())
                     .accessibilityIdentifier("export_partager_dernier")
             }
             Text("La feuille de partage propose « Enregistrer dans Fichiers », AirDrop, Mail… Les visites sont aussi visibles dans l'app Fichiers > LumiSite Capteur.")
@@ -368,7 +370,7 @@ struct AnnoterPanel: View {
                     .accessibilityIdentifier("session_annoter_commentaire_facultatif")
             }
             HStack {
-                Button { store.undoDraw() } label: { Text("↶ Annuler") }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                Button { store.undoDraw() } label: { Text("↶ Annuler") }.buttonStyle(OutlinedStyle())
                     .disabled(store.drawPts.isEmpty && store.shapes.isEmpty).accessibilityIdentifier("session_annoter_annuler")
             }
             if let e = store.selected { SelectedPanel(store: store, event: e, moving: $moving, moveTarget: $moveTarget) }
@@ -381,7 +383,7 @@ struct AnnoterPanel: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
                     .buttonStyle(.plain)
-                    Button { store.deleteShape(sh.id) } label: { Text("🗑") }.buttonStyle(.bordered).accessibilityLabel("Supprimer la forme")
+                    Button { store.deleteShape(sh.id) } label: { Text("🗑") }.buttonStyle(OutlinedStyle()).accessibilityLabel("Supprimer la forme")
                 }
             }
             PlacedList()

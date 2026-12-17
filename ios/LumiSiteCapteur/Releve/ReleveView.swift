@@ -84,7 +84,7 @@ struct PlacedList: View {
                         .padding(.vertical, 6)
                     }
                     .buttonStyle(.plain)
-                    Button { store.delete(e.id) } label: { Text("🗑") }.buttonStyle(.bordered).accessibilityLabel("Supprimer")
+                    Button { store.delete(e.id) } label: { Text("🗑") }.buttonStyle(OutlinedStyle()).accessibilityLabel("Supprimer")
                 }
             }
         }

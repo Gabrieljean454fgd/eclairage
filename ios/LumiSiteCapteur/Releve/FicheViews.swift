@@ -84,13 +84,13 @@ struct NudgeCross: View {
                 Chip(title: "10 cm", selected: step == 0.1) { step = 0.1 }
                 Chip(title: "50 cm", selected: step == 0.5) { step = 0.5 }
             }
-            Button("↑") { onMove(Enu(e: site.e, n: site.n + step, u: site.u)) }.buttonStyle(.bordered)
+            Button("↑") { onMove(Enu(e: site.e, n: site.n + step, u: site.u)) }.buttonStyle(OutlinedStyle())
             HStack(spacing: 8) {
-                Button("←") { onMove(Enu(e: site.e - step, n: site.n, u: site.u)) }.buttonStyle(.bordered)
+                Button("←") { onMove(Enu(e: site.e - step, n: site.n, u: site.u)) }.buttonStyle(OutlinedStyle())
                 Text(String(format: "E %.2f\nN %.2f", site.e, site.n)).font(.caption).multilineTextAlignment(.center)
-                Button("→") { onMove(Enu(e: site.e + step, n: site.n, u: site.u)) }.buttonStyle(.bordered)
+                Button("→") { onMove(Enu(e: site.e + step, n: site.n, u: site.u)) }.buttonStyle(OutlinedStyle())
             }
-            Button("↓") { onMove(Enu(e: site.e, n: site.n - step, u: site.u)) }.buttonStyle(.bordered)
+            Button("↓") { onMove(Enu(e: site.e, n: site.n - step, u: site.u)) }.buttonStyle(OutlinedStyle())
         }
         .frame(maxWidth: .infinity)
     }
@@ -171,7 +171,7 @@ struct SelectedPanel: View {
                 Text("Relevé sélectionné : \(store.label(of: event))\(photosText)").font(.subheadline.weight(.semibold))
                 Spacer()
                 Button { confirmDelete = true } label: { Text("🗑").font(.title3) }
-                    .buttonStyle(.bordered).accessibilityLabel("Supprimer le relevé")
+                    .buttonStyle(OutlinedStyle()).accessibilityLabel("Supprimer le relevé")
             }
             if let p = (moving ? moveTarget : nil) ?? pos {
                 Text(String(format: "E %.2f, N %.2f m", p.e, p.n)).font(.caption)
@@ -183,32 +183,32 @@ struct SelectedPanel: View {
                         if let t = moveTarget { store.move(event.id, to: t) }
                         moving = false; moveTarget = nil
                     }.buttonStyle(.borderedProminent).disabled(moveTarget == nil)
-                    Button("Annuler") { moving = false; moveTarget = nil }.buttonStyle(.bordered)
+                    Button("Annuler") { moving = false; moveTarget = nil }.buttonStyle(OutlinedStyle())
                 }
             } else {
                 HStack {
                     if pos != nil { Button("Déplacer") { moveTarget = nil; moving = true }.buttonStyle(.borderedProminent) }
-                    Button(open ? "Détails ▾" : "Détails ▸") { open.toggle() }.buttonStyle(.bordered)
-                    Button("Fermer") { store.select(nil) }.buttonStyle(.bordered)
+                    Button(open ? "Détails ▾" : "Détails ▸") { open.toggle() }.buttonStyle(OutlinedStyle())
+                    Button("Fermer") { store.select(nil) }.buttonStyle(OutlinedStyle())
                 }
                 if open {
                     HStack {
-                        Button("Photo étiquette (\(store.photoCount(event, role: "etiquette")))") { photoRole = .etiquette }.buttonStyle(.bordered)
-                        Button("Photo vue (\(store.photoCount(event, role: "vue")))") { photoRole = .vue }.buttonStyle(.bordered)
+                        Button("Photo étiquette (\(store.photoCount(event, role: "etiquette")))") { photoRole = .etiquette }.buttonStyle(OutlinedStyle())
+                        Button("Photo vue (\(store.photoCount(event, role: "vue")))") { photoRole = .vue }.buttonStyle(OutlinedStyle())
                     }
                     if let p = pos { NudgeCross(site: p) { store.move(event.id, to: $0) } }
                     Button("Déplacer au point touché sur la carte") {
                         if let q = store.picked { store.move(event.id, to: Enu(e: q.e, n: q.n, u: pos?.u ?? 0)); store.picked = nil }
-                    }.buttonStyle(.bordered).disabled(store.picked == nil)
+                    }.buttonStyle(OutlinedStyle()).disabled(store.picked == nil)
                     DetailsFormView(store: store, code: event.kind, values: $fiche)
                     TextField("Commentaire", text: $note).textFieldStyle(.roundedBorder)
                     HStack {
                         Button("Enregistrer") { save() }.buttonStyle(.borderedProminent)
-                        Button("Changer de famille") { changeFamily.toggle() }.buttonStyle(.bordered)
+                        Button("Changer de famille") { changeFamily.toggle() }.buttonStyle(OutlinedStyle())
                         Button("Dupliquer ici") {
                             if let q = store.picked { store.duplicate(event.id, at: q); store.picked = nil }
                             else { store.message = "Touchez d'abord le plan à l'endroit de la copie." }
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(OutlinedStyle())
                     }
                     if let it = store.item(event.kind), let cat = store.catalog {
                         Text("Famille et type actuels : \(cat.breadcrumb(it))").font(.caption)

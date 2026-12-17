@@ -12,6 +12,10 @@ struct SiteMap: View {
     var focusTick: Int
     /// `wideView` : vue d'ensemble de départ (aucune position connue).
     var wideView: Bool
+    /// Contours OSM du rectangle (bâtiments, lampadaires…) et références retenues ; toucher un bâtiment le retient ou le retire.
+    var features: [OsmFeature] = []
+    var selectedRefs: [String] = []
+    var onToggle: (String) -> Void = { _ in }
     var onPick: (LatLon) -> Void
 
     private struct R { var w: Double, e: Double, s: Double, n: Double }
@@ -33,7 +37,8 @@ struct SiteMap: View {
     private func focus() {
         guard viewSize.width > 10 else { return }
         cx = 0; cy = 0
-        scale = wideView ? viewSize.width / 1_100_000 : viewSize.width / 110
+        // Vue d'ensemble, ou environ 80 m de large : la barre d'échelle indique 20 m (comme Android après une recherche d'adresse).
+        scale = wideView ? viewSize.width / 1_100_000 : viewSize.width / 80
     }
 
     private func rectENU() -> R? {
@@ -101,7 +106,12 @@ struct SiteMap: View {
                                 let dist = hypot(v.translation.width, v.translation.height)
                                 if let m = mode {
                                     switch m {
-                                    case .pan: if !drawing && dist <= 6 { onPick(frame.latLon(e: world(v.location).e, n: world(v.location).n)) }
+                                    case .pan:
+                                        if !drawing && dist <= 6 {
+                                            let w = world(v.location)
+                                            if let ref = buildingRef(at: w) { onToggle(ref) }
+                                            else { onPick(frame.latLon(e: w.e, n: w.n)) }
+                                        }
                                     case .new: if let r = rectENU(), r.e - r.w < 3 || r.n - r.s < 3 { rect = nil }
                                     default: break
                                     }
@@ -141,11 +151,51 @@ struct SiteMap: View {
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nouveau_site_carte")
+        .accessibilityValue(visibleWidthText())
+    }
+
+    /// Bâtiment OSM sous le point touché (le plus petit si plusieurs se recouvrent).
+    private func buildingRef(at w: Enu) -> String? {
+        let f = frame
+        func ring(_ r: [LatLon]) -> [Enu] { r.map { let q = f.enu($0); return Enu(e: q.e, n: q.n) } }
+        var best: (String, Double)?
+        for ft in features where ft.category == "building" && ft.geometry.count >= 3 {
+            let outers = ([ft.geometry] + ft.outers).map(ring)
+            let fp = OsmSelection.Footprint(outers: outers, holes: ft.holes.map(ring))
+            guard fp.contains(w) else { continue }
+            let pts = outers[0]
+            let area = abs(zip(pts, pts.dropFirst() + [pts[0]]).reduce(0.0) { $0 + $1.0.e * $1.1.n - $1.1.e * $1.0.n }) / 2
+            if best == nil || area < best!.1 { best = (ft.ref, area) }
+        }
+        return best?.0
     }
 
     private func zoomButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.title3).frame(width: 40, height: 40).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8)) }
             .foregroundColor(.primary)
+    }
+
+    /// Contours OSM : bâtiments retenus en rose, les autres en gris ; lampadaires et entrées en petits points.
+    private func drawOsm(_ ctx: inout GraphicsContext, _ f: GeoFrame) {
+        guard !features.isEmpty else { return }
+        let pink = Color(red: 0.85, green: 0, blue: 0.5)
+        for ft in features {
+            let pts = { (r: [LatLon]) in r.map { (l: LatLon) -> CGPoint in let q = f.enu(l); return screen(q.e, q.n) } }
+            if ft.category == "building" {
+                var path = Path()
+                for ring in [ft.geometry] + ft.outers + ft.holes {
+                    let p = pts(ring)
+                    guard let f0 = p.first, p.count >= 3 else { continue }
+                    path.move(to: f0); for q in p.dropFirst() { path.addLine(to: q) }; path.closeSubpath()
+                }
+                let on = selectedRefs.contains(ft.ref)
+                ctx.fill(path, with: .color((on ? pink : Color.gray).opacity(on ? 0.30 : 0.12)), style: FillStyle(eoFill: true))
+                ctx.stroke(path, with: .color(on ? pink : Color.gray), lineWidth: on ? 3 : 1.5)
+            } else if let g = ft.geometry.first, ft.geometry.count == 1 {
+                let q = f.enu(g), p = screen(q.e, q.n)
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.orange))
+            }
+        }
     }
 
     private func visibleWidthText() -> String {
@@ -158,6 +208,7 @@ struct SiteMap: View {
         _ = tiles.tick
         let f = frame
         tiles.draw(&ctx, size: size, frame: f, scale: Double(scale), toWorld: { world($0) }, toScreen: { screen($0, $1) })
+        drawOsm(&ctx, f)
         if let r = rectENU() {
             let a = screen(r.w, r.n), b = screen(r.e, r.s)
             let path = Path(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))

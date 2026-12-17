@@ -92,3 +92,27 @@ struct ThemedRoot<Content: View>: View {
             .colorMultiply(theme.mode == .nightRed ? Color(red: 1, green: 0.25, blue: 0.25) : .white)
     }
 }
+
+/// Bouton secondaire « contour » d'Android (OutlinedButton) : fond transparent, trait et texte de la couleur du thème. Les actions
+/// principales gardent le bouton plein (`.borderedProminent`).
+struct OutlinedStyle: ButtonStyle {
+    var color: Color?
+    func makeBody(configuration: Configuration) -> some View { OutlinedBody(configuration: configuration, color: color) }
+
+    private struct OutlinedBody: View {
+        let configuration: ButtonStyleConfiguration
+        let color: Color?
+        @EnvironmentObject private var theme: ThemeModel
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            let c = color ?? theme.accent
+            configuration.label
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .foregroundColor(c)
+                .background(Capsule().fill(c.opacity(configuration.isPressed ? 0.15 : 0)))
+                .overlay(Capsule().strokeBorder(c.opacity(0.7), lineWidth: 1.5))
+                .opacity(enabled ? 1 : 0.4)
+                .contentShape(Capsule())
+        }
+    }
+}

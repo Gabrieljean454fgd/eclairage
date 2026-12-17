@@ -244,7 +244,7 @@ struct PlanView: View {
     /// Un menu : `p` = centre du symbole. Bord bas à 24 pt au-dessus (ou bord haut à 24 pt dessous), marges 6 pt, 56 pt à droite (zoom).
     private func placed<Content: View>(at p: CGPoint, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
         let h: CGFloat = 54
-        let lo = width / 2 + 6, hi = max(lo, viewSize.width - 56 - width / 2)
+        let lo = (width + 8) / 2 + 6, hi = max(lo, viewSize.width - 56 - (width + 8) / 2)
         let x = min(max(p.x, lo), hi)
         let y = menuBelow(p) ? p.y + 24 + h / 2 : p.y - 24 - h / 2
         return content()
@@ -268,7 +268,7 @@ struct PlanView: View {
                             Button { onFinishMove(true) } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
                                 .buttonStyle(.borderedProminent).disabled(moveTarget == nil).accessibilityIdentifier("carte_menu_valider")
                             Button { onFinishMove(false) } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
-                                .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                                .buttonStyle(OutlinedStyle()).accessibilityIdentifier("carte_menu_annuler")
                         }
                     }
                 } else if confirmDelete {
@@ -297,7 +297,7 @@ struct PlanView: View {
                             } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
                                 .buttonStyle(.borderedProminent).accessibilityIdentifier("carte_menu_valider")
                             Button { shapeMove = nil } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
-                                .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                                .buttonStyle(OutlinedStyle()).accessibilityIdentifier("carte_menu_annuler")
                         }
                     }
                 } else if confirmDelete {
@@ -375,7 +375,7 @@ struct PlanView: View {
             TextField(store.selected == nil ? "Commentaire (facultatif)" : "Commentaire", text: Binding(get: { textEdit?.comment ?? "" }, set: { textEdit?.comment = $0 }))
                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("carte_texte_commentaire")
             HStack {
-                Button("Annuler") { textEdit = nil }.buttonStyle(.bordered).accessibilityIdentifier("carte_texte_annuler")
+                Button("Annuler") { textEdit = nil }.buttonStyle(OutlinedStyle()).accessibilityIdentifier("carte_texte_annuler")
                 Spacer()
                 Button("Enregistrer") {
                     if let e = store.selected { store.setNote(e.id, textEdit?.comment ?? "") }
@@ -421,6 +421,16 @@ struct PlanView: View {
         } else if store.showOSM, let frame = store.osmFrame {
             _ = tiles.tick
             tiles.draw(&ctx, size: size, frame: frame, scale: Double(scale), toWorld: { toWorld($0) }, toScreen: { toScreen($0, $1) })
+            for fp in store.siteFootprints {
+                var path = Path()
+                for ring in fp.outers + fp.holes {
+                    let pts = ring.map { toScreen($0.e, $0.n) }
+                    guard let f0 = pts.first else { continue }
+                    path.move(to: f0); for q in pts.dropFirst() { path.addLine(to: q) }; path.closeSubpath()
+                }
+                ctx.fill(path, with: .color(Color(red: 0.85, green: 0, blue: 0.5).opacity(0.14)), style: FillStyle(eoFill: true))
+                ctx.stroke(path, with: .color(Color(red: 0.85, green: 0, blue: 0.5)), lineWidth: 2)
+            }
             ctx.draw(Text("© OpenStreetMap contributors").font(.system(size: 10)).foregroundColor(inkColor),
                      at: CGPoint(x: size.width - 80, y: size.height - 10))
         } else {

@@ -146,11 +146,12 @@ final class ReleveStore: ObservableObject {
     }
 
     /// Crée une visite. `origin` = origine géographique du site (sinon 0, 0 et source « UNKNOWN » : pas de carte, positions en mètres).
-    func createVisit(siteName: String, visitName: String, origin: LatLon?, originSource: String = "DEVICE_GNSS", zone: BBox? = nil) {
+    func createVisit(siteName: String, visitName: String, origin: LatLon?, originSource: String = "DEVICE_GNSS", zone: BBox? = nil,
+                     osm: OsmSnapshot? = nil, selectedBuildings: [String] = []) {
         let s = siteName.trimmingCharacters(in: .whitespacesAndNewlines)
         let site = Site(id: Ids.new("site"), name: s.isEmpty ? "Site" : s, origin: origin ?? LatLon(lat: 0, lon: 0),
                         originSource: origin == nil ? "UNKNOWN" : originSource, createdUtcMs: Clock.utcMs(),
-                        bbox: zone, rects: zone.map { [$0] })
+                        bbox: zone ?? osm?.bbox, rects: zone.map { [$0] }, osm: osm, selectedBuildingOsmRefs: selectedBuildings)
         let v = visitName.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let f = try VisitFolder(parent: Self.rootDir, site: site, name: v.isEmpty ? "Visite" : v, device: device)
@@ -422,10 +423,16 @@ final class ReleveStore: ObservableObject {
         return UIImage(contentsOfFile: v.url.appendingPathComponent(p.file).path)
     }
 
+    /// Emprises des bâtiments OSM retenus à la création du site (en mètres du site), dessinées sur le fond OSM de la visite.
+    var siteFootprints: [OsmSelection.Footprint] {
+        guard let site = visit?.site, site.osm != nil else { return [] }
+        return OsmSelection.footprints(site)
+    }
+
     /// Repère géographique du site (nil quand la visite n'a pas d'origine connue : pas de carte).
     var osmFrame: GeoFrame? {
         guard let o = visit?.site.origin, !(o.lat == 0 && o.lon == 0) else { return nil }
-        return GeoFrame(o)
+        return GeoFrame(o, exact: true)
     }
 
     func showOSMBase() { planId = nil; picked = nil; showOSM = true }

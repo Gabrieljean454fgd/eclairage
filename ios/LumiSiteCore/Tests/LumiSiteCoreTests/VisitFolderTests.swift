@@ -15,8 +15,16 @@ final class VisitFolderTests: XCTestCase {
         let cat = try CatalogReader.read(at: catalogURL)
 
         let zone = BBox(south: 44.9995, west: 2.9993, north: 45.0005, east: 3.0007)
+        // Contours OSM fictifs : un bâtiment autour de l'origine (retenu par le rectangle) et un autre plus loin.
+        let osmDoc = #"{"elements":[{"type":"node","id":1,"lat":44.9999,"lon":2.9999},{"type":"node","id":2,"lat":44.9999,"lon":3.0001},{"type":"node","id":3,"lat":45.0001,"lon":3.0001},{"type":"node","id":4,"lat":45.0001,"lon":2.9999},{"type":"node","id":5,"lat":45.01,"lon":3.01},{"type":"node","id":6,"lat":45.01,"lon":3.0102},{"type":"node","id":7,"lat":45.0102,"lon":3.0102},{"type":"way","id":10,"nodes":[1,2,3,4,1],"tags":{"building":"yes"}},{"type":"way","id":11,"nodes":[5,6,7,5],"tags":{"building":"yes"}}]}"#
+        let feats = OsmMapParser.features(OsmMapParser.parse(osmDoc))
+        let snap = OsmSnapshot(source: "API OSM v0.6 (OpenStreetMap)", endpoint: "https://api.openstreetmap.org/api/0.6/map.json",
+                               query: "bbox fictive", retrievedUtcMs: Clock.utcMs(), bbox: zone, features: feats)
+        let refs = OsmSelection.buildingsIn(zone, feats)
+        XCTAssertEqual(refs, ["way/10"])
         let site = Site(id: Ids.new("site"), name: "Essai iPad", origin: LatLon(lat: 45.0, lon: 3.0),
-                        originSource: "COORDINATES", createdUtcMs: Clock.utcMs(), bbox: zone, rects: [zone])
+                        originSource: "COORDINATES", createdUtcMs: Clock.utcMs(), bbox: zone, rects: [zone], osm: snap,
+                        selectedBuildingOsmRefs: refs)
         let visit = try VisitFolder(parent: parent, site: site, name: "Visite fictive",
                                     device: Device(id: Ids.new("dev"), model: "iPad", osVersion: "17", appVersion: "test"))
         let item = try XCTUnwrap(cat.byCode("LS_ECLAIRAGE_DOWNLIGHT"))

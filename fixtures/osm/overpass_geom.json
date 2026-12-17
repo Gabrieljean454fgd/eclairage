@@ -1,0 +1,115 @@
+{
+ "version": 0.6,
+ "generator": "fixture synth\u00e9tique LumiSite",
+ "elements": [
+  {
+   "type": "way",
+   "id": 10,
+   "nodes": [
+    1,
+    2,
+    3,
+    4,
+    1
+   ],
+   "geometry": [
+    {
+     "lat": 43.6044,
+     "lon": 1.4439
+    },
+    {
+     "lat": 43.6044,
+     "lon": 1.4441
+    },
+    {
+     "lat": 43.6046,
+     "lon": 1.4441
+    },
+    {
+     "lat": 43.6046,
+     "lon": 1.4439
+    },
+    {
+     "lat": 43.6044,
+     "lon": 1.4439
+    }
+   ],
+   "tags": {
+    "building": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 20,
+   "lat": 43.6045,
+   "lon": 1.4442,
+   "tags": {
+    "highway": "street_lamp"
+   }
+  },
+  {
+   "type": "relation",
+   "id": 30,
+   "members": [
+    {
+     "type": "way",
+     "ref": 11,
+     "role": "outer",
+     "geometry": [
+      {
+       "lat": 43.605,
+       "lon": 1.445
+      },
+      {
+       "lat": 43.605,
+       "lon": 1.4452
+      },
+      {
+       "lat": 43.6052,
+       "lon": 1.4452
+      },
+      {
+       "lat": 43.6052,
+       "lon": 1.445
+      },
+      {
+       "lat": 43.605,
+       "lon": 1.445
+      }
+     ]
+    },
+    {
+     "type": "way",
+     "ref": 12,
+     "role": "inner",
+     "geometry": [
+      {
+       "lat": 43.6044,
+       "lon": 1.4439
+      },
+      {
+       "lat": 43.6044,
+       "lon": 1.4441
+      },
+      {
+       "lat": 43.6046,
+       "lon": 1.4441
+      },
+      {
+       "lat": 43.6046,
+       "lon": 1.4439
+      },
+      {
+       "lat": 43.6044,
+       "lon": 1.4439
+      }
+     ]
+    }
+   ],
+   "tags": {
+    "type": "multipolygon",
+    "building": "yes"
+   }
+  }
+ ]
+}

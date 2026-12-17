@@ -57,7 +57,7 @@ struct RootView: View {
                     }
                 }
             }
-            .overlay(alignment: .top) { MessageBanner().padding(.top, releve.visit != nil ? 56 : 8) }
+            .overlay(alignment: .bottom) { if releve.visit == nil { MessageBanner() } }
             .sheet(isPresented: $nav.showCapteur) { CapteurSheet() }
             .sheet(isPresented: Binding(get: { releve.shareURL != nil }, set: { if !$0 { releve.shareURL = nil } })) {
                 if let u = releve.shareURL { ActivityView(items: [u]) }
@@ -79,7 +79,7 @@ struct CapteurSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("← Retour") { nav.showCapteur = false }.buttonStyle(.bordered).accessibilityIdentifier("capteur_retour")
+                Button("← Retour") { nav.showCapteur = false }.buttonStyle(OutlinedStyle()).accessibilityIdentifier("capteur_retour")
                 Spacer()
             }
             .padding(8)
@@ -148,7 +148,7 @@ struct ContentView: View {
                     }
                     if !sync.stateText.contains("connecté au maître") {
                         Button("Top de synchro manuel (sans maître)") { engine.emitChirp() }
-                            .buttonStyle(.bordered).disabled(!engine.running)
+                            .buttonStyle(OutlinedStyle()).disabled(!engine.running)
                     }
                 } header: { Text("Captation") } footer: {
                     Text("Connecté au maître, les tops de synchro sont automatiques : l'iPhone émet son chirp + identifiant quand le maître lance un top. Le maître peut aussi démarrer et arrêter la captation.")

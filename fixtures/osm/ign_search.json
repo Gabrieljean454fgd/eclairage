@@ -1,0 +1,21 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     1.444,
+     43.6045
+    ]
+   },
+   "properties": {
+    "label": "1 Rue Exemple 31000 Toulouse",
+    "id": "31555_0001_00001",
+    "city": "Toulouse",
+    "district": "Capitole"
+   }
+  }
+ ]
+}

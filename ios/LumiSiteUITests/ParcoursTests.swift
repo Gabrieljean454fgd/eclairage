@@ -121,6 +121,15 @@ final class ParcoursTests: LumiUITestCase {
     func testSiteCartePlanPoseExport() {
         tap("accueil_nouveau_releve"); pause(1)
         shot("nouveau_site_vide")
+        // Recherche d'adresse (réponse figée) : la carte s'ouvre à environ 20 m d'échelle, pas à 1100 km.
+        XCTAssertTrue((find("nouveau_site_carte").value as? String ?? "").hasSuffix("km"), "vue d'ensemble au départ")
+        saisir("nouveau_site_adresse_lieu", "1 rue exemple"); dismissKeyboard()
+        tap("nouveau_site_rechercher"); pause(2)
+        shot("site_adresse_resultats")
+        tap("nouveau_site_resultat"); pause(4)
+        shot("site_adresse_carte_20m")
+        let largeur = find("nouveau_site_carte").value as? String ?? ""
+        XCTAssertTrue(largeur.hasSuffix(" m") && !largeur.contains("km") && (Double(largeur.dropLast(2)) ?? 9999) <= 150, "largeur visible après recherche : \(largeur)")
         saisir("nouveau_site_latitude_wgs84", "43.6045")
         dismissKeyboard()
         saisir("nouveau_site_longitude", "1.444")
@@ -132,6 +141,15 @@ final class ParcoursTests: LumiUITestCase {
         shot("site_nom_ville")
         tap("nouveau_site_autour_de_l_origine"); pause(2)
         shot("site_rectangle_autour_origine")
+        // Contours OSM récupérés tout seuls (réponse figée) : le bâtiment du rectangle est retenu ; un toucher le retire puis le remet.
+        let retenus = app.staticTexts["nouveau_site_batiments_selectionnes"]
+        XCTAssertTrue(retenus.waitForExistence(timeout: 20), "contours OSM : bâtiment retenu par le rectangle")
+        shot("site_contours_osm")
+        find("nouveau_site_carte").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); pause(1)
+        XCTAssertFalse(retenus.exists, "bâtiment retiré par un toucher")
+        shot("site_batiment_retire")
+        find("nouveau_site_carte").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); pause(1)
+        XCTAssertTrue(retenus.exists, "bâtiment remis par un toucher")
         tap("nouveau_site_tracer_le_rectangle"); pause(1)
         let carte = find("nouveau_site_carte")
         carte.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.2, thenDragTo: carte.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.55)))
@@ -179,6 +197,10 @@ final class ParcoursTests: LumiUITestCase {
         tapContaining("Annuler"); pause(1); shot("suppression_annulee")
 
         tap("session_annoter"); pause(1); shot("onglet_annoter")
+        tap("session_replier"); pause(1); shot("panneau_replie")
+        tap("session_replier"); pause(1)
+        tap("session_plein"); pause(1); shot("carte_pleine")
+        tap("session_plein"); pause(1)
         tap("session_annoter_note"); pause(1)
         planPoint(0.7, 0.25).tap(); pause(1); shot("annoter_note_posee")
         tap("session_annoter_ligne"); pause(1)
@@ -188,6 +210,10 @@ final class ParcoursTests: LumiUITestCase {
         planPoint(0.55, 0.5).tap(); planPoint(0.85, 0.8).tap(); pause(1); shot("annoter_rectangle")
         tap("session_annoter_selection"); pause(1)
         planPoint(0.7, 0.5).tap(); pause(1); shot("menu_forme")
+        tap("carte_menu_dupliquer"); pause(1); shot("forme_dupliquee")
+        tap("carte_menu_deplacer"); pause(1)
+        planPoint(0.3, 0.9).press(forDuration: 0.1, thenDragTo: planPoint(0.4, 0.93)); pause(1); shot("forme_deplacement")
+        tap("carte_menu_valider"); pause(1); shot("forme_deplacee")
         tap("carte_menu_texte"); pause(1)
         saisir("carte_texte_libelle", "local technique"); dismissKeyboard()
         tap("carte_texte_enregistrer"); pause(1); shot("forme_texte")

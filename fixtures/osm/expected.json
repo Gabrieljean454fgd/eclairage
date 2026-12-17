@@ -1,0 +1,110 @@
+{
+ "origin": {
+  "lat": 43.6045,
+  "lon": 1.444
+ },
+ "enu": [
+  {
+   "lat": 43.6044,
+   "lon": 1.4439,
+   "e": -8.073719118661424,
+   "n": -11.110447307146286,
+   "u": -1.47970514756679e-05
+  },
+  {
+   "lat": 43.6046,
+   "lon": 1.4441,
+   "e": 8.073692371064807,
+   "n": 11.110457219842665,
+   "u": -1.4796812369155532e-05
+  },
+  {
+   "lat": 43.605,
+   "lon": 1.445,
+   "e": 80.73638875219845,
+   "n": 55.552749672431844,
+   "u": -0.0007525755390140887
+  },
+  {
+   "lat": 43.6045,
+   "lon": 1.4442,
+   "e": 16.147411489728846,
+   "n": 1.9436693548369188e-05,
+   "u": -2.0407329286598053e-05
+  },
+  {
+   "lat": 43.6045,
+   "lon": 1.444,
+   "e": 0.0,
+   "n": 0.0,
+   "u": 0.0
+  }
+ ],
+ "courtyard": {
+  "refs": [
+   "node/9",
+   "relation/200"
+  ],
+  "relation200": {
+   "geometry": 5,
+   "holes": 1,
+   "holeFirst": {
+    "lat": 0.4,
+    "lon": 0.4
+   }
+  }
+ },
+ "site": {
+  "refs": [
+   "node/20",
+   "node/21",
+   "way/10",
+   "way/11"
+  ],
+  "categories": {
+   "node/20": "street_lamp",
+   "node/21": "entrance",
+   "way/10": "building",
+   "way/11": "building"
+  },
+  "rect": {
+   "south": 43.6043,
+   "west": 1.4438,
+   "north": 43.6048,
+   "east": 1.4443
+  },
+  "buildingsInRect": [
+   "way/10"
+  ],
+  "buildingsInAll": [
+   "way/10",
+   "way/11"
+  ]
+ },
+ "overpass": {
+  "count": 3,
+  "refs": [
+   "way/10",
+   "node/20",
+   "relation/30"
+  ],
+  "relation30Note": "first outer ring only",
+  "relation30Points": 5
+ },
+ "ign": {
+  "count": 1,
+  "lat": 43.6045,
+  "lon": 1.444,
+  "siteName": "Toulouse – Capitole",
+  "source": "IGN"
+ },
+ "nominatim": {
+  "count": 1,
+  "source": "NOMINATIM",
+  "ref": "node/5"
+ },
+ "reverse": {
+  "name": "1, Rue Exemple, Toulouse",
+  "siteName": "Toulouse – Capitole"
+ }
+}

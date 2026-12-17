@@ -7,27 +7,43 @@ import UIKit
 struct GeoFrame {
     static let R = 6378137.0
     let origin: LatLon
-    fileprivate let mx0: Double, my0: Double, k: Double
+    private let ltp: LocalTangentPlane
+    private let mx0: Double, my0: Double
+    /// Échelle Web Mercator au point d'origine (cos de la latitude).
+    let k: Double
+    /// `exact` : mètres du site = plan tangent exact (ECEF) du cœur Android, à utiliser dès que des positions sont enregistrées (relevé).
+    /// Sinon repère Mercator mis à l'échelle (carte de choix du site : vue d'ensemble possible jusqu'à 1000 km, rien n'est enregistré en mètres).
+    let exact: Bool
 
-    init(_ o: LatLon) {
-        origin = o
+    init(_ o: LatLon, exact: Bool = false) {
+        origin = o; self.exact = exact
+        ltp = LocalTangentPlane(origin: o)
         mx0 = Self.R * o.lon * .pi / 180
         my0 = Self.R * log(tan(.pi / 4 + o.lat * .pi / 360))
         k = cos(o.lat * .pi / 180)
     }
 
     func enu(_ p: LatLon) -> (e: Double, n: Double) {
-        ((Self.R * p.lon * .pi / 180 - mx0) * k, (Self.R * log(tan(.pi / 4 + p.lat * .pi / 360)) - my0) * k)
+        if exact { let r = ltp.toEnu(p); return (r.e, r.n) }
+        return ((Self.R * p.lon * .pi / 180 - mx0) * k, (Self.R * log(tan(.pi / 4 + p.lat * .pi / 360)) - my0) * k)
     }
 
     func latLon(e: Double, n: Double) -> LatLon {
+        if exact { return ltp.toLatLon(Enu(e: e, n: n)) }
         let mx = mx0 + e / k, my = my0 + n / k
         return LatLon(lat: (2 * atan(exp(my / Self.R)) - .pi / 2) * 180 / .pi, lon: mx / Self.R * 180 / .pi)
     }
 
-    /// Mètres Web Mercator d'un point du repère.
-    fileprivate func merc(e: Double, n: Double) -> (x: Double, y: Double) { (mx0 + e / k, my0 + n / k) }
-    fileprivate func fromMerc(x: Double, y: Double) -> (e: Double, n: Double) { ((x - mx0) * k, (y - my0) * k) }
+    /// Mètres Web Mercator (sphère de rayon R, comme les tuiles) d'un point du repère.
+    fileprivate func merc(e: Double, n: Double) -> (x: Double, y: Double) {
+        if !exact { return (mx0 + e / k, my0 + n / k) }
+        let p = latLon(e: e, n: n)
+        return (Self.R * p.lon * .pi / 180, Self.R * log(tan(.pi / 4 + p.lat * .pi / 360)))
+    }
+    fileprivate func fromMerc(x: Double, y: Double) -> (e: Double, n: Double) {
+        if !exact { return ((x - mx0) * k, (y - my0) * k) }
+        return enu(LatLon(lat: (2 * atan(exp(y / Self.R)) - .pi / 2) * 180 / .pi, lon: x / Self.R * 180 / .pi))
+    }
     /// Niveau de zoom des tuiles dont la taille à l'écran est proche de 256 points (au plus 19 : au-delà, la tuile est agrandie).
     func zoom(forScale pointsPerMetre: Double) -> Int {
         let z = log2(2 * Double.pi * Self.R * k * pointsPerMetre / 256)
@@ -127,9 +143,9 @@ final class OSMTiles: ObservableObject {
         for x in x0...x1 {
             for y in y0...y1 {
                 let tl = f.fromMerc(x: Double(x) / n * world - world / 2, y: world / 2 - Double(y) / n * world)
-                let p = toScreen(tl.e, tl.n)
-                let side = CGFloat(world / n * f.k * scale)
-                let rect = CGRect(x: p.x, y: p.y, width: side + 0.5, height: side + 0.5)
+                let br = f.fromMerc(x: Double(x + 1) / n * world - world / 2, y: world / 2 - Double(y + 1) / n * world)
+                let p = toScreen(tl.e, tl.n), q = toScreen(br.e, br.n)
+                let rect = CGRect(x: p.x, y: p.y, width: q.x - p.x + 0.5, height: q.y - p.y + 0.5)
                 if let img = image(z, x, y) { ctx.draw(Image(uiImage: img), in: rect) }
                 else if let (img, crop) = parentImage(z, x, y), let cg = img.cgImage?.cropping(to: CGRect(x: crop.minX * img.scale, y: crop.minY * img.scale, width: crop.width * img.scale, height: crop.height * img.scale)) {
                     ctx.draw(Image(decorative: cg, scale: 1), in: rect)
@@ -140,62 +156,5 @@ final class OSMTiles: ObservableObject {
     }
 }
 
-/// Lieu trouvé par Nominatim.
-struct GeoPlace: Identifiable {
-    let id = UUID()
-    let label: String
-    let lat: Double
-    let lon: Double
-    let city: String?
-}
-
-/// Recherche d'adresse et nom de ville (Nominatim d'OpenStreetMap) : User-Agent propre, une requête à la fois, au plus une par seconde,
-/// jamais d'envoi à chaque frappe (la recherche part sur « Rechercher »).
-@MainActor
-enum Nominatim {
-    private static var last = Date.distantPast
-    private static var cache: [String: [GeoPlace]] = [:]
-
-    private static func get(_ url: URL) async -> Any? {
-        let wait = 1.1 - Date().timeIntervalSince(last)
-        if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-        last = Date()
-        var r = URLRequest(url: url, timeoutInterval: 15)
-        r.setValue(OSMTiles.userAgent, forHTTPHeaderField: "User-Agent")
-        r.setValue("fr", forHTTPHeaderField: "Accept-Language")
-        guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONSerialization.jsonObject(with: d)
-    }
-
-    private static func city(_ address: [String: Any]?) -> String? {
-        guard let a = address else { return nil }
-        for k in ["city", "town", "village", "municipality", "hamlet", "suburb", "county"] { if let v = a[k] as? String, !v.isEmpty { return v } }
-        return nil
-    }
-
-    /// nil = service injoignable (à dire à l'utilisateur) ; [] = aucun résultat.
-    static func search(_ q: String) async -> [GeoPlace]? {
-        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return [] }
-        if let c = cache[query.lowercased()] { return c }
-        var u = URLComponents(string: "https://nominatim.openstreetmap.org/search")!
-        u.queryItems = [.init(name: "q", value: query), .init(name: "format", value: "jsonv2"), .init(name: "addressdetails", value: "1"),
-                        .init(name: "limit", value: "5")]
-        guard let arr = await get(u.url!) as? [[String: Any]] else { return nil }
-        let out = arr.compactMap { d -> GeoPlace? in
-            guard let name = d["display_name"] as? String, let la = (d["lat"] as? String).flatMap(Double.init), let lo = (d["lon"] as? String).flatMap(Double.init) else { return nil }
-            return GeoPlace(label: name, lat: la, lon: lo, city: city(d["address"] as? [String: Any]))
-        }
-        cache[query.lowercased()] = out
-        return out
-    }
-
-    /// Nom de la ville au point donné (géocodage inverse), nil si indisponible.
-    static func city(lat: Double, lon: Double) async -> String? {
-        var u = URLComponents(string: "https://nominatim.openstreetmap.org/reverse")!
-        u.queryItems = [.init(name: "lat", value: String(lat)), .init(name: "lon", value: String(lon)), .init(name: "format", value: "jsonv2"),
-                        .init(name: "zoom", value: "14"), .init(name: "addressdetails", value: "1")]
-        guard let d = await get(u.url!) as? [String: Any] else { return nil }
-        return city(d["address"] as? [String: Any])
-    }
-}
+/// Lieu trouvé par le géocodage (IGN ou Nominatim), utilisable dans une liste.
+extension Geocoding.Place: Identifiable { public var id: String { "\(lat),\(lon),\(name)" } }

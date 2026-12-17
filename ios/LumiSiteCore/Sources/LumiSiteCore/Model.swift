@@ -48,8 +48,15 @@ public struct Site: Codable {
     /// Rectangle du site choisi sur la carte (facultatif ; `rects` = les rectangles tracés, `bbox` = leur enveloppe), comme Android.
     public var bbox: BBox?
     public var rects: [BBox]?
+    /// Contours OSM du rectangle (facultatif) et bâtiments retenus (`selectedBuildingOsmRef` = le premier), comme Android.
+    public var osm: OsmSnapshot?
+    public var selectedBuildingOsmRef: String?
+    public var selectedBuildingOsmRefs: [String]?
     public init(id: String, name: String, origin: LatLon, originSource: String, createdUtcMs: Int64, crs: [CrsInfo] = [],
-                bbox: BBox? = nil, rects: [BBox]? = nil) {
+                bbox: BBox? = nil, rects: [BBox]? = nil, osm: OsmSnapshot? = nil, selectedBuildingOsmRefs: [String]? = nil) {
+        self.osm = osm
+        self.selectedBuildingOsmRefs = selectedBuildingOsmRefs?.isEmpty == false ? selectedBuildingOsmRefs : nil
+        self.selectedBuildingOsmRef = selectedBuildingOsmRefs?.first
         self.id = id; self.name = name; self.origin = origin
         self.originSource = originSource; self.createdUtcMs = createdUtcMs; self.crs = crs
         self.bbox = bbox; self.rects = rects

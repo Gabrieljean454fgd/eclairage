@@ -41,7 +41,7 @@ struct SyncPanel: View {
             Text("Journal de la synchro (le plus récent en haut)").font(.subheadline.weight(.semibold)).padding(.top, 4)
             if sync.journal.isEmpty { Text("—").foregroundStyle(.secondary) }
             ForEach(Array(sync.journal.prefix(5).enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
-            Button("Captation et capteurs…") { nav.showCapteur = true }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+            Button("Captation et capteurs…") { nav.showCapteur = true }.buttonStyle(OutlinedStyle())
                 .accessibilityIdentifier("synchro_captation")
         }
     }

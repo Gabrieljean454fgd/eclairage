@@ -33,6 +33,7 @@ struct Chip: View {
     var dot: Color?
     var selected = false
     var action: () -> Void
+    @EnvironmentObject private var theme: ThemeModel
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -40,8 +41,8 @@ struct Chip: View {
                 Text(title).font(.footnote).lineLimit(1)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(selected ? Color.accentColor.opacity(0.25) : Color(.secondarySystemBackground), in: Capsule())
-            .overlay(Capsule().stroke(selected ? Color.accentColor : Color.gray.opacity(0.4), lineWidth: 1))
+            .background(selected ? theme.selected : Color(.secondarySystemBackground), in: Capsule())
+            .overlay(Capsule().stroke(selected ? theme.accent : Color.gray.opacity(0.4), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .foregroundColor(.primary)

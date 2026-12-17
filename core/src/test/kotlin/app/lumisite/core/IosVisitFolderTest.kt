@@ -33,6 +33,17 @@ class IosVisitFolderTest {
         assertEquals(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007), site.bbox)
         assertEquals(listOf(app.lumisite.core.model.BBox(44.9995, 2.9993, 45.0005, 3.0007)), site.rects)
 
+        // Contours OSM et bâtiments retenus (carnet Apple) : relus et exploités comme ceux d'Android.
+        assertEquals(listOf("way/10", "way/11"), site.osm!!.features.map { it.ref })
+        assertEquals(listOf("way/10"), site.selectedBuildingOsmRefs)
+        assertEquals("way/10", site.selectedBuildingOsmRef)
+        assertEquals("ODbL 1.0", site.osm!!.license)
+        val prints = app.lumisite.core.osm.OsmSelection.footprints(site, app.lumisite.core.geo.LocalTangentPlane(site.origin))
+        assertEquals(1, prints.size)
+        assertEquals(true, prints[0].contains(Enu(0.0, 0.0)))
+        assertEquals(false, prints[0].contains(Enu(500.0, 500.0)))
+        assertEquals(listOf("way/10"), app.lumisite.core.osm.OsmSelection.buildingsIn(site.rects, site.osm!!.features))
+
         // Annoter (Apple) : formes et annotations relues comme celles d'Android, la dernière version de chacune.
         val shapes = data.events.filterIsInstance<app.lumisite.core.model.ShapeEvent>()
         assertEquals(7, shapes.size) // note, polyligne, rectangle, cercle + sa suppression, polyligne modifiée (texte, déplacement), rectangle dupliqué

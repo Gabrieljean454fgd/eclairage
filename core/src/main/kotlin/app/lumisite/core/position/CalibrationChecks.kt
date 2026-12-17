@@ -17,6 +17,12 @@ object ControlPointCheck {
     const val RELATIVE_TOLERANCE = 0.3
     /** AR drift allowed between two points taken |Δt| apart (relocalizations exist to absorb it): 5 cm/s. */
     const val DRIFT_M_PER_S = 0.05
+    /**
+     * v324 : choix du TEXTE seulement (aucun critère de refus ne change). Quand les points carte sont séparés d'au moins cette
+     * distance de plus que le déplacement du téléphone, le point touché est très probablement trop loin (14/12 : 10,6 m
+     * parcourus pour 38,2 m sur la carte, refusé 8 fois de suite).
+     */
+    const val FAR_TAP_EXCESS_M = 10.0
 
     fun contradiction(a: ControlPoint, b: ControlPoint): Double? {
         val dAr = (a.local - b.local).norm(); val dMap = (a.target - b.target).norm()
@@ -48,6 +54,10 @@ object ControlPointCheck {
     fun refusal(existing: List<ControlPoint>, candidate: ControlPoint, labelOf: (ControlPoint) -> String = { it.id }): Refusal? {
         sameMapPoint(existing, candidate, labelOf)?.let { return it }
         existing.firstOrNull { contradiction(it, candidate) != null }?.let {
+            val phone = (it.local - candidate.local).norm(); val map = (it.target - candidate.target).norm()
+            if (map - phone >= FAR_TAP_EXCESS_M)
+                return Refusal(("Point carte à %.1f m du point %s, alors que le téléphone n'a bougé que de %.1f m : le point touché est sans doute trop loin. " +
+                    "Touchez-le plus près de l'endroit où vous êtes.").format(java.util.Locale.FRANCE, map, labelOf(it), phone), overridable = true, conflictId = it.id)
             return Refusal(("Correspondance contradictoire avec le point %s : téléphone déplacé de %.1f m, points carte séparés de %.1f m. " +
                 "Vérifiez le point touché sur la carte.").format(java.util.Locale.FRANCE, labelOf(it), (it.local - candidate.local).norm(), (it.target - candidate.target).norm()),
                 overridable = true, conflictId = it.id)

@@ -952,7 +952,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     /** Après un recalage qui suit une perte : dit d'où vient l'orientation, ou ce qu'il reste à faire. */
     private fun explainOrientation(byGyro: Boolean) {
         val say = when {
-            orientationPending() -> "Position recalée, orientation inconnue : prenez un 2e point à plus de 2 m."
+            orientationPending() -> app.lumisite.core.position.CalibrationTexts.ORIENTATION_UNKNOWN_MESSAGE
             byGyro -> "Recalé, orientation reprise du gyroscope."
             else -> return
         }
@@ -1589,7 +1589,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             if (uncertainRefusalNs == 0L || now - uncertainRefusalNs > 12_000_000_000L) {
                 uncertainRefusalNs = now
                 DiagLog.i("POSITION", "Relevé refusé une fois : position à recaler (perte de suivi sans recalage)")
-                if (orientationPending()) guideAim("Orientation inconnue · 2e point à plus de 2 m", "Position recalée mais orientation inconnue : prenez un 2e point à plus de 2 m (ou une cible), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
+                if (orientationPending()) guideAim(app.lumisite.core.position.CalibrationTexts.ORIENTATION_UNKNOWN_CUE, "Position recalée mais orientation inconnue : prenez un 2e point à plus de 2 m (ou une cible), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
                 else guideAim("Position à recaler · Recaler ou cible", "Le suivi a été perdu : la position est peut-être fausse. Recalez sur un point du plan (ou montrez une cible), puis relevez. Pour relever quand même, touchez Relever une 2e fois.")
                 return false
             }

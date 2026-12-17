@@ -147,6 +147,8 @@ struct SiteMap: View {
             .onAppear { viewSize = geo.size; focus() }
             .onChange(of: geo.size) { s in let first = viewSize.width < 10; viewSize = s; if first { focus() } }
             .onChange(of: focusTick) { _ in focus() }
+            .onChange(of: wideView) { _ in focus() }
+            .onChange(of: ref.lat + ref.lon) { _ in if !wideView { focus() } }
         }
         .clipped()
         .accessibilityElement(children: .contain)

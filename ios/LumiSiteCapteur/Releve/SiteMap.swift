@@ -34,11 +34,15 @@ struct SiteMap: View {
     private func screen(_ e: Double, _ n: Double) -> CGPoint { CGPoint(x: viewSize.width / 2 + CGFloat(e - cx) * scale, y: viewSize.height / 2 - CGFloat(n - cy) * scale) }
     private func world(_ p: CGPoint) -> Enu { Enu(e: cx + Double((p.x - viewSize.width / 2) / scale), n: cy - Double((p.y - viewSize.height / 2) / scale)) }
 
-    private func focus() {
+    private struct FocusKey: Equatable { var tick: Int; var wide: Bool }
+
+    private func focus() { focus(wide: wideView) }
+
+    private func focus(wide: Bool) {
         guard viewSize.width > 10 else { return }
         cx = 0; cy = 0
         // Vue d'ensemble, ou environ 80 m de large : la barre d'échelle indique 20 m (comme Android après une recherche d'adresse).
-        scale = wideView ? viewSize.width / 1_100_000 : viewSize.width / 80
+        scale = wide ? viewSize.width / 1_100_000 : viewSize.width / 80
     }
 
     private func rectENU() -> R? {
@@ -146,9 +150,7 @@ struct SiteMap: View {
             }
             .onAppear { viewSize = geo.size; focus() }
             .onChange(of: geo.size) { s in let first = viewSize.width < 10; viewSize = s; if first { focus() } }
-            .onChange(of: focusTick) { _ in focus() }
-            .onChange(of: wideView) { _ in focus() }
-            .onChange(of: ref.lat + ref.lon) { _ in if !wideView { focus() } }
+            .onChange(of: FocusKey(tick: focusTick, wide: wideView)) { k in focus(wide: k.wide) }
         }
         .clipped()
         .accessibilityElement(children: .contain)

@@ -244,7 +244,7 @@ struct PlanView: View {
     /// Un menu : `p` = centre du symbole. Bord bas à 24 pt au-dessus (ou bord haut à 24 pt dessous), marges 6 pt, 56 pt à droite (zoom).
     private func placed<Content: View>(at p: CGPoint, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
         let h: CGFloat = 54
-        let lo = (width + 8) / 2 + 6, hi = max(lo, viewSize.width - 56 - (width + 8) / 2)
+        let lo = (width + 8) / 2 + 16, hi = max(lo, viewSize.width - 56 - (width + 8) / 2)
         let x = min(max(p.x, lo), hi)
         let y = menuBelow(p) ? p.y + 24 + h / 2 : p.y - 24 - h / 2
         return content()
@@ -339,7 +339,7 @@ struct PlanView: View {
     private func quickMenu(_ q: Enu, iconsOnly: Bool) -> some View {
         let p = toScreen(q.e, q.n)
         let w = min(viewSize.width - 70, 300)
-        let lo = w / 2 + 6, hi = max(lo, viewSize.width - 56 - w / 2)
+        let lo = w / 2 + 16, hi = max(lo, viewSize.width - 56 - w / 2)
         let x = min(max(p.x, lo), hi)
         let y = min(max(p.y - 20 - 90, 100), max(100, viewSize.height - 110))
         return VStack(spacing: 6) {

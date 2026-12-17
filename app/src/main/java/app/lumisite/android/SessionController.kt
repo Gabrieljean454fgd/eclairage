@@ -494,10 +494,29 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return true
     }
 
+    /** Drapeaux des points encore actifs retirés de l'écran après un saut du repère AR non reporté (v325), à remettre si une cible confirme le repère. */
+    private val flagsHidden = HashSet<String>()
+
+    /** Un drapeau ne doit pas rester décalé à l'écran après un saut : masqué dès le saut (le point reste au journal et dans le calcul). */
+    private fun hideActiveFlags() {
+        activeControlEvents().forEach { if (flagsHidden.add(it.id)) ar.dropAnchor(it.id) }
+    }
+
+    /** Cible retrouvée à sa place : le repère AR n'a pas bougé, les drapeaux masqués par un saut reviennent à leur dernière pose connue. */
+    private fun showHiddenFlags() {
+        if (flagsHidden.isEmpty()) return
+        activeControlEvents().filter { it.id in flagsHidden }.forEach { e ->
+            val base = anchorPoses[e.id] ?: e.observation.pose?.let { p -> e.aimSession?.let { a -> p.copy(p = a) } ?: p } ?: return@forEach
+            ar.requestAnchor(e.id, base, app.lumisite.android.capture.ArTracker.AnchorKind.FLAG)
+        }
+        flagsHidden.clear()
+    }
+
     private fun markFrameJump(reason: String, distanceM: Double, dtMs: Long? = null) {
         ar.invalidateTargetGeometry()
         frameYaw.clear()
         carryPendingNs = 0L
+        hideActiveFlags()
         DiagLog.i("POSITION", "Repère AR décalé de %.2f m".format(java.util.Locale.ROOT, distanceM) + (dtMs?.let { " en $it ms" } ?: "") + " ($reason) : position à recaler")
         logTracking(TrackingState.LOST, reason)
         _state.update { it.copy(message = "Repère AR décalé de %.1f m : recalez sur un point du plan, ou montrez une cible.".format(java.util.Locale.FRANCE, distanceM)) }
@@ -1127,6 +1146,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         // on garde le calage à plusieurs points (plus précis qu'un recalage sur une seule cible).
         if ((lostSince || carried) && dev < FRAME_KEPT_M) {
             carryPendingNs = 0L
+            showHiddenFlags()
             frameConfirmedNs = now
             movedIds.clear()
             DiagLog.i("CIBLE", "cible ${t.id} retrouvée à %.2f m de sa place après une perte de suivi : repère AR inchangé, calage conservé".format(java.util.Locale.ROOT, dev))

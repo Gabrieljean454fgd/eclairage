@@ -61,6 +61,7 @@ public enum SiteRects {
 /// Port de `OsmSelection.kt` : bâtiments choisis à partir du rectangle, bascule au toucher, emprises en mètres du site.
 public enum OsmSelection {
     public struct Footprint { public var outers: [[Enu]]; public var holes: [[Enu]]
+        public init(outers: [[Enu]], holes: [[Enu]]) { self.outers = outers; self.holes = holes }
         public func contains(_ p: Enu) -> Bool { outers.contains { inRing($0, p) } && !holes.contains { inRing($0, p) } }
     }
 

@@ -164,7 +164,12 @@ struct SiteMap: View {
             let fp = OsmSelection.Footprint(outers: outers, holes: ft.holes.map(ring))
             guard fp.contains(w) else { continue }
             let pts = outers[0]
-            let area = abs(zip(pts, pts.dropFirst() + [pts[0]]).reduce(0.0) { $0 + $1.0.e * $1.1.n - $1.1.e * $1.0.n }) / 2
+            var twice = 0.0
+            for i in 0..<pts.count {
+                let a = pts[i], b = pts[(i + 1) % pts.count]
+                twice += a.e * b.n - b.e * a.n
+            }
+            let area = abs(twice) / 2
             if best == nil || area < best!.1 { best = (ft.ref, area) }
         }
         return best?.0

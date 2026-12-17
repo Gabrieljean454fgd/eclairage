@@ -1,4 +1,4 @@
-# Graph Report - eclairage  (2026-12-16)
+# Graph Report - eclairage  (2026-12-17)
 
 ## Corpus Check
 - cluster-only mode — file stats not available

@@ -36,6 +36,7 @@ import app.lumisite.core.catalog.LsCatalog
 import app.lumisite.core.catalog.LsItem
 import app.lumisite.core.compute.SurveyPositions
 import app.lumisite.core.compute.PoseJump
+import app.lumisite.core.compute.PoseJumpPolicy
 import app.lumisite.core.compute.ArSiteOverlays
 import app.lumisite.core.compute.ArSymbols
 import app.lumisite.core.compute.Aim
@@ -414,7 +415,17 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
                 val dt = pose.t.monotonicNs - ref.t.monotonicNs
                 val d = kotlin.math.sqrt((0..2).sumOf { i -> (pose.p[i] - ref.p[i]) * (pose.p[i] - ref.p[i]) })
                 if (PoseJump.isPoseJump(dt, d)) {
-                    markFrameJump(if (afterInterrupt) "RELOC_APRES_INTERRUPTION" else "POSE_JUMP", d)
+                    val dtMs = dt / 1_000_000
+                    // v323 : un gros saut net et isolé (5 à 6 m en ~200 ms le 14/12) est reporté sur le calage ; les autres gardent
+                    // « position à recaler » (les sauts de 0,5 à 1,7 m sont ambigus, certains reviennent seuls).
+                    val seg = activeSegment()
+                    val others = listOfNotNull(
+                        _state.value.events.asReversed().takeWhile { it !is TimeBaseAdded }
+                            .firstOrNull { it is TrackingStateChanged && it.state == TrackingState.LOST }?.t?.monotonicNs, lastCarryNs.takeIf { it != 0L }).maxOrNull()
+                    val carry = seg != null && ref != null &&
+                        PoseJumpPolicy.decide(d, others?.let { pose.t.monotonicNs - it }, true, afterInterrupt) == PoseJumpPolicy.Action.CARRY
+                    if (!(carry && carryFrameJump(ref!!, pose, seg!!, d, dtMs)))
+                        markFrameJump(if (afterInterrupt) "RELOC_APRES_INTERRUPTION" else "POSE_JUMP", d, dtMs)
                     return false
                 }
             }
@@ -459,10 +470,35 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
     }
 
     /** Le repère AR a changé sans perte de suivi déclarée : journalisé comme une perte (raison explicite), le suivi reprend à l'image suivante. */
-    private fun markFrameJump(reason: String, distanceM: Double) {
+    /** Instant (horloge monotone) du dernier saut reporté sur le calage, 0 = aucun ; [carryPendingNs] : report pas encore confirmé par une cible. */
+    @Volatile private var lastCarryNs = 0L
+    @Volatile private var carryPendingNs = 0L
+
+    /**
+     * v323 : le repère AR a sauté de [d] m en [dtMs] ms, net et isolé : la transformation est décalée du même saut (le téléphone reste
+     * au même point du site, [PoseJumpPolicy.carried]) et rien n'est déclaré perdu. Le report reste « à confirmer » : la prochaine
+     * cible vue fait foi (comme après une perte), si elle est à sa place le calage est conservé, sinon elle recale.
+     */
+    private fun carryFrameJump(before: PoseSample, after: PoseSample, seg: TrajectoryCorrector.Segment, d: Double, dtMs: Long): Boolean {
+        val site = seg.transform.apply(PoseGeometry.plane(before))
+        val ref = ReferencePoint("Saut du repère AR reporté", Enu(site.x, site.y, 0.0), source = "POSE_JUMP")
+        val note = "POSE_JUMP reporté sur le calage : %.2f m en %d ms".format(java.util.Locale.ROOT, d, dtMs)
+        // Relocalizer applique la même règle que PoseJumpPolicy.carried (même point du site, même rotation).
+        val e = Relocalizer.relocalize(Ids.new("rel"), stamps.now(), after, ref, seg.transform, null, note)
         ar.invalidateTargetGeometry()
         frameYaw.clear()
-        DiagLog.i("POSITION", "Repère AR décalé de %.2f m ($reason) : position à recaler".format(java.util.Locale.ROOT, distanceM))
+        record(e, null)
+        lastCarryNs = e.t.monotonicNs; carryPendingNs = e.t.monotonicNs
+        DiagLog.i("POSITION", "Repère AR décalé de %.2f m en %d ms (POSE_JUMP) : décalage reporté sur le calage, à confirmer sur une cible".format(java.util.Locale.ROOT, d, dtMs))
+        _state.update { it.copy(message = "Repère AR décalé de %.1f m : décalage reporté, à confirmer en montrant une cible.".format(java.util.Locale.FRANCE, d)) }
+        return true
+    }
+
+    private fun markFrameJump(reason: String, distanceM: Double, dtMs: Long? = null) {
+        ar.invalidateTargetGeometry()
+        frameYaw.clear()
+        carryPendingNs = 0L
+        DiagLog.i("POSITION", "Repère AR décalé de %.2f m".format(java.util.Locale.ROOT, distanceM) + (dtMs?.let { " en $it ms" } ?: "") + " ($reason) : position à recaler")
         logTracking(TrackingState.LOST, reason)
         _state.update { it.copy(message = "Repère AR décalé de %.1f m : recalez sur un point du plan, ou montrez une cible.".format(java.util.Locale.FRANCE, distanceM)) }
     }
@@ -1082,12 +1118,15 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         val lostSince = seg != null && st.events.asReversed().takeWhile { it !is TimeBaseAdded }.any {
             it is TrackingStateChanged && it.state == TrackingState.LOST && it.t.monotonicNs > since
         }
-        val recovering = starting || lostSince
+        // v323 : un saut du repère AR reporté sur le calage reste à confirmer : la cible fait foi, comme après une perte.
+        val carried = seg != null && carryPendingNs != 0L
+        val recovering = starting || lostSince || carried
         val localYaw = axisYaw(t.xAxis)
         val yawKnown = !fresh && savedTargets()[t.id]?.yawMapRad != null && localYaw != null
         // Terrain 03/12 : après une perte, si la cible est retrouvée à sa place avec l'ancien calage, le repère AR n'a pas bougé :
         // on garde le calage à plusieurs points (plus précis qu'un recalage sur une seule cible).
-        if (lostSince && dev < FRAME_KEPT_M) {
+        if ((lostSince || carried) && dev < FRAME_KEPT_M) {
+            carryPendingNs = 0L
             frameConfirmedNs = now
             movedIds.clear()
             DiagLog.i("CIBLE", "cible ${t.id} retrouvée à %.2f m de sa place après une perte de suivi : repère AR inchangé, calage conservé".format(java.util.Locale.ROOT, dev))
@@ -1155,6 +1194,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
             fresh -> "au début de la session"
             reopened -> "à la reprise de la visite"
             lostSince -> "après une perte de suivi"
+            carried -> "après un saut du repère AR"
             pending -> "2e cible, orientation confirmée"
             else -> "écart %.2f m".format(java.util.Locale.FRANCE, dev)
         }
@@ -1175,6 +1215,7 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         }
         if (resolved.eventId == seg?.eventId) return
         targetFixNs[t.id] = now
+        carryPendingNs = 0L
         movedIds.clear()
         val orientationOk = !orientationPending()
         DiagLog.i("CIBLE", "recalage automatique sur la cible ${t.id} ($why)" + if (orientationOk) "" else " · orientation à confirmer par une 2e cible")

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Trame JSON des messages de synchro (`MeshMsg` d'Android) : champs dans l'ordre donné, sans échappement des « / ».
+/// Trame JSON des messages de synchro (`MeshMsg` d'Android, protocole 2) : champs dans l'ordre donné, sans échappement des « / ».
 public enum MeshWire {
     /// Version du protocole annoncée dans `hello` (Android v322 : entier 2). Les champs inconnus sont ignorés des deux côtés.
     public static let proto = 2

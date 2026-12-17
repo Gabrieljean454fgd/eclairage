@@ -23,6 +23,7 @@ Ajouter un parcours : une méthode `test…` dans `ParcoursTests`, identifiants 
 Saisie du relevé comme sur Android : choix d'un type du catalogue commun (`catalog/lumisite_catalog_2.json`, 99 entrées, lu dans l'application, jamais copié dans le dépôt), pose au doigt sur un plan importé (PDF ou image, échelle réglée par deux points et une distance) ou sur une grille en mètres, fiche objet (niveau, pièce, quantité, état, statut, sous-type, technologie, culot, puissance, température, référence, commentaire), photos rattachées (étiquette, vue), déplacement, suppression et rétablissement par versions (`supersedes`, `deleted`), compteurs par niveau et pièce, partage du dossier de visite (zip scellé, `copies.json`) relu par le code Kotlin. Voir `CONTRAT_CHAMPS.md`.
 Sur l'iPhone, l'objet sélectionné est transmis au mode mesure : les images portent son identifiant (`objet_lie`).
 Dossiers : `Documents/LumiSiteReleve/ses-…` (visible dans l'app Fichiers).
+Carte : toucher un objet ou une forme ouvre le mini-menu (Déplacer, Dupliquer, Texte, Supprimer avec confirmation « Supprimer ? / Garder », Fermer ; identifiants `carte_menu_*`, `carte_mini_menu`) ; appui long sur la carte : « Ajouter ici » (`carte_menu_ajout_*`). Les modifications de formes sont des événements `shape` avec `supersedes`. Le panneau fait au plus 45 % de la largeur (iPad) avec « Plein » et « Replier ». Synchro : `hello` annonce `proto: 2` (`MeshWire`).
 
 ## Esclave de captation (onglet « Capteur »)
 

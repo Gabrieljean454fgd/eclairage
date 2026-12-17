@@ -57,7 +57,7 @@ struct RootView: View {
                     }
                 }
             }
-            .overlay(alignment: .bottom) { MessageBanner().padding(.bottom, releve.visit != nil ? 72 : 0) }
+            .overlay(alignment: .top) { MessageBanner().padding(.top, releve.visit != nil ? 56 : 8) }
             .sheet(isPresented: $nav.showCapteur) { CapteurSheet() }
             .sheet(isPresented: Binding(get: { releve.shareURL != nil }, set: { if !$0 { releve.shareURL = nil } })) {
                 if let u = releve.shareURL { ActivityView(items: [u]) }

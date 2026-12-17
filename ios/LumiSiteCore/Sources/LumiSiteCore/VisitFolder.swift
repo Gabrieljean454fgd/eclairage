@@ -123,6 +123,28 @@ public final class VisitFolder {
         return e
     }
 
+    /// Modifie une forme (déplacement de ses points, texte) : nouvel événement qui remplace l'ancien (`supersedes`), comme Android.
+    @discardableResult
+    public func updateShape(_ id: String, points: [Enu]? = nil, text: (label: String?, comment: String?)? = nil) throws -> ShapeEvent? {
+        guard var e = shapes.first(where: { $0.id == id }) else { return nil }
+        let blank: (String?) -> String? = { $0.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+        e.id = Ids.new("shp"); e.t = stamp(); e.supersedes = id; e.deleted = nil
+        if let points { e.points = points }
+        if let text { e.label = blank(text.label); e.comment = blank(text.comment) }
+        try appendShape(e)
+        return e
+    }
+
+    /// Copie d'une forme, décalée de (dE, dN) mètres.
+    @discardableResult
+    public func duplicateShape(_ id: String, dE: Double, dN: Double) throws -> ShapeEvent? {
+        guard var e = shapes.first(where: { $0.id == id }) else { return nil }
+        e.id = Ids.new("shp"); e.t = stamp(); e.supersedes = nil; e.deleted = nil
+        e.points = e.points.map { Enu(e: $0.e + dE, n: $0.n + dN, u: $0.u) }
+        try appendShape(e)
+        return e
+    }
+
     /// Formes visibles : ni remplacées ni supprimées.
     public var shapes: [ShapeEvent] {
         let replaced = Set(shapeEvents.compactMap { $0.supersedes })

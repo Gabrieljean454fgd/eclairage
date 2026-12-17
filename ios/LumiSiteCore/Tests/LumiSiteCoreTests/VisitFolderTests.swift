@@ -49,13 +49,21 @@ final class VisitFolderTests: XCTestCase {
                                       annotationType: "Câble à nu")
         let ligne = try visit.addShape(kind: "shape", geometryType: "polyline", points: [Enu(e: 0, n: 0), Enu(e: 4, n: 0), Enu(e: 4, n: 3)],
                                        label: "chemin de câbles", style: ShapeStyle(stroke: "bleu"))
-        try visit.addShape(kind: "shape", geometryType: "rectangle", points: [Enu(e: 1, n: 1), Enu(e: 5, n: 4)], comment: "local technique")
+        let rect = try visit.addShape(kind: "shape", geometryType: "rectangle", points: [Enu(e: 1, n: 1), Enu(e: 5, n: 4)], comment: "local technique")
         let rond = try visit.addShape(kind: "shape", geometryType: "circle", points: [Enu(e: 8, n: 8)], radiusM: 1.5)
         try visit.setShapeDeleted(rond.id, true)
+        // Mini-menu de la carte : texte d'une forme, déplacement (même remplacement), duplication.
+        let ligne2 = try XCTUnwrap(try visit.updateShape(ligne.id, points: ligne.points.map { Enu(e: $0.e + 1, n: $0.n + 2) },
+                                                          text: (label: "chemin de câbles (déplacé)", comment: nil)))
+        let copie = try XCTUnwrap(try visit.duplicateShape(rect.id, dE: 2, dN: -1))
         try visit.seal()
 
-        XCTAssertEqual(visit.shapes.count, 3)
-        XCTAssertEqual(visit.shapes.first?.id, note.id)
+        XCTAssertEqual(visit.shapes.map(\.id), [note.id, rect.id, ligne2.id, copie.id])
+        XCTAssertEqual(visit.shapes[2].label, "chemin de câbles (déplacé)")
+        XCTAssertEqual(visit.shapes[2].points.first, Enu(e: 1, n: 2))
+        XCTAssertEqual(visit.shapes[2].style.stroke, "bleu")
+        XCTAssertEqual(visit.shapes[3].points[0], Enu(e: 3, n: 0))
+        XCTAssertEqual(visit.shapes[3].comment, "local technique")
         XCTAssertEqual(ligne.style.stroke, "bleu")
         XCTAssertEqual(visit.current.map(\.id), [kept1.id, moved.id, n3.id])
         XCTAssertEqual(visit.head(of: toMove.id)?.id, moved.id)

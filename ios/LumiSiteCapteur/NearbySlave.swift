@@ -1,6 +1,7 @@
 import ARKit
 import CoreMotion
 import Foundation
+import LumiSiteCore
 import NearbyConnections
 import UIKit
 
@@ -162,8 +163,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
             discoverer?.stopDiscovery()
             setState("Synchro : connecté au maître\(masterName.map { " « \($0) »" } ?? "")")
             log("connexion : connecté")
-            send(["type": "hello", "deviceId": deviceId, "name": name, "role": "CAPTATION_ESCLAVE", "timeBaseId": timeBaseId],
-                 order: ["type", "deviceId", "name", "role", "timeBaseId"])
+            if let m = manager { _ = m.send(MeshWire.hello(deviceId: deviceId, name: name, timeBaseId: timeBaseId), to: [endpointID]) }
             sendSensors()
             periodic()
         case .disconnected, .rejected:
@@ -228,6 +228,9 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
                 self.send(["type": "sync_result", "roundId": roundId, "emitterHex": self.engine?.acousticHex ?? "0000", "heard": [Any](),
                            "timeBaseId": self.timeBaseId], order: ["type", "roundId", "emitterHex", "heard", "timeBaseId"])
             }
+        case "hello":
+            // Hello du maître (Android v322+) : `proto` absent = protocole 1 ; champs inconnus ignorés.
+            log("maître : hello (proto \(m["proto"] as? Int ?? 1))")
         case "clock_info":
             let off = Double(i64("offsetNs")) / 1e6, unc = Double(i64("uncertaintyNs")) / 1e6
             log(String(format: "horloge : décalage %.1f ms ± %.1f", off, unc))
@@ -269,13 +272,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     /// JSON avec `type` en premier (discriminant kotlinx.serialization), les autres clés dans l'ordre donné.
     private func send(_ fields: [String: Any], order: [String]) {
         guard let to = master, let m = manager else { return }
-        var parts: [String] = []
-        for k in order {
-            guard let v = fields[k], let key = try? JSONSerialization.data(withJSONObject: k, options: .fragmentsAllowed),
-                  let val = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed, .withoutEscapingSlashes]) else { continue }
-            parts.append(String(decoding: key, as: UTF8.self) + ":" + String(decoding: val, as: UTF8.self))
-        }
-        let data = Data(("{" + parts.joined(separator: ",") + "}").utf8)
+        let data = MeshWire.encode(fields, order: order)
         _ = m.send(data, to: [to])
     }
 

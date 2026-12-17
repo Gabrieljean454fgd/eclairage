@@ -54,29 +54,60 @@ final class OSMTiles: ObservableObject {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("osm-tiles", isDirectory: true)
         c.urlCache = URLCache(memoryCapacity: 20 << 20, diskCapacity: 300 << 20, directory: dir)
         c.requestCachePolicy = .returnCacheDataElseLoad
-        c.httpMaximumConnectionsPerHost = 2
+        c.httpMaximumConnectionsPerHost = 4  // HTTP/2 : les requêtes se multiplexent sur une connexion
         c.timeoutIntervalForRequest = 15
         session = URLSession(configuration: c)
         memory.countLimit = 300
     }
 
+    /// Échecs par tuile : nombre d'essais et date du dernier ; `gaveUp` = erreur 4xx (hors 429), on n'insiste plus.
+    private var attempts: [String: Int] = [:]
+    private var gaveUp = Set<String>()
+
     private func image(_ z: Int, _ x: Int, _ y: Int) -> UIImage? {
         let key = "\(z)/\(x)/\(y)"
         if let i = memory.object(forKey: key as NSString) { return i }
-        if inflight.count >= 6 || inflight.contains(key) { return nil }
-        if let f = failedAt[key], Date().timeIntervalSince(f) < 3 { return nil }
+        if inflight.count >= 8 || inflight.contains(key) || gaveUp.contains(key) { return nil }
+        // Reprise espacée (3 s, 6 s, 12 s … 60 s) : hors ligne, on ne martèle pas le serveur.
+        if let f = failedAt[key], Date().timeIntervalSince(f) < Self.backoff(attempts[key] ?? 1) { return nil }
         inflight.insert(key)
         Task { [self] in
             var r = URLRequest(url: URL(string: "https://tile.openstreetmap.org/\(key).png")!)
             r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-            if let (d, resp) = try? await session.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: d) {
-                memory.setObject(img, forKey: key as NSString)
-                tick += 1
-            } else {
-                failedAt[key] = Date()
-                Task { [self] in try? await Task.sleep(nanoseconds: 3_000_000_000); tick += 1 }
+            var status = 0
+            if let (d, resp) = try? await session.data(for: r) {
+                status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 200, let img = UIImage(data: d) {
+                    memory.setObject(img, forKey: key as NSString)
+                    attempts[key] = nil; failedAt[key] = nil
+                    tick += 1
+                    inflight.remove(key)
+                    return
+                }
             }
+            failedAt[key] = Date()
+            let n = (attempts[key] ?? 0) + 1
+            attempts[key] = n
+            if (400..<500).contains(status), status != 429 { gaveUp.insert(key) }
+            else if n < 6 { Task { [self] in try? await Task.sleep(nanoseconds: UInt64(Self.backoff(n) * 1_000_000_000)); tick += 1 } }
             inflight.remove(key)
+        }
+        return nil
+    }
+
+    private static func backoff(_ n: Int) -> Double { min(60, 3 * pow(2, Double(max(0, n - 1)))) }
+
+    /// En attendant la tuile (z, x, y) : la tuile d'un niveau plus grossier déjà en mémoire (sans requête de plus), recadrée.
+    private func parentImage(_ z: Int, _ x: Int, _ y: Int) -> (UIImage, CGRect)? {
+        var k = 1
+        while k <= 3, z - k >= 0 {
+            let pz = z - k, px = x >> k, py = y >> k
+            if let img = memory.object(forKey: "\(pz)/\(px)/\(py)" as NSString) {
+                let n = CGFloat(1 << k), sw = img.size.width / n, sh = img.size.height / n
+                let sx = CGFloat(x - (px << k)) * sw, sy = CGFloat(y - (py << k)) * sh
+                return (img, CGRect(x: sx, y: sy, width: sw, height: sh))
+            }
+            k += 1
         }
         return nil
     }
@@ -100,6 +131,9 @@ final class OSMTiles: ObservableObject {
                 let side = CGFloat(world / n * f.k * scale)
                 let rect = CGRect(x: p.x, y: p.y, width: side + 0.5, height: side + 0.5)
                 if let img = image(z, x, y) { ctx.draw(Image(uiImage: img), in: rect) }
+                else if let (img, crop) = parentImage(z, x, y), let cg = img.cgImage?.cropping(to: CGRect(x: crop.minX * img.scale, y: crop.minY * img.scale, width: crop.width * img.scale, height: crop.height * img.scale)) {
+                    ctx.draw(Image(decorative: cg, scale: 1), in: rect)
+                }
                 else { ctx.fill(Path(rect), with: .color(Color(white: 0.9))) }
             }
         }

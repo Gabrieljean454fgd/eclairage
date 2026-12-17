@@ -237,6 +237,44 @@ final class ReleveStore: ObservableObject {
         catch { message = error.localizedDescription }
     }
 
+    /// Texte d'une forme ou note (libellé + commentaire), depuis le mini-menu de la carte.
+    func setShapeText(_ id: String, label: String, comment: String) {
+        guard let v = visit else { return }
+        do {
+            if let e = try v.updateShape(id, text: (label: label, comment: comment)) { shapes = v.shapes; if selectedShapeId == id { selectedShapeId = e.id } }
+            message = "Texte enregistré."
+        } catch { message = error.localizedDescription }
+    }
+
+    /// Déplace une forme (ses points suivent) ; la forme déplacée reste sélectionnée.
+    func moveShape(_ id: String, dE: Double, dN: Double) {
+        guard let v = visit, let sh = shapes.first(where: { $0.id == id }) else { return }
+        do {
+            if let e = try v.updateShape(id, points: sh.points.map { Enu(e: $0.e + dE, n: $0.n + dN, u: $0.u) }) {
+                shapes = v.shapes; if selectedShapeId == id { selectedShapeId = e.id }
+            }
+        } catch { message = error.localizedDescription }
+    }
+
+    func duplicateShape(_ id: String, dE: Double, dN: Double) {
+        guard let v = visit else { return }
+        do {
+            if let e = try v.duplicateShape(id, dE: dE, dN: dN) { shapes = v.shapes; selectedShapeId = e.id; message = "Forme dupliquée." }
+        } catch { message = error.localizedDescription }
+    }
+
+    /// Appui long sur la carte : pose une note du type choisi à cet endroit, en un appui.
+    func quickAnnotation(_ type: String, at p: Enu) {
+        let (l, c) = (drawLabel, drawComment)
+        drawLabel = ""; drawComment = ""
+        let tool = drawTool
+        drawTool = .note
+        annotationType = type
+        _ = tapDraw(p)
+        drawTool = tool == .select ? .select : tool
+        drawLabel = l; drawComment = c
+    }
+
     /// « Annuler » : abandonne le tracé en cours, sinon supprime la dernière forme posée.
     func undoDraw() {
         if !drawPts.isEmpty { drawPts = []; return }

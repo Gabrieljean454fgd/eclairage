@@ -41,6 +41,31 @@ struct VisitShell: View {
     @State private var importing = false
     @State private var planName = ""
     @State private var distance = ""
+    /// Comme Android : « Plein » = carte seule ; « Replier » = panneau réduit à sa barre ; ouvrir un onglet déplie tout.
+    @State private var mapFull = false
+    @State private var collapsed = false
+
+    private var tabBinding: Binding<VisitTab> {
+        Binding(get: { tab }, set: { tab = $0; collapsed = false; mapFull = false })
+    }
+
+    private var panelHeader: some View {
+        HStack {
+            Text(tab.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            Button(collapsed ? "Déplier" : "Replier") { collapsed.toggle() }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote)
+                .accessibilityIdentifier("session_replier")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+    }
+
+    private var fullPanel: some View {
+        VStack(spacing: 0) {
+            panelHeader
+            if !collapsed { Divider(); panel }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,18 +73,20 @@ struct VisitShell: View {
                 if sizeClass == .regular {
                     HStack(spacing: 0) {
                         planArea
-                        Divider()
-                        panel.frame(width: 430)
+                        if !mapFull {
+                            Divider()
+                            // Panneau proportionnel : au plus 45 % de la largeur, 430 pt au plus.
+                            fullPanel.frame(width: collapsed ? 130 : min(430, geo.size.width * 0.45))
+                        }
                     }
                 } else {
                     VStack(spacing: 0) {
-                        planArea.frame(height: max(250, geo.size.height * 0.44))
-                        Divider()
-                        panel
+                        planArea.frame(height: mapFull ? nil : (collapsed ? max(250, geo.size.height - 44) : max(250, geo.size.height * 0.44)))
+                        if !mapFull { Divider(); fullPanel }
                     }
                 }
             }
-            ActionBar(tab: $tab) { store.close(); nav.screen = .accueil }
+            ActionBar(tab: tabBinding) { store.close(); nav.screen = .accueil }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in
             if case .success(let url) = result { store.importPlan(from: url, name: "") }
@@ -82,6 +109,14 @@ struct VisitShell: View {
                              moving = false; moveTarget = nil
                          })
                 if let p = store.plan, p.metresPerPixel == nil, calibration == nil { scaleBanner }
+                HStack {
+                    Spacer()
+                    Button(mapFull ? "Réduire" : "Plein") { mapFull.toggle() }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.footnote)
+                        .background(.thinMaterial, in: Capsule())
+                        .accessibilityIdentifier("session_plein")
+                }
+                .padding(.top, 6).padding(.trailing, 56)
             }
         }
     }
@@ -277,10 +312,10 @@ struct AnnoterPanel: View {
     @Binding var moving: Bool
     @Binding var moveTarget: Enu?
 
-    private func tool(_ t: DrawTool, _ icon: String, _ word: String, _ id: String) -> some View {
+    private func tool(_ t: DrawTool, _ icon: ToolIcon, _ word: String, _ id: String) -> some View {
         Button { store.setTool(store.drawTool == t && t != .select ? .select : t) } label: {
             VStack(spacing: 2) {
-                Text(icon).font(.system(size: 24))
+                ToolIconView(icon: icon)
                 Text(word).font(.subheadline.weight(.medium))
             }
             .frame(maxWidth: .infinity, minHeight: 64)
@@ -296,10 +331,10 @@ struct AnnoterPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                tool(.line, "〰️", "Ligne", "session_annoter_ligne")
-                tool(.shape, "⬠", "Formes", "session_annoter_formes")
-                tool(.note, "⚠️", "Note", "session_annoter_note")
-                tool(.select, "☝️", "Sélection", "session_annoter_selection")
+                tool(.line, .line, "Ligne", "session_annoter_ligne")
+                tool(.shape, .polygon, "Formes", "session_annoter_formes")
+                tool(.note, .comment, "Note", "session_annoter_note")
+                tool(.select, .select, "Sélection", "session_annoter_selection")
             }
             switch store.drawTool {
             case .select:

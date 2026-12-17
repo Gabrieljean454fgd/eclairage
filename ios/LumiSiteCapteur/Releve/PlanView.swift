@@ -38,6 +38,13 @@ struct PlanView: View {
     @State private var image: UIImage?
     @State private var fitted: String?
     @ObservedObject private var tiles = OSMTiles.shared
+    /// Mini-menu : confirmation de suppression, saisie du texte, déplacement d'une forme, appui long « Ajouter ici ».
+    @State private var confirmDelete = false
+    @State private var textEdit: (label: String, comment: String)?
+    @State private var shapeMove: (dE: Double, dN: Double)?
+    @State private var quickAt: Enu?
+    @State private var longWork: DispatchWorkItem?
+    @State private var longFired = false
     @EnvironmentObject private var theme: ThemeModel
 
     private var effMpp: Double { store.plan?.metresPerPixel ?? 0.01 }
@@ -136,12 +143,25 @@ struct PlanView: View {
                 Canvas { ctx, size in
                     draw(&ctx)
                 }
-                .background(Color(white: 0.96))
+                .background(theme.mode == .day ? Color(white: 0.96) : Color(white: 0.10))
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             let dist = hypot(v.translation.width, v.translation.height)
+                            if longWork == nil, !longFired, !moving, shapeMove == nil, calibration == nil, store.drawTool == .select {
+                                let start = v.startLocation
+                                let w = DispatchWorkItem { longFired = true; confirmDelete = false; quickAt = toWorld(start); store.select(nil); store.selectShape(nil) }
+                                longWork = w
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+                            }
+                            if dist > 8 { longWork?.cancel() }
+                            if longFired { return }
+                            if shapeMove != nil {
+                                let a = toWorld(v.startLocation), b = toWorld(v.location)
+                                if dist > 3 { shapeMove = (b.e - a.e, b.n - a.n) }
+                                return
+                            }
                             if moving, let sel = store.selected, let pos = sel.manualSite {
                                 if grab == nil { grab = (toWorld(v.startLocation), pos) }
                                 if let g = grab, dist > 3 {
@@ -160,7 +180,9 @@ struct PlanView: View {
                         }
                         .onEnded { v in
                             let dist = hypot(v.translation.width, v.translation.height)
-                            if !moving && dist <= 8 { tap(at: v.location) }
+                            longWork?.cancel(); longWork = nil
+                            let fired = longFired; longFired = false
+                            if !fired && !moving && shapeMove == nil && dist <= 8 { quickAt = nil; confirmDelete = false; tap(at: v.location) }
                             dragStart = nil; grab = nil
                         }
                 )
@@ -184,6 +206,8 @@ struct PlanView: View {
             .onChange(of: geo.size) { s in viewSize = s; if fitted == nil { fit() } }
             .onChange(of: store.planId) { _ in image = store.plan.flatMap { store.planImage($0) }; fit() }
             .onChange(of: store.showOSM) { _ in fit() }
+            .onChange(of: store.selectedId) { _ in confirmDelete = false; textEdit = nil }
+            .onChange(of: store.selectedShapeId) { _ in confirmDelete = false; textEdit = nil; shapeMove = nil }
             .onChange(of: store.plan?.metresPerPixel) { _ in fit() }
         }
         .clipped()
@@ -191,7 +215,7 @@ struct PlanView: View {
         .accessibilityIdentifier("plan_vue")
     }
 
-    // MARK: Mini-menu flottant (objet sélectionné) : Déplacer, Dupliquer, Supprimer, Fermer — comme MapMenus.kt d'Android
+    // MARK: Mini-menu flottant (objet ou forme sélectionnés) — comme MapMenus.kt d'Android
 
     private func duplicateSelected() {
         guard let e = store.selected, let p = e.manualSite else { return }
@@ -201,43 +225,178 @@ struct PlanView: View {
         DispatchQueue.main.async { onStartMove() }
     }
 
+    private var selectedShape: ShapeEvent? { store.shapes.first { $0.id == store.selectedShapeId } }
+
+    /// Point d'ancrage d'une forme à l'écran (centre de ses points).
+    private func anchor(of sh: ShapeEvent) -> CGPoint? {
+        let pts = sh.points.map { toScreen($0.e + (shapeMove?.dE ?? 0), $0.n + (shapeMove?.dN ?? 0)) }
+        guard !pts.isEmpty else { return nil }
+        if sh.geometryType == "point" || sh.geometryType == "circle" { return pts[0] }
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        return CGPoint(x: (xs.min()! + xs.max()!) / 2, y: (ys.min()! + ys.max()!) / 2)
+    }
+
+    private var inkColor: Color { theme.mode == .day ? .black : .white }
+
+    /// Le menu passe sous le symbole quand celui-ci est à moins de 110 pt du haut ; l'étiquette prend alors l'autre côté.
+    private func menuBelow(_ p: CGPoint) -> Bool { p.y < 110 }
+
+    /// Un menu : `p` = centre du symbole. Bord bas à 24 pt au-dessus (ou bord haut à 24 pt dessous), marges 6 pt, 56 pt à droite (zoom).
+    private func placed<Content: View>(at p: CGPoint, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        let h: CGFloat = 54
+        let lo = width / 2 + 6, hi = max(lo, viewSize.width - 56 - width / 2)
+        let x = min(max(p.x, lo), hi)
+        let y = menuBelow(p) ? p.y + 24 + h / 2 : p.y - 24 - h / 2
+        return content()
+            .padding(4)
+            .frame(width: width + 8, height: h)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial).shadow(radius: 4))
+            .position(x: x, y: y)
+    }
+
     @ViewBuilder private var miniMenu: some View {
-        if calibration == nil, let e = store.selected, let s = e.manualSite {
+        let iconsOnly = viewSize.width < 300
+        let cell: CGFloat = iconsOnly ? 48 : 62
+        if calibration == nil, let q = quickAt {
+            quickMenu(q, iconsOnly: iconsOnly)
+        } else if calibration == nil, let e = store.selected, let s = e.manualSite {
             let p = toScreen(s.e, s.n)
-            let width: CGFloat = moving ? 230 : 4 * 66
-            let x = min(max(p.x, width / 2 + 6), max(width / 2 + 6, viewSize.width - width / 2 - 6))
-            let y = p.y > 100 ? p.y - 56 : p.y + 64
             Group {
                 if moving {
-                    HStack(spacing: 8) {
-                        Button { onFinishMove(true) } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
-                            .buttonStyle(.borderedProminent).disabled(moveTarget == nil).accessibilityIdentifier("carte_menu_valider")
-                        Button { onFinishMove(false) } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
-                            .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                    placed(at: p, width: 230) {
+                        HStack(spacing: 8) {
+                            Button { onFinishMove(true) } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
+                                .buttonStyle(.borderedProminent).disabled(moveTarget == nil).accessibilityIdentifier("carte_menu_valider")
+                            Button { onFinishMove(false) } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
+                                .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                        }
                     }
+                } else if confirmDelete {
+                    placed(at: p, width: 2 * 110) { confirmRow { store.delete(e.id); confirmDelete = false } }
                 } else {
-                    HStack(spacing: 0) {
-                        menuItem("⤧", "Déplacer", "carte_menu_deplacer") { onStartMove() }
-                        menuItem("⧉", "Dupliquer", "carte_menu_dupliquer") { duplicateSelected() }
-                        menuItem("🗑", "Supprimer", "carte_menu_supprimer") { store.delete(e.id) }
-                        menuItem("✕", "Fermer", "carte_menu_fermer") { store.select(nil) }
+                    placed(at: p, width: 5 * cell) {
+                        HStack(spacing: 0) {
+                            menuItem("✥", "Déplacer", "carte_menu_deplacer", cell, iconsOnly) { onStartMove() }
+                            menuItem("⧉", "Dupliquer", "carte_menu_dupliquer", cell, iconsOnly) { duplicateSelected() }
+                            menuItem("✎", "Texte", "carte_menu_texte", cell, iconsOnly) { textEdit = (store.label(of: e), e.note ?? "") }
+                            menuItem("🗑", "Supprimer", "carte_menu_supprimer", cell, iconsOnly) { confirmDelete = true }
+                            menuItem("✕", "Fermer", "carte_menu_fermer", cell, iconsOnly) { store.select(nil) }
+                        }
                     }
                 }
             }
-            .padding(4)
-            .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial).shadow(radius: 4))
-            .position(x: x, y: y)
             .accessibilityElement(children: .contain).accessibilityIdentifier("carte_mini_menu")
+        } else if calibration == nil, let sh = selectedShape, let p = anchor(of: sh) {
+            Group {
+                if shapeMove != nil {
+                    placed(at: p, width: 230) {
+                        HStack(spacing: 8) {
+                            Button {
+                                if let m = shapeMove { store.moveShape(sh.id, dE: m.dE, dN: m.dN) }
+                                shapeMove = nil
+                            } label: { Text("Valider").font(.footnote.bold()).padding(.horizontal, 12).padding(.vertical, 10) }
+                                .buttonStyle(.borderedProminent).accessibilityIdentifier("carte_menu_valider")
+                            Button { shapeMove = nil } label: { Text("Annuler").font(.footnote).padding(.horizontal, 8).padding(.vertical, 10) }
+                                .buttonStyle(.bordered).accessibilityIdentifier("carte_menu_annuler")
+                        }
+                    }
+                } else if confirmDelete {
+                    placed(at: p, width: 2 * 110) { confirmRow { store.deleteShape(sh.id); confirmDelete = false } }
+                } else {
+                    placed(at: p, width: 5 * cell) {
+                        HStack(spacing: 0) {
+                            menuItem("✥", "Déplacer", "carte_menu_deplacer", cell, iconsOnly) { shapeMove = (0, 0) }
+                            menuItem("⧉", "Dupliquer", "carte_menu_dupliquer", cell, iconsOnly) {
+                                let d = Double(34 / scale); store.duplicateShape(sh.id, dE: d, dN: -d)
+                            }
+                            menuItem("✎", "Texte", "carte_menu_texte", cell, iconsOnly) { textEdit = (sh.label ?? "", sh.comment ?? "") }
+                            menuItem("🗑", "Supprimer", "carte_menu_supprimer", cell, iconsOnly) { confirmDelete = true }
+                            menuItem("✕", "Fermer", "carte_menu_fermer", cell, iconsOnly) { store.selectShape(nil) }
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("carte_mini_menu")
+        }
+        if let t = textEdit { textCard(t) }
+    }
+
+    /// « 🗑 Supprimer ? » / « ✕ Garder » : remplace les actions sur place ; « ↩ Annuler » reste proposé ensuite par le bandeau.
+    private func confirmRow(_ confirm: @escaping () -> Void) -> some View {
+        HStack(spacing: 0) {
+            Button(action: confirm) {
+                VStack(spacing: 1) { Text("🗑").font(.system(size: 20)); Text("Supprimer ?").font(.system(size: 11, weight: .bold)).foregroundColor(.red) }
+                    .frame(width: 110, height: 46).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Supprimer ?").accessibilityIdentifier("carte_menu_supprimer_confirmer")
+            Button { confirmDelete = false } label: {
+                VStack(spacing: 1) { Text("✕").font(.system(size: 20)); Text("Garder").font(.system(size: 11)) }
+                    .frame(width: 110, height: 46).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundColor(.primary).accessibilityLabel("Garder").accessibilityIdentifier("carte_menu_garder")
         }
     }
 
-    private func menuItem(_ icon: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
+    /// Appui long sur la carte : « Ajouter ici » avec les types d'annotation (puces), comme QuickAddMenu d'Android.
+    private func quickMenu(_ q: Enu, iconsOnly: Bool) -> some View {
+        let p = toScreen(q.e, q.n)
+        let w = min(viewSize.width - 70, 300)
+        let lo = w / 2 + 6, hi = max(lo, viewSize.width - 56 - w / 2)
+        let x = min(max(p.x, lo), hi)
+        let y = min(max(p.y - 20 - 90, 100), max(100, viewSize.height - 110))
+        return VStack(spacing: 6) {
+            HStack {
+                Text("Ajouter ici").font(.footnote.bold())
+                Spacer()
+                Button { quickAt = nil } label: { Text("✕").padding(6) }.buttonStyle(.plain).accessibilityIdentifier("carte_menu_ajout_fermer")
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(Array(ReleveStore.annotationTypes.enumerated()), id: \.offset) { i, t in
+                    Chip(title: t) {
+                        store.quickAnnotation(t, at: q); quickAt = nil
+                    }
+                    .accessibilityIdentifier("carte_menu_ajout_\(i)")
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: w)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial).shadow(radius: 4))
+        .position(x: x, y: y)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("carte_menu_ajout")
+    }
+
+    /// Libellé et commentaire d'un objet ou d'une forme (ShapeTextDialog d'Android).
+    private func textCard(_ t: (label: String, comment: String)) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Texte").font(.headline)
+            if store.selected == nil {
+                TextField("Libellé", text: Binding(get: { textEdit?.label ?? "" }, set: { textEdit?.label = $0 }))
+                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("carte_texte_libelle")
+            }
+            TextField(store.selected == nil ? "Commentaire (facultatif)" : "Commentaire", text: Binding(get: { textEdit?.comment ?? "" }, set: { textEdit?.comment = $0 }))
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("carte_texte_commentaire")
+            HStack {
+                Button("Annuler") { textEdit = nil }.buttonStyle(.bordered).accessibilityIdentifier("carte_texte_annuler")
+                Spacer()
+                Button("Enregistrer") {
+                    if let e = store.selected { store.setNote(e.id, textEdit?.comment ?? "") }
+                    else if let sh = selectedShape { store.setShapeText(sh.id, label: textEdit?.label ?? "", comment: textEdit?.comment ?? "") }
+                    textEdit = nil
+                }.buttonStyle(.borderedProminent).accessibilityIdentifier("carte_texte_enregistrer")
+            }
+        }
+        .padding(14)
+        .frame(width: min(viewSize.width - 30, 360))
+        .background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial).shadow(radius: 8))
+        .position(x: viewSize.width / 2, y: max(110, viewSize.height / 3))
+    }
+
+    private func menuItem(_ icon: String, _ label: String, _ id: String, _ cell: CGFloat, _ iconsOnly: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 1) {
                 Text(icon).font(.system(size: 20))
-                Text(label).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
+                if !iconsOnly { Text(label).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7) }
             }
-            .frame(width: 62, height: 46).contentShape(Rectangle())
+            .frame(width: cell, height: 46).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundColor(.primary)
         .accessibilityLabel(label).accessibilityIdentifier(id)
@@ -256,17 +415,19 @@ struct PlanView: View {
         if let plan = store.plan, let img = image {
             let w = Double(plan.widthPx) * effMpp, h = Double(plan.heightPx) * effMpp
             let a = toScreen(0, h), b = toScreen(w, 0)
-            ctx.draw(Image(uiImage: img), in: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+            let r = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+            if theme.mode == .day { ctx.draw(Image(uiImage: img), in: r) }
+            else { ctx.drawLayer { l in l.addFilter(.colorInvert); l.draw(Image(uiImage: img), in: r) } }  // nuit : plan inversé, texte lisible
         } else if store.showOSM, let frame = store.osmFrame {
             _ = tiles.tick
             tiles.draw(&ctx, size: size, frame: frame, scale: Double(scale), toWorld: { toWorld($0) }, toScreen: { toScreen($0, $1) })
-            ctx.draw(Text("© OpenStreetMap contributors").font(.system(size: 10)).foregroundColor(.black),
+            ctx.draw(Text("© OpenStreetMap contributors").font(.system(size: 10)).foregroundColor(inkColor),
                      at: CGPoint(x: size.width - 80, y: size.height - 10))
         } else {
             drawGrid(&ctx, size)
         }
         // Thèmes nuit : le fond clair (plan blanc, tuiles OSM) est assombri pour ne pas éblouir.
-        if theme.mode != .day { ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62))) }
+        if theme.mode != .day, !(store.plan != nil && image != nil) { ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62))) }
         // Objets (ceux d'un autre niveau que le plan affiché sont estompés).
         for e in store.current {
             guard let s = e.manualSite else { continue }
@@ -280,7 +441,7 @@ struct PlanView: View {
             ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(alpha)), lineWidth: 2)
             if isSel {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32)), with: .color(.orange), lineWidth: 3)
-                ctx.draw(Text(store.label(of: e)).font(.caption.bold()).foregroundColor(.black), at: CGPoint(x: p.x, y: p.y - 26))
+                ctx.draw(Text(store.label(of: e)).font(.caption.bold()).foregroundColor(inkColor), at: CGPoint(x: p.x, y: menuBelow(p) ? p.y - 26 : p.y + 28))
             }
         }
         drawShapes(&ctx)
@@ -314,9 +475,9 @@ struct PlanView: View {
         let len = CGFloat(step) * scale
         var bar = Path()
         bar.move(to: CGPoint(x: 12, y: size.height - 14)); bar.addLine(to: CGPoint(x: 12 + len, y: size.height - 14))
-        ctx.stroke(bar, with: .color(.black), lineWidth: 3)
+        ctx.stroke(bar, with: .color(inkColor), lineWidth: 3)
         let label = step >= 1 ? "\(Int(step)) m" : String(format: "%.1f m", step)
-        ctx.draw(Text(label).font(.caption).foregroundColor(.black), at: CGPoint(x: 12 + len / 2, y: size.height - 26))
+        ctx.draw(Text(label).font(.caption).foregroundColor(inkColor), at: CGPoint(x: 12 + len / 2, y: size.height - 26))
     }
 
     private static let namedColors: [String: Color] = [
@@ -328,7 +489,8 @@ struct PlanView: View {
     private func drawShapes(_ ctx: inout GraphicsContext) {
         for s in store.shapes {
             let color = s.id == store.selectedShapeId ? Color(red: 1, green: 0, blue: 1) : (Self.namedColors[s.style.stroke] ?? .red)
-            let pts = s.points.map { toScreen($0.e, $0.n) }
+            let off = s.id == store.selectedShapeId ? (shapeMove ?? (0, 0)) : (0, 0)
+            let pts = s.points.map { toScreen($0.e + off.0, $0.n + off.1) }
             var path = Path()
             switch s.geometryType {
             case "point":

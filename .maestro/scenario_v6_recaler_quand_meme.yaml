@@ -104,7 +104,8 @@ name: "Calibrage recaler quand meme"
 - tapOn: { id: "session_carte", point: "40%,75%" }
 - tapOn: { id: "session_calibrer_valider_la_calibration" }
 - extendedWaitUntil:
-    visible: ".*Correspondance contradictoire.*"
+    # v325 : un point carte très loin (>= 10 m de plus que le déplacement du téléphone) reçoit le message « trop loin » ; même refus forçable.
+    visible: ".*(Correspondance contradictoire|sans doute trop loin).*"
     timeout: 10000
 - assertNotVisible: { id: "session_calibrer_ligne_3" }
 - repeat:

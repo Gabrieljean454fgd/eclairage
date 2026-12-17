@@ -214,6 +214,7 @@ object NearbyMesh {
         // build 199 point 1f: foreground service so HyperOS does not kill the synchro with the screen off.
         appCtx?.let(SynchroService::start)
         if (role == SyncRole2.SAISIE_MAITRE) {
+            masterTimeBaseId = Ids.new("tb"); masterName = name
             master = MasterMesh(DeviceInfo.deviceId(ctx))
             injectSimulatedSlave(ctx)
             c.startAdvertising(name, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(STRATEGY).build())
@@ -308,6 +309,7 @@ object NearbyMesh {
                     logs(if (ok) it.onConnected(id, now()) else it.onDisconnected(id, now()))
                     if (ok) {
                         val sid = boundSiteId; val vid = boundVisitId
+                        send(id, it.hello(masterName, masterTimeBaseId))
                         if (sid != null && vid != null) send(id, MeshMsg.VisitBind(sid, vid))
                     }
                 }
@@ -427,6 +429,9 @@ object NearbyMesh {
     /** A peer-supplied name never leaves media/: no separators, no « .. ». */
     private fun safeName(s: String): String = s.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifEmpty { "media" }
 
+    private var masterTimeBaseId = ""
+    private var masterName = ""
+
     private fun send(id: String, m: MeshMsg) {
         if (synchronized(lock) { id in simulatedPeers }) { simReply(id, m); return }
         client?.sendPayload(id, Payload.fromBytes(MeshMsg.encode(m)))
@@ -454,7 +459,7 @@ object NearbyMesh {
             val t = now()
             logs(m.onConnecting(endpoint, name, t))
             logs(m.onConnected(endpoint, t))
-            val (l, reply) = m.onMessage(endpoint, MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, tb), t)
+            val (l, reply) = m.onMessage(endpoint, MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, tb, MeshMsg.PROTO), t)
             logs(l); reply?.let { send(endpoint, it) }
             journal(endpoint, "esclave simulé (debug) : $name")
             publish()

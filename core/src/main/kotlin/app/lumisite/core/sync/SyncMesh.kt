@@ -26,7 +26,7 @@ enum class Frame(val label: String) { NOT_SHARED("repère non partagé (horodata
 /** Messages exchanged as Nearby BYTES payloads (one JSON object each). Times are monotonic ns of the sender. */
 @Serializable
 sealed interface MeshMsg {
-    @Serializable @SerialName("hello") data class Hello(val deviceId: String, val name: String, val role: SyncRole2, val timeBaseId: String) : MeshMsg
+    @Serializable @SerialName("hello") data class Hello(val deviceId: String, val name: String, val role: SyncRole2, val timeBaseId: String, val proto: Int = 0) : MeshMsg
     @Serializable @SerialName("ping") data class Ping(val seq: Long, val tMasterTxNs: Long) : MeshMsg
     @Serializable @SerialName("pong") data class Pong(val seq: Long, val tMasterTxNs: Long, val tSlaveRxNs: Long, val tSlaveTxNs: Long) : MeshMsg
     @Serializable @SerialName("start") data class StartCapture(val captureId: String, val tMasterNs: Long) : MeshMsg
@@ -48,6 +48,14 @@ sealed interface MeshMsg {
     @Serializable @SerialName("clock_info") data class ClockInfo(val offsetNs: Long, val uncertaintyNs: Long, val timeBaseId: String? = null) : MeshMsg
 
     companion object {
+        /**
+         * Niveau de protocole annoncé dans `hello` (v321+). Absent du JSON = 0 : pair d'avant, qui ne comprend que les messages
+         * ci-dessus (l'iPhone les parle déjà). Un type de message NOUVEAU ne part jamais vers un pair qui n'a pas annoncé le niveau
+         * requis ([minProto]) : un type inconnu fait rejeter tout le message par [decode].
+         */
+        const val PROTO = 2
+        /** Niveau minimal que le pair doit avoir annoncé pour recevoir [m] ; 0 pour tous les messages actuels. */
+        fun minProto(@Suppress("UNUSED_PARAMETER") m: MeshMsg): Int = 0
         private val json = Json { classDiscriminator = "type"; ignoreUnknownKeys = true; encodeDefaults = false }
         fun encode(m: MeshMsg): ByteArray = json.encodeToString(serializer(), m).toByteArray()
         fun decode(b: ByteArray): MeshMsg? = runCatching { json.decodeFromString(serializer(), b.decodeToString()) }.getOrNull()
@@ -155,6 +163,8 @@ data class Peer(
     val transport: Boolean = false,
     val sensors: List<SensorState> = emptyList(),
     val audio: AudioOffset? = null,
+    /** Niveau de protocole annoncé par le pair dans son `hello` (0 = rien annoncé). */
+    val proto: Int = 0,
 ) {
     val clock: Clock get() = if (link == Link.CONNECTED) ClockAlign.state(samples) else Clock.NOT_ALIGNED
     val offsetNs: Long? get() = ClockAlign.best(samples)?.offsetNs
@@ -229,6 +239,12 @@ class MasterMesh(val deviceId: String) {
         }
     }
 
+    /** Le maître annonce aussi son niveau de protocole (hello), envoyé à chaque pair connecté. */
+    fun hello(name: String, timeBaseId: String) = MeshMsg.Hello(deviceId, name, SyncRole2.SAISIE_MAITRE, timeBaseId, MeshMsg.PROTO)
+
+    /** Faux tant que [id] n'a pas annoncé le niveau requis par [m] : ne rien lui envoyer de nouveau. */
+    fun canSend(id: String, m: MeshMsg, required: Int = MeshMsg.minProto(m)): Boolean = (peers[id]?.proto ?: 0) >= required
+
     fun onConnecting(id: String, name: String, tNs: Long) = change(peers[id], (peers[id] ?: Peer(id, name)).copy(name = name, link = Link.CONNECTING, lastHeardNs = tNs), tNs)
 
     fun onConnected(id: String, tNs: Long) = peers[id]?.let { change(it, it.copy(link = Link.CONNECTED, lastHeardNs = tNs, transport = true), tNs) } ?: emptyList()
@@ -259,7 +275,7 @@ class MasterMesh(val deviceId: String) {
         val p = peers[id] ?: return emptyList<MeshLog>() to null
         var reply: MeshMsg? = null
         val n = when (m) {
-            is MeshMsg.Hello -> { if (captureId != null) reply = MeshMsg.StartCapture(captureId!!, tNs); p.copy(deviceId = m.deviceId, timeBaseId = m.timeBaseId, name = m.name,
+            is MeshMsg.Hello -> { if (captureId != null) reply = MeshMsg.StartCapture(captureId!!, tNs); p.copy(deviceId = m.deviceId, timeBaseId = m.timeBaseId, name = m.name, proto = m.proto,
                 samples = if (p.timeBaseId != null && p.timeBaseId != m.timeBaseId) emptyList() else p.samples) }
             is MeshMsg.Pong -> ClockAlign.sample(m, tNs)?.let { s -> p.copy(samples = (p.samples + s).takeLast(ClockAlign.WINDOW)) } ?: p
             // A new time base on the slave (restart) invalidates the clock samples: no silent continuity.
@@ -303,7 +319,7 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
     var masterConnected = false; private set
     var lastPingNs: Long = 0; private set
 
-    fun hello() = MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, timeBaseId)
+    fun hello() = MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, timeBaseId, MeshMsg.PROTO)
 
     /** Reconnexion : l'heure du dernier ping d'avant la coupure ne compte plus (sinon « maître perdu » aussitôt, boucle du 30/11). */
     fun onConnected() { masterConnected = true; lastPingNs = 0 }

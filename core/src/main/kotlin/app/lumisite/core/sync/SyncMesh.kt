@@ -47,6 +47,14 @@ sealed interface MeshMsg {
     /** Master → slave: clock offset (slave − master) once alignment is known. */
     @Serializable @SerialName("clock_info") data class ClockInfo(val offsetNs: Long, val uncertaintyNs: Long, val timeBaseId: String? = null) : MeshMsg
 
+    /** Niveau B (v326, proto >= 2) : le site du maître (origine, rectangles) partagé aux esclaves. Jamais envoyé à un pair proto < 2. */
+    @Serializable @SerialName("site_share") data class SiteShare(
+        val siteId: String, val name: String, val origin: app.lumisite.core.geo.LatLon, val originSource: String,
+        val rects: List<app.lumisite.core.model.BBox> = emptyList(), val ceilingHeightM: Double? = null,
+    ) : MeshMsg
+    /** Niveau B (v326, proto >= 2) : le réseau de cibles du site (même contenu que cibles.json). */
+    @Serializable @SerialName("targets") data class Targets(val siteId: String, val network: app.lumisite.core.position.TargetNetwork) : MeshMsg
+
     companion object {
         /**
          * Niveau de protocole annoncé dans `hello` (v321+). Absent du JSON = 0 : pair d'avant, qui ne comprend que les messages
@@ -54,8 +62,8 @@ sealed interface MeshMsg {
          * requis ([minProto]) : un type inconnu fait rejeter tout le message par [decode].
          */
         const val PROTO = 2
-        /** Niveau minimal que le pair doit avoir annoncé pour recevoir [m] ; 0 pour tous les messages actuels. */
-        fun minProto(@Suppress("UNUSED_PARAMETER") m: MeshMsg): Int = 0
+        /** Niveau minimal que le pair doit avoir annoncé pour recevoir [m] : 2 pour les messages du niveau B, 0 pour tous les anciens. */
+        fun minProto(m: MeshMsg): Int = when (m) { is SiteShare, is Targets -> 2; else -> 0 }
         private val json = Json { classDiscriminator = "type"; ignoreUnknownKeys = true; encodeDefaults = false }
         fun encode(m: MeshMsg): ByteArray = json.encodeToString(serializer(), m).toByteArray()
         fun decode(b: ByteArray): MeshMsg? = runCatching { json.decodeFromString(serializer(), b.decodeToString()) }.getOrNull()
@@ -243,6 +251,9 @@ class MasterMesh(val deviceId: String) {
     fun hello(name: String, timeBaseId: String) = MeshMsg.Hello(deviceId, name, SyncRole2.SAISIE_MAITRE, timeBaseId, MeshMsg.PROTO)
 
     /** Faux tant que [id] n'a pas annoncé le niveau requis par [m] : ne rien lui envoyer de nouveau. */
+    /** Destinataires de [m] : les pairs à lien ouvert qui ont annoncé le niveau requis (tous, pour un message ancien). */
+    fun broadcastShare(m: MeshMsg): List<Pair<String, MeshMsg>> = peers.values.filter { it.transport && canSend(it.endpointId, m) }.map { it.endpointId to m }
+
     fun canSend(id: String, m: MeshMsg, required: Int = MeshMsg.minProto(m)): Boolean = (peers[id]?.proto ?: 0) >= required
 
     fun onConnecting(id: String, name: String, tNs: Long) = change(peers[id], (peers[id] ?: Peer(id, name)).copy(name = name, link = Link.CONNECTING, lastHeardNs = tNs), tNs)
@@ -336,5 +347,41 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
         is MeshMsg.StartCapture -> { capture = Capture.CAPTURING; captureId = m.captureId; MeshMsg.Status(capture, now(), timeBaseId) }
         is MeshMsg.StopCapture -> if (m.captureId == captureId) { finishCapture(); MeshMsg.Status(capture, now(), timeBaseId) } else null
         else -> null
+    }
+}
+
+/**
+ * Contrôle à la réception des messages de partage (v326) : un message mal formé ou absurde est refusé avec sa raison, jamais appliqué.
+ * Null = recevable.
+ */
+object ShareGuard {
+    const val MAX_NAME = 200
+    const val MAX_TARGETS = 500
+    const val MAX_RECTS = 50
+    const val MAX_CEILING_M = 30.0
+
+    fun problem(m: MeshMsg): String? = when (m) {
+        is MeshMsg.SiteShare -> siteProblem(m)
+        is MeshMsg.Targets -> targetsProblem(m)
+        else -> null
+    }
+
+    private fun validLatLon(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+
+    private fun siteProblem(m: MeshMsg.SiteShare): String? = when {
+        m.siteId.isBlank() -> "identifiant de site vide"
+        m.name.length > MAX_NAME -> "nom de site trop long"
+        !validLatLon(m.origin.lat, m.origin.lon) -> "origine du site invalide"
+        m.rects.size > MAX_RECTS -> "trop de rectangles"
+        m.rects.any { !validLatLon(it.south, it.west) || !validLatLon(it.north, it.east) || it.south > it.north || it.west > it.east } -> "rectangle du site invalide"
+        m.ceilingHeightM != null && !(m.ceilingHeightM.isFinite() && m.ceilingHeightM in 0.0..MAX_CEILING_M) -> "hauteur sous plafond invalide"
+        else -> null
+    }
+
+    private fun targetsProblem(m: MeshMsg.Targets): String? {
+        if (m.siteId.isBlank()) return "identifiant de site vide"
+        if (m.network.siteId != null && m.network.siteId != m.siteId) return "réseau de cibles d'un autre site"
+        if (m.network.targets.size > MAX_TARGETS) return "trop de cibles"
+        return app.lumisite.core.position.TargetNetworks.problems(m.network).firstOrNull()
     }
 }

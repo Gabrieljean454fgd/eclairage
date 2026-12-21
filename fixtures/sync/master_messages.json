@@ -1,0 +1,10 @@
+{
+  "hello": {"type":"hello","deviceId":"ipad-maitre-01","name":"iPad maître fictif","role":"SAISIE_MAITRE","timeBaseId":"tb-maitre","proto":2},
+  "ping": {"type":"ping","seq":7,"tMasterTxNs":1000000000},
+  "start": {"type":"start","captureId":"cap-test","tMasterNs":5},
+  "stop": {"type":"stop","captureId":"cap-test","tMasterNs":9},
+  "sync_round": {"type":"sync_round","roundId":"top-1","tMasterNs":42,"windowMs":15000,"counter":3},
+  "visit_bind": {"type":"visit_bind","siteId":"site-test","visitId":"visite-test","siteName":"Site fictif"},
+  "visit_end": {"type":"visit_end","visitId":"visite-test"},
+  "clock_info": {"type":"clock_info","offsetNs":-1500000,"uncertaintyNs":2500000,"timeBaseId":"tb-esclave"}
+}

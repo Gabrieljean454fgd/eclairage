@@ -5,6 +5,7 @@ import app.lumisite.core.sync.Chirp
 import app.lumisite.core.sync.IdFrame
 import app.lumisite.core.sync.MeshMsg
 import app.lumisite.core.sync.MultiChirp
+import app.lumisite.core.sync.SyncRole2
 import app.lumisite.core.sync.SynchroArchive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -67,5 +68,22 @@ class SyncFixturesTest {
         assertEquals(4L, p.seq); assertEquals(260L, p.tSlaveTxNs)
         val s = MeshMsg.decode(File(dir, "status.json").readBytes()) as MeshMsg.Status
         assertEquals(Capture.CAPTURING, s.capture)
+    }
+
+    @Test fun messagesDuMaitreIos() {
+        val o = Json.parseToJsonElement(File(dir, "master_messages.json").readText()).jsonObject
+        fun msg(k: String) = MeshMsg.decode(o[k]!!.toString().toByteArray())
+        val h = msg("hello") as MeshMsg.Hello
+        assertEquals(SyncRole2.SAISIE_MAITRE, h.role); assertEquals("ipad-maitre-01", h.deviceId)
+        assertEquals(7L, (msg("ping") as MeshMsg.Ping).seq)
+        assertEquals("cap-test", (msg("start") as MeshMsg.StartCapture).captureId)
+        assertEquals(9L, (msg("stop") as MeshMsg.StopCapture).tMasterNs)
+        val r = msg("sync_round") as MeshMsg.SyncRound
+        assertEquals("top-1", r.roundId); assertEquals(15000, r.windowMs); assertEquals(3, r.counter)
+        val b = msg("visit_bind") as MeshMsg.VisitBind
+        assertEquals("visite-test", b.visitId); assertEquals("Site fictif", b.siteName)
+        assertEquals("visite-test", (msg("visit_end") as MeshMsg.VisitEnd).visitId)
+        val c = msg("clock_info") as MeshMsg.ClockInfo
+        assertEquals(-1_500_000L, c.offsetNs); assertEquals("tb-esclave", c.timeBaseId)
     }
 }

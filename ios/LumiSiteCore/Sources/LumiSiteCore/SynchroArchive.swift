@@ -7,7 +7,6 @@ public struct SynchroHeader: Codable, Equatable {
     public static let formatName = "lumisite.synchro/1"
     public static let roleEsclave = "esclave"
     public static let roleMaitre = "maitre"
-    public static let roleMaitre = "maitre"
 
     public var format: String = SynchroHeader.formatName
     public var role: String

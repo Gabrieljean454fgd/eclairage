@@ -428,3 +428,20 @@ object ShareGuard {
         return app.lumisite.core.position.TargetNetworks.problems(m.network).firstOrNull()
     }
 }
+
+/** Construction du partage depuis le site du maître, et interrupteur (v328). */
+object ShareBuild {
+    /** Interrupteur du partage (réglage `lumisite_partage_site`) : éteint sauf valeur exactement « 1 ». */
+    fun enabled(setting: String?): Boolean = setting?.trim() == "1"
+
+    /**
+     * `site_share` du site, et `targets` si son réseau est non vide et utilisable. Le réseau part avec l'identifiant du site partagé
+     * (le réseau garde parfois l'identifiant d'une session ou d'un autre téléphone).
+     */
+    fun from(site: app.lumisite.core.model.Site, network: app.lumisite.core.position.TargetNetwork?): Pair<MeshMsg.SiteShare, MeshMsg.Targets?> {
+        val share = MeshMsg.SiteShare(site.id, site.name, site.origin, site.originSource, site.rects, site.ceilingHeightM)
+        val net = network?.takeIf { it.targets.isNotEmpty() }?.copy(siteId = site.id)
+            ?.takeIf { app.lumisite.core.position.TargetNetworks.problems(it).isEmpty() }
+        return share to net?.let { MeshMsg.Targets(site.id, it) }
+    }
+}

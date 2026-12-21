@@ -17,6 +17,7 @@ import app.lumisite.core.sync.Capture
 import app.lumisite.core.sync.MasterMesh
 import app.lumisite.core.sync.MeshLog
 import app.lumisite.core.sync.MeshMsg
+import app.lumisite.core.sync.ShareBuild
 import app.lumisite.core.sync.SlaveMesh
 import app.lumisite.core.sync.SyncDisplay
 import app.lumisite.core.sync.SyncRole2
@@ -125,7 +126,14 @@ object NearbyMesh {
     }
 
     /** Lie la captation en cours (et les prochains esclaves) au site et à la visite. */
-    fun bindToVisit(siteId: String, visitId: String, siteName: String? = null) = synchronized(lock) {
+    /**
+     * v328 : partage du site et des cibles aux esclaves proto >= 2. ÉTEINT par défaut (réglage global `lumisite_partage_site` = 1 pour
+     * l'allumer, `adb shell settings put global lumisite_partage_site 1`) : éteint, rien n'est lu, envoyé ni gardé de plus.
+     */
+    private fun shareOn(): Boolean = appCtx?.let { c -> ShareBuild.enabled(runCatching { Settings.Global.getString(c.contentResolver, "lumisite_partage_site") }.getOrNull()) } == true
+
+    fun bindToVisit(siteId: String, visitId: String, siteName: String? = null,
+                    share: (() -> Pair<MeshMsg.SiteShare, MeshMsg.Targets?>)? = null) = synchronized(lock) {
         val m = master ?: return
         if (visitEnd != null || (boundSiteId == siteId && boundVisitId == visitId)) return
         boundSiteId = siteId
@@ -133,6 +141,11 @@ object NearbyMesh {
         archive?.bind(siteId, visitId)
         journal("local", "lié au site $siteId, visite $visitId")
         m.peers.values.filter { it.transport }.forEach { send(it.endpointId, MeshMsg.VisitBind(siteId, visitId, siteName)) }
+        if (share != null && shareOn()) runCatching { share() }.onSuccess { (site, targets) ->
+            m.setShare(site, targets)
+            journal("local", "partage du site activé : ${site.rects.size} rectangle(s), ${targets?.network?.targets?.size ?: 0} cible(s)")
+            m.broadcastShares().forEach { (id, msg) -> send(id, msg) }
+        }.onFailure { journal("local", "partage du site impossible : ${it.message}") }
         // 09/12 : relevé lié = captation démarrée d'office (micro et capteurs des esclaves), sans passer par l'écran Synchro.
         if (m.captureId == null) startCapture()
     }
@@ -353,6 +366,8 @@ object NearbyMesh {
                         master?.let { mm ->
                             val (l, reply) = mm.onMessage(id, m, t)
                             logs(l); reply?.let { send(id, it) }
+                            // v328 : un pair qui vient d'annoncer proto >= 2 reçoit le partage du site (rien tant que l'interrupteur est éteint).
+                            if (m is MeshMsg.Hello) mm.sharesFor(id).forEach { send(id, it) }
                             if (m is MeshMsg.Media) pendingMedia[m.payloadId] = m
                             if (m is MeshMsg.VisitEnded) visitEnd?.takeIf { it.id == m.visitId }?.let { end ->
                                 if (end.pending.remove(id)) journal(id, "arrêt de la visite confirmé")
@@ -361,6 +376,7 @@ object NearbyMesh {
                         }
                         if (id != masterEndpoint || slaveVisitEnding != null) return@synchronized
                         slave?.let { s ->
+                            if ((m is MeshMsg.SiteShare || m is MeshMsg.Targets) && !shareOn()) return@synchronized
                             when (m) {
                                 is MeshMsg.StartCapture -> appCtx?.let { startRecording(it, m.captureId, id) }
                                 is MeshMsg.StopCapture -> if (m.captureId == s.captureId) stopRecording(id)
@@ -392,6 +408,9 @@ object NearbyMesh {
                                 else -> {}
                             }
                             s.onMessage(m, t, ::now)?.let { send(id, it) }
+                            if (m is MeshMsg.SiteShare || m is MeshMsg.Targets)
+                                journal("local", s.shareProblem?.let { "partage du site refusé : $it" }
+                                    ?: "partage du site reçu : ${s.receivedSite?.rects?.size ?: 0} rectangle(s), ${s.receivedTargets?.targets?.size ?: 0} cible(s)")
                             if (m is MeshMsg.StartCapture || m is MeshMsg.StopCapture) journal("local", "capture : ${s.capture.label}")
                         }
                     }

@@ -129,7 +129,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
     val sessionMesh by NearbyMesh.state.collectAsState()
     LaunchedEffect(c.sessionId, sessionMesh.running, sessionMesh.role) {
         if (sessionMesh.running && sessionMesh.role == SyncRole2.SAISIE_MAITRE) {
-            NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
+            NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name, c::shareMessages)
         }
     }
     var mode by remember { mutableStateOf(Mode.SYNC) }
@@ -1303,7 +1303,7 @@ private fun SyncPanel(activity: Activity, c: SessionController) {
 private fun NearbyMeshSection(activity: Activity, mesh: NearbyMesh.UiState, nowNs: Long, c: SessionController) {
     val permsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         NearbyMesh.start(activity, SyncRole2.SAISIE_MAITRE, c.site.id, c.sessionId)
-        NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
+        NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name, c::shareMessages)
     }
     Text("Synchro entre téléphones (réseau local)", style = MaterialTheme.typography.titleSmall)
     // 03/12 : en attente d'un maître (esclave par défaut), ce téléphone peut devenir maître d'un toucher.
@@ -1313,7 +1313,7 @@ private fun NearbyMeshSection(activity: Activity, mesh: NearbyMesh.UiState, nowN
         Button(modifier = Modifier.testTag("session_synchro_demarrer_maitre"), onClick = {
             if (nearbyPermissionsGranted(activity)) {
                 NearbyMesh.start(activity, SyncRole2.SAISIE_MAITRE, c.site.id, c.sessionId)
-                NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name)
+                NearbyMesh.bindToVisit(c.site.id, c.sessionId, c.site.name, c::shareMessages)
             } else permsLauncher.launch(nearbyPermissions(activity))
         }) { Text("Démarrer la synchro maître") }
         return

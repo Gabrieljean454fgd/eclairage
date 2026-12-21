@@ -995,6 +995,9 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
      */
     private var targetNetworkCache: TargetNetwork? = null
 
+    /** v328 : site et réseau de cibles à partager par le maître (si l'interrupteur de partage est allumé). */
+    fun shareMessages() = app.lumisite.core.sync.ShareBuild.from(site, targetNetwork())
+
     fun targetNetwork(): TargetNetwork = targetNetworkCache ?: repo.siteTargets(site).also { n ->
         targetNetworkCache = n
         if (n.targets.isEmpty()) return@also

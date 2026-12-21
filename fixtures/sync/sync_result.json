@@ -1,0 +1,1 @@
+{"type":"sync_result","roundId":"top-1","emitterHex":"A1B2","heard":[{"emitterHex":"BEEF","counter":7,"tNs":1234567890123},{"emitterHex":"A1B2","counter":7,"tNs":1234999999999}],"timeBaseId":"ios-tb"}

@@ -27,6 +27,19 @@ struct SyncPanel: View {
                 .accessibilityIdentifier(sync.active ? "synchro_arreter" : "synchro_activer")
             Text("Même réseau Wi-Fi que le maître (ou son partage de connexion), Bluetooth et localisation activés. Les tops de synchro sont lancés depuis le maître ; cet appareil répond par son chirp.")
                 .font(.caption).foregroundStyle(.secondary)
+            Text("Tops et médias").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            Text(sync.roundText).font(.footnote).accessibilityIdentifier("synchro_dernier_top")
+            Text(sync.mediaText).font(.footnote).accessibilityIdentifier("synchro_media")
+            Text(sync.archiveText).font(.footnote).accessibilityIdentifier("synchro_archive")
+            if UITestMode.on {
+                // Maître scripté de la CI : rejoue une séance complète sans réseau ni micro (voir ScriptedMaster).
+                Button("Simuler un maître (test)") { Task { await ScriptedMaster.run(sync) } }
+                    .buttonStyle(OutlinedStyle()).accessibilityIdentifier("synchro_simuler_maitre")
+                if !sync.sentTypes.isEmpty {
+                    Text("Envoyé au maître : " + sync.sentTypes.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", "))
+                        .font(.caption).accessibilityIdentifier("synchro_messages_envoyes")
+                }
+            }
             Text("Capteurs de ce téléphone").font(.subheadline.weight(.semibold)).padding(.top, 4).accessibilityIdentifier("synchro_capteurs")
             if sync.sensors.isEmpty { Text("Disponibles quand la synchro est active.").font(.footnote).foregroundStyle(.secondary) }
             ForEach(Array(sync.sensors.enumerated()), id: \.offset) { _, s in

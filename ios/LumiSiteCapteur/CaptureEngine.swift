@@ -5,6 +5,7 @@ import CoreMotion
 import Metal
 import Foundation
 import UIKit
+import LumiSiteCore
 
 struct RecordedVisit: Identifiable {
     let url: URL
@@ -59,6 +60,9 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     private var sessionDir: URL?
     private var timer: Timer?
     private var chirpCounter = 0
+    /// WAV continu de la captation en cours (envoyé au maître à l'arrêt, charge utile FILE) et son début, horloge monotone.
+    private var audioURL: URL?
+    private var audioStartNs: Int64 = 0
 
     let deviceId: String = {
         let vendor = UIDevice.current.identifierForVendor?.uuidString.prefix(8).lowercased() ?? "inconnu"
@@ -141,6 +145,8 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         location.stopUpdatingHeading()
         stopExtraSensors()
         recorder?.stop(); recorder = nil
+        let wavDone = audioURL, wavStart = audioStartNs, wavEnd = MonoClock.nowNs()
+        audioURL = nil
         timer?.invalidate(); timer = nil
         writer?.close(); frames = writer?.seq ?? frames; writer = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -148,6 +154,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         running = false
         currentVisitName = nil
         nearby.captureChanged(running: false)
+        if let wavDone { nearby.captureFinished(wav: wavDone, tStartNs: wavStart, tEndNs: wavEnd) }
         refreshSessions()
     }
 
@@ -254,6 +261,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         let t0 = MonoClock.nowNs()
         guard r.record() else { throw NSError(domain: "LumiSite", code: 1, userInfo: [NSLocalizedDescriptionKey: "micro refusé"]) }
         recorder = r
+        audioURL = url; audioStartNs = t0
         writer?.write(type: "audio.file", tMonoNs: t0, v: [
             "path": "audio/\(url.lastPathComponent)", "rate_hz": 48_000, "start_t_mono_ns": t0,
             "note": "début approximatif (latence d'AVAudioRecorder) ; recalage fin par les chirps enregistrés",
@@ -261,10 +269,23 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     /// Identifiant acoustique 16 bits = `IdFrame.idOf` Android (String.hashCode Java & 0xFFFF).
-    nonisolated var acousticId: Int {
-        var h: Int32 = 0
-        for u in deviceId.utf16 { h = 31 &* h &+ Int32(u) }
-        return Int(h) & 0xFFFF
+    nonisolated var acousticId: Int { IdFrame.idOf(deviceId) }
+
+    /// Session audio d'un tour de synchro : micro + haut-parleur ouverts d'un bloc (changer de catégorie en cours de tour coupe l'enregistrement).
+    /// Pendant une captation, la session est déjà `playAndRecord` : on n'y touche pas.
+    private(set) var roundSessionActive = false
+
+    func beginRoundSession() throws {
+        guard !running else { roundSessionActive = true; return }
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers, .allowBluetoothA2DP])
+        try s.setActive(true)
+        roundSessionActive = true
+    }
+
+    func endRoundSession() {
+        roundSessionActive = false
+        if !running { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
     nonisolated var acousticHex: String { String(format: "%04X", acousticId) }
 
@@ -275,7 +296,7 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         do {
             // Hors captation, la session audio par défaut est muette en mode silencieux et peut sortir à l'écouteur :
             // on force le haut-parleur (lecture seule, mélangée aux autres sons) pour que le maître entende le top.
-            if !running {
+            if !running && !roundSessionActive {
                 let s = AVAudioSession.sharedInstance()
                 try s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
                 try s.setActive(true)

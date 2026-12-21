@@ -105,6 +105,40 @@ extension LumiUITestCase {
 
 /// Parcours du relevé Apple 0.5.0 : mêmes étapes que les parcours Maestro d'Android (accueil, thèmes, site, carte, plan, pose, export).
 final class ParcoursTests: LumiUITestCase {
+    /// Attend qu'un texte (identifiant) satisfasse la condition ; rend le dernier texte lu.
+    @discardableResult
+    func attendreTexte(_ id: String, timeout: TimeInterval, _ ok: (String) -> Bool) -> String {
+        let deadline = Date().addingTimeInterval(timeout)
+        var t = ""
+        repeat {
+            t = find(id, timeout: 2).label
+            if ok(t) { return t }
+            Thread.sleep(forTimeInterval: 1)
+        } while Date() < deadline
+        return t
+    }
+
+    /// Esclave de synchro avec un maître scripté (sans réseau ni micro) : ping/pong, visite liée, capture, top de synchro
+    /// (chirps synthétiques détectés par le code de production), envoi du WAV annoncé, fin de visite, archive du journal.
+    func testSynchroEsclaveSimule() {
+        pause(2)
+        tap("accueil_synchro"); pause(1)
+        shot("synchro_avant_maitre")
+        tap("synchro_simuler_maitre")
+        let top = attendreTexte("synchro_dernier_top", timeout: 150) { $0.hasPrefix("Dernier top") }
+        shot("synchro_top_recu")
+        XCTAssertTrue(top.contains("2 chirp(s) entendu(s)"), "top de synchro : \(top)")
+        XCTAssertTrue(top.contains("BEEF#3"), "chirp du maître identifié : \(top)")
+        let media = attendreTexte("synchro_media", timeout: 60) { $0.hasPrefix("Média envoyé") }
+        XCTAssertTrue(media.hasPrefix("Média envoyé"), "média : \(media)")
+        let envoyes = attendreTexte("synchro_messages_envoyes", timeout: 60) { $0.contains("visit_ended") }
+        shot("synchro_media_et_fin_de_visite")
+        for t in ["hello", "pong", "status", "sensors", "sync_result", "media", "visit_ended"] {
+            XCTAssertTrue(envoyes.contains(t), "message « \(t) » absent : \(envoyes)")
+        }
+        XCTAssertTrue(find("synchro_archive").label.hasPrefix("Archive ouverte"), "archive : \(find("synchro_archive").label)")
+    }
+
     func testAccueilThemesReglagesSync() {
         pause(2)
         shot("accueil_jour")

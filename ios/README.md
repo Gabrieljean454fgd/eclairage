@@ -58,3 +58,10 @@ Le nom facultatif, saisi avant la captation, apparaît dans la liste des visites
 Démarrer la captation, poser l'appareil ou le porter, faire un **top de synchro au début et à la fin** à côté du maître
 (qui enregistre aussi), arrêter, partager le zip vers le PC.
 
+
+## Esclave de synchro complet (T3, tranche 1)
+
+- **Top de synchro** : à la réception de `sync_round`, l'appareil écoute `windowMs` (prise `AVAudioEngine`, instants pris sur l'horloge matérielle des tampons), émet son chirp + identifiant à un instant aléatoire de la fenêtre, détecte les chirps (`MultiChirp`, port de `Sync.kt` dans `LumiSiteCore/ChirpId.swift`) hors du fil principal et renvoie **un** `sync_result` à la fin de la fenêtre (`heard` = chirps identifiés, `error` si le tour échoue). L'identifiant acoustique est `IdFrame.idOf` (même valeur qu'Android, fixture `fixtures/sync/ids.json`).
+- **Média** : à l'arrêt d'une capture demandée par le maître, le WAV continu est annoncé par `media` (`payloadId`, `sha256`, instants en ns de l'appareil) puis envoyé en charge utile FILE ; `visit_ended` n'est envoyé qu'une fois les envois terminés ou abandonnés (l'audio reste alors sur l'appareil).
+- **Archive** : `Documents/Synchro/<horodatage>-<appareil>/` (`synchro_header.json`, `synchro.ndjson`, `capteurs.csv`), même format que `SynchroArchive.kt` ; reprise si le dossier n'est pas marqué « synchro arrêtée » (moins de 12 h). Relue par `SynchroArchive.open` d'Android en CI.
+- **CI** : le mode `-uitest` propose « Simuler un maître (test) » (`ScriptedMaster`) : une séance complète rejouée par le même chemin que Nearby, avec des chirps synthétiques. Cela prouve le protocole, la détection et l'archive ; **pas** la propagation du son entre deux téléphones ni le transfert de fichier Nearby vers un maître Android, non vérifiés sur appareil.

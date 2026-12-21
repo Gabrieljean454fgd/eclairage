@@ -254,6 +254,22 @@ class MasterMesh(val deviceId: String) {
     /** Destinataires de [m] : les pairs à lien ouvert qui ont annoncé le niveau requis (tous, pour un message ancien). */
     fun broadcastShare(m: MeshMsg): List<Pair<String, MeshMsg>> = peers.values.filter { it.transport && canSend(it.endpointId, m) }.map { it.endpointId to m }
 
+    private var sharedSite: MeshMsg.SiteShare? = null
+    private var sharedTargets: MeshMsg.Targets? = null
+
+    /** Le site (et, s'il existe, son réseau de cibles) que le maître partage ; remplace le précédent. Rien ne part avant [sharesFor] / [broadcastShares]. */
+    fun setShare(site: MeshMsg.SiteShare, targets: MeshMsg.Targets?) { sharedSite = site; sharedTargets = targets }
+
+    /** Messages de partage pour [id], dans l'ordre : `site_share` puis `targets`. Vide sans partage ou tant que le pair n'a pas annoncé proto >= 2. */
+    fun sharesFor(id: String): List<MeshMsg> {
+        val site = sharedSite ?: return emptyList()
+        return listOfNotNull(site, sharedTargets).filter { canSend(id, it) }
+    }
+
+    /** Partage à tous les pairs à lien ouvert qui l'acceptent (à appeler quand le partage change ou à l'annonce d'un pair `hello`). */
+    fun broadcastShares(): List<Pair<String, MeshMsg>> =
+        peers.values.filter { it.transport }.flatMap { p -> sharesFor(p.endpointId).map { p.endpointId to it } }
+
     fun canSend(id: String, m: MeshMsg, required: Int = MeshMsg.minProto(m)): Boolean = (peers[id]?.proto ?: 0) >= required
 
     fun onConnecting(id: String, name: String, tNs: Long) = change(peers[id], (peers[id] ?: Peer(id, name)).copy(name = name, link = Link.CONNECTING, lastHeardNs = tNs), tNs)
@@ -332,6 +348,32 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
 
     fun hello() = MeshMsg.Hello(deviceId, name, SyncRole2.CAPTATION_ESCLAVE, timeBaseId, MeshMsg.PROTO)
 
+    var receivedSite: MeshMsg.SiteShare? = null; private set
+    var receivedTargets: app.lumisite.core.position.TargetNetwork? = null; private set
+    var shareProblem: String? = null; private set
+    val shareComplete: Boolean get() = receivedSite != null && receivedTargets != null
+    /** Réseau reçu avant son site : gardé jusqu'à l'arrivée du site (l'ordre des paquets n'est pas garanti de bout en bout). */
+    private var earlyTargets: MeshMsg.Targets? = null
+
+    /** Messages de partage (v326+) : contrôlés par [ShareGuard], jamais appliqués s'ils sont refusés ; aucune réponse n'est envoyée. */
+    private fun onShare(m: MeshMsg) {
+        val problem = ShareGuard.problem(m)
+        if (problem != null) { shareProblem = problem; return }
+        shareProblem = null
+        when (m) {
+            is MeshMsg.SiteShare -> {
+                if (receivedSite?.siteId != m.siteId) receivedTargets = null
+                receivedSite = m
+                earlyTargets?.takeIf { it.siteId == m.siteId }?.let { receivedTargets = it.network }
+                earlyTargets = null
+            }
+            is MeshMsg.Targets -> if (receivedSite?.siteId == m.siteId) receivedTargets = m.network
+                else if (receivedSite == null) earlyTargets = m
+                else shareProblem = "réseau de cibles d'un autre site que celui reçu"
+            else -> {}
+        }
+    }
+
     /** Reconnexion : l'heure du dernier ping d'avant la coupure ne compte plus (sinon « maître perdu » aussitôt, boucle du 30/11). */
     fun onConnected() { masterConnected = true; lastPingNs = 0 }
     fun onDisconnected() { masterConnected = false }
@@ -346,6 +388,7 @@ class SlaveMesh(val deviceId: String, val name: String, var timeBaseId: String) 
         is MeshMsg.Ping -> { lastPingNs = tRxNs; MeshMsg.Pong(m.seq, m.tMasterTxNs, tRxNs, now()) }
         is MeshMsg.StartCapture -> { capture = Capture.CAPTURING; captureId = m.captureId; MeshMsg.Status(capture, now(), timeBaseId) }
         is MeshMsg.StopCapture -> if (m.captureId == captureId) { finishCapture(); MeshMsg.Status(capture, now(), timeBaseId) } else null
+        is MeshMsg.SiteShare, is MeshMsg.Targets -> { onShare(m); null }
         else -> null
     }
 }

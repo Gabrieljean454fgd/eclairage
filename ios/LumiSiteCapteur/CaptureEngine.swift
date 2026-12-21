@@ -72,11 +72,15 @@ final class CaptureEngine: NSObject, ObservableObject, CLLocationManagerDelegate
 
     /// Lien Nearby avec le maître Android (même protocole que l'esclave Pixel).
     private(set) var nearby: NearbySlave!
+    /// Rôle maître de la synchro (« Saisie ») : même radio Nearby que `nearby`, jamais les deux à la fois.
+    private(set) var nearbyMaster: NearbyMaster!
 
     override init() {
         super.init()
         nearby = NearbySlave(deviceId: deviceId, name: "iOS · " + UIDevice.current.name, timeBaseId: MonoClock.bootSessionId())
         nearby.engine = self
+        nearbyMaster = NearbyMaster(deviceId: deviceId, name: "iOS · " + UIDevice.current.name, slave: nearby)
+        nearbyMaster.engine = self
         motionQueue.maxConcurrentOperationCount = 1
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest

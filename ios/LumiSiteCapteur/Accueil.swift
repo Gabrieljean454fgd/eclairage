@@ -7,6 +7,7 @@ struct AccueilView: View {
     @EnvironmentObject var store: ReleveStore
     @EnvironmentObject var nav: AppNav
     @EnvironmentObject var sync: NearbySlave
+    @EnvironmentObject var master: NearbyMaster
     @State private var toDelete: ReleveVisit?
 
     var body: some View {
@@ -24,7 +25,10 @@ struct AccueilView: View {
                         .buttonStyle(OutlinedStyle()).accessibilityIdentifier("accueil_synchro")
                 }
                 .buttonBorderShape(.capsule).controlSize(.large)
-                if sync.active {
+                if master.active {
+                    Text("Sync maître active · " + master.summary.text)
+                        .font(.caption).accessibilityIdentifier("accueil_synchro_maitre_active")
+                } else if sync.active {
                     Text("Sync esclave active · " + (sync.masterName ?? "recherche du maître"))
                         .font(.caption).accessibilityIdentifier("accueil_synchro_active")
                 }

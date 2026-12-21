@@ -139,6 +139,50 @@ final class ParcoursTests: LumiUITestCase {
         XCTAssertTrue(find("synchro_archive").label.hasPrefix("Archive ouverte"), "archive : \(find("synchro_archive").label)")
     }
 
+
+    /// Maître de synchro (« Saisie ») avec un esclave simulé (sans réseau ni micro) : connexion, alignement des horloges, capture,
+    /// top de synchro (chirps synthétiques détectés par le code de production, décalage connu de 2,5 ms), média reçu et rangé.
+    func testSynchroMaitreSimule() {
+        pause(2)
+        tap("accueil_synchro"); pause(1)
+        shot("synchro_choix_du_role")
+        XCTAssertTrue(find("synchro_mode_maitre").exists, "bouton « Saisie (maître) » absent")
+        XCTAssertTrue(find("synchro_mode_esclave").exists, "bouton « Captation-synchro (esclave) » absent")
+        tap("synchro_mode_maitre")
+        let bandeau = attendreTexte("synchro_bandeau_connexion", timeout: 40) { $0.hasSuffix("· synchronisé") }
+        shot("maitre_esclave_connecte_et_aligne")
+        XCTAssertEqual(bandeau, "Connecté : Esclave simulé (CI) · synchronisé")
+        XCTAssertEqual(find("synchro_mode_actif").label, "Mode : Saisie (maître)")
+        XCTAssertTrue(find("synchro_resume").label.hasPrefix("1/1 synchronisé(s)"), "résumé : \(find("synchro_resume").label)")
+        XCTAssertEqual(find("synchro_etat_global").label, "synchronisé")
+        XCTAssertEqual(find("synchro_esclave_1_connexion").label, "Connexion : connecté")
+        XCTAssertTrue(find("synchro_esclave_1_alignement").label.hasPrefix("Alignement temporel : aligné à ±"), find("synchro_esclave_1_alignement").label)
+        XCTAssertEqual(find("synchro_esclave_1_capture").label, "Capture : en capture")
+        XCTAssertEqual(find("synchro_esclave_1_repere").label, "Repère spatial : repère non partagé (horodatage seul)")
+        tap("synchro_top")
+        // La ligne « Top » de l'esclave n'existe qu'une fois le résultat calculé : on l'attend sans la lire avant.
+        var top = ""
+        let fin = Date().addingTimeInterval(120)
+        repeat {
+            let e = app.staticTexts["synchro_esclave_1_top"].firstMatch
+            if e.exists { top = e.label; if top.contains("décalage") { break } }
+            pause(1)
+        } while Date() < fin
+        shot("maitre_top_resultat")
+        XCTAssertTrue(top.contains("entendu, décalage 2,5 ms"), "top : \(top)")
+        tap("synchro_arreter_captures")
+        let media = attendreTexte("synchro_medias_recus", timeout: 60) { $0.hasPrefix("Média reçu de") }
+        shot("maitre_media_recu")
+        XCTAssertTrue(media.contains("SHA-256 vérifié"), "média : \(media)")
+        XCTAssertTrue(find("synchro_esclave_1_capture").label.hasPrefix("Capture : arrêtée"), find("synchro_esclave_1_capture").label)
+        let envoyes = find("synchro_messages_envoyes_maitre").label
+        for t in ["hello", "ping", "start", "sync_round", "stop"] { XCTAssertTrue(envoyes.contains(t), "message « \(t) » absent : \(envoyes)") }
+        XCTAssertTrue(find("synchro_archive_maitre").label.hasPrefix("Archive ouverte"), find("synchro_archive_maitre").label)
+        tap("synchro_arreter"); pause(1)
+        XCTAssertTrue(find("synchro_mode_maitre").exists, "retour au choix du rôle après l'arrêt")
+        shot("maitre_arrete")
+    }
+
     func testAccueilThemesReglagesSync() {
         pause(2)
         shot("accueil_jour")

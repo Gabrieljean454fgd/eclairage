@@ -9,7 +9,7 @@ struct LumiSiteCapteurApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(engine).environmentObject(engine.nearby).environmentObject(releve)
+                .environmentObject(engine).environmentObject(engine.nearby).environmentObject(engine.nearbyMaster).environmentObject(releve)
                 .environmentObject(theme).environmentObject(nav)
         }
     }
@@ -29,6 +29,7 @@ final class AppNav: ObservableObject {
 struct RootView: View {
     @EnvironmentObject var engine: CaptureEngine
     @EnvironmentObject var sync: NearbySlave
+    @EnvironmentObject var master: NearbyMaster
     @EnvironmentObject var releve: ReleveStore
     @EnvironmentObject var nav: AppNav
 
@@ -68,7 +69,7 @@ struct RootView: View {
             releve.onSelectionChanged = { [weak engine] id in engine?.linkImages(toObject: id) }
             engine.refreshSessions()
             // La synchro (Nearby) démarre dès l'ouverture de l'application (rôle esclave), sauf en parcours de test.
-            if !sync.active && !UITestMode.on { sync.start() }
+            if !sync.active && !master.active && !UITestMode.on { sync.start() }
         }
     }
 }
@@ -93,6 +94,7 @@ struct ShareItem: Identifiable { let id = UUID(); let url: URL }
 struct ContentView: View {
     @EnvironmentObject var engine: CaptureEngine
     @EnvironmentObject var sync: NearbySlave
+    @EnvironmentObject var master: NearbyMaster
     @State private var share: ShareItem?
 
     var body: some View {
@@ -105,7 +107,7 @@ struct ContentView: View {
                     Text(sync.stateText).font(.headline)
                         .foregroundStyle(sync.stateText.contains("connecté au maître") ? .green : .orange)
                     if let m = sync.masterName { Text("Maître : \(m)").font(.footnote) }
-                    Toggle("Rejoindre le maître (Nearby)", isOn: Binding(get: { sync.active }, set: { $0 ? sync.start() : sync.stop() }))
+                    Toggle("Rejoindre le maître (Nearby)", isOn: Binding(get: { sync.active }, set: { $0 ? sync.start() : sync.stop() })).disabled(master.active)
                     Text("Même réseau Wi-Fi que le maître Android (ou son partage de connexion), Bluetooth et localisation activés.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -197,7 +199,7 @@ struct ContentView: View {
             }
             .navigationTitle("LumiSite Capteur")
             .sheet(item: $share) { item in ActivityView(items: [item.url]) }
-            .onAppear { engine.refreshSessions(); if !sync.active && !UITestMode.on { sync.start() } }
+            .onAppear { engine.refreshSessions(); if !sync.active && !master.active && !UITestMode.on { sync.start() } }
         }
     }
 }

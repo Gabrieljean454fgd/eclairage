@@ -83,7 +83,9 @@ final class MicRoundDriver: RoundDriver {
 @MainActor
 final class SyntheticRoundDriver: RoundDriver {
     let ownId: Int
-    init(ownId: Int) { self.ownId = ownId }
+    /// Autres émetteurs fictifs : (identifiant acoustique, instant d'émission en ms dans la fenêtre). Par défaut le maître fictif BEEF à 4 s.
+    let others: [(id: Int, atMs: Int)]
+    init(ownId: Int, others: [(id: Int, atMs: Int)] = [(0xBEEF, 4_000)]) { self.ownId = ownId; self.others = others }
 
     func run(roundId: String, windowMs: Int, emitAfterMs: Int, counter: Int) async throws -> RoundRecording {
         let rate = 48_000
@@ -93,7 +95,7 @@ final class SyntheticRoundDriver: RoundDriver {
             for i in 0..<sig.count where at + i < x.count { x[at + i] += sig[i] * 0.8 }
         }
         put(IdFrame.signal(id: ownId, counter: counter, rate: rate), atMs: emitAfterMs)
-        put(IdFrame.signal(id: 0xBEEF, counter: counter, rate: rate), atMs: 4_000)
+        for o in others { put(IdFrame.signal(id: o.id, counter: counter, rate: rate), atMs: o.atMs) }
         return RoundRecording(samples: x, rate: rate, startNs: MonoClock.nowNs())
     }
 }

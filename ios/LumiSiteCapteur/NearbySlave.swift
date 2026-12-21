@@ -27,6 +27,9 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     @Published var mediaText = "Aucun média envoyé"
     @Published var archiveText = "Archive : aucune"
     @Published var roundBusy = false
+    /// État de capture vu du maître (IDLE / CAPTURING / STOPPED, en clair) et instant (ns, horloge monotone) du dernier ping reçu : lignes de l'écran Synchro.
+    @Published private(set) var captureLabel = CaptureState.idle.label
+    @Published private(set) var lastPingNs: Int64 = 0
 
     let deviceId: String
     let name: String
@@ -114,7 +117,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         timer?.invalidate(); timer = nil
         discoverer?.stopDiscovery()
         discoverer = nil; manager = nil; master = nil; visible.removeAll(); attempts = 0
-        active = false; masterName = nil
+        active = false; masterName = nil; lastPingNs = 0
         setState("Synchro : arrêtée")
         log("synchro arrêtée")
         archive?.markStopped(); archive?.close(); archive = nil
@@ -133,6 +136,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     /// Appelé par l'interface quand la captation locale démarre ou s'arrête.
     func captureChanged(running: Bool) {
         proto.captureChanged(running: running)
+        captureLabel = (CaptureState(rawValue: proto.capture) ?? .idle).label
         sensors = Self.sensorList(capturing: running)
         if linked { periodic() }
     }
@@ -222,7 +226,9 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
     /// Point d'entrée unique d'un message du maître (Nearby ou maître scripté de la CI).
     func receive(_ data: Data, tRxNs: Int64) {
         guard let m = MeshWire.decode(data) else { return }
+        if m.type == "ping" { lastPingNs = tRxNs }
         let effects = proto.handle(type: m.type, m.fields, tRxNs: tRxNs, nowNs: { MonoClock.nowNs() })
+        captureLabel = (CaptureState(rawValue: proto.capture) ?? .idle).label
         execute(effects)
     }
 
@@ -341,7 +347,7 @@ final class NearbySlave: NSObject, ObservableObject, DiscovererDelegate, Connect
         }
     }
 
-    nonisolated private static func fileInfo(_ url: URL) -> (size: Int64, sha: String)? {
+    nonisolated static func fileInfo(_ url: URL) -> (size: Int64, sha: String)? {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }
         var h = SHA256()

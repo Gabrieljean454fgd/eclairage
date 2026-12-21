@@ -368,6 +368,7 @@ public final class MasterMesh {
 
     public struct Summary: Equatable {
         public var connected: Int, synced: Int, capturing: Int, lost: Int
+        public init(connected: Int, synced: Int, capturing: Int, lost: Int) { self.connected = connected; self.synced = synced; self.capturing = capturing; self.lost = lost }
         /// « 0 appareil » sans esclave ; sinon « k/N synchronisé(s) » où N = esclaves connectés.
         public var text: String {
             if connected == 0 && lost == 0 { return "0 appareil" }

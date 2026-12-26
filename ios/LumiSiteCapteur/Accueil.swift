@@ -83,6 +83,17 @@ struct AccueilView: View {
 
 /// Nouveau site (même ordre qu'Android) : carte OSM, nom repris de la ville, recherche d'adresse ou coordonnées, rectangle du site.
 struct NouveauSiteView: View {
+    /// Source de l'origine en clair (la valeur brute reste celle enregistrée dans le site, comme sur Android).
+    static func sourceLabel(_ s: String) -> String {
+        switch s {
+        case "ADDRESS_SEARCH": return "recherche d'adresse"
+        case "COORDINATES": return "coordonnées saisies"
+        case "DEVICE_GNSS": return "position de l'appareil"
+        case "MAP_TAP": return "point touché sur la carte"
+        case "BBOX_CENTER": return "centre du rectangle"
+        default: return s
+        }
+    }
     @EnvironmentObject var theme: ThemeModel
     @EnvironmentObject var store: ReleveStore
     @EnvironmentObject var nav: AppNav
@@ -251,7 +262,7 @@ struct NouveauSiteView: View {
                     .buttonStyle(OutlinedStyle()).accessibilityIdentifier("nouveau_site_ma_position")
                 }
                 if let o = origin {
-                    Text(String(format: "Origine : %.7f, %.7f (%@)", o.lat, o.lon, originSource)).font(.footnote)
+                    Text(String(format: "Origine : %.7f, %.7f (%@)", o.lat, o.lon, Self.sourceLabel(originSource))).font(.footnote)
                         .accessibilityIdentifier("nouveau_site_origine")
                 } else {
                     Text("Il manque l'origine du site : recherchez une adresse, saisissez latitude et longitude puis « Utiliser ces coordonnées », ou touchez la carte.")

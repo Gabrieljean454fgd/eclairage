@@ -61,7 +61,7 @@ struct SyncPanel: View {
     // MARK: - Esclave
 
     @ViewBuilder private func slaveSection(connected: Bool) -> some View {
-        Text("Mode : Captation-synchro (esclave)").font(.headline).accessibilityIdentifier("synchro_mode")
+        if sync.active { Text("Mode : Captation-synchro (esclave)").font(.headline).accessibilityIdentifier("synchro_mode") }
         if sync.active {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let age: Int64? = sync.lastPingNs > 0 ? max(0, (MonoClock.nowNs() - sync.lastPingNs) / 1_000_000_000) : nil

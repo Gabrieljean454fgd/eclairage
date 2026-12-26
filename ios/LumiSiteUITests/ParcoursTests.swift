@@ -207,7 +207,7 @@ final class ParcoursTests: LumiUITestCase {
         tap("nouveau_site_resultat"); pause(4)
         shot("site_adresse_carte_20m")
         let largeur = find("nouveau_site_carte").value as? String ?? ""
-        XCTAssertTrue(largeur.hasSuffix(" m") && !largeur.contains("km") && (Double(largeur.dropLast(2)) ?? 9999) <= 150, "largeur visible après recherche : \(largeur)")
+        XCTAssertTrue(largeur.hasSuffix(" m") && !largeur.contains("km") && (Double(largeur.dropLast(2)) ?? 9999) <= 250, "largeur visible après recherche : \(largeur)")
         saisir("nouveau_site_latitude_wgs84", "43.6045")
         dismissKeyboard()
         saisir("nouveau_site_longitude", "1.444")

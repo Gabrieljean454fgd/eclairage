@@ -41,8 +41,8 @@ struct SiteMap: View {
     private func focus(wide: Bool) {
         guard viewSize.width > 10 else { return }
         cx = 0; cy = 0
-        // Vue d'ensemble, ou environ 80 m de large : la barre d'échelle indique 20 m (comme Android après une recherche d'adresse).
-        scale = wide ? viewSize.width / 1_100_000 : viewSize.width / 80
+        // Vue d'ensemble, ou 6 px par mètre : la barre d'échelle indique 20 m quel que soit l'écran (comme Android après une recherche d'adresse, « A1 »).
+        scale = wide ? viewSize.width / 1_100_000 : 6
     }
 
     private func rectENU() -> R? {

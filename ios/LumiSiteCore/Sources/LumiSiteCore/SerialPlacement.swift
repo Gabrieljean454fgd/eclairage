@@ -42,7 +42,11 @@ public enum SerialPlacement {
         if d < minDistanceM { return .refused(.distance) }
         if d / Double(n - 1) < minSpacingM { return .refused(.spacing) }
         // Extrémités exactes : pas d'erreur d'arrondi sur A et B.
-        return .ok((0..<n).map { i in i == 0 ? a : i == n - 1 ? b : lerp(a, b, Double(i) / Double(n - 1)) })
+        var pts: [Point] = []
+        for i in 0..<n {
+            if i == 0 { pts.append(a) } else if i == n - 1 { pts.append(b) } else { pts.append(lerp(a, b, Double(i) / Double(n - 1))) }
+        }
+        return .ok(pts)
     }
 
     /// Nombre d'objets pour un pas donné (B inclus seulement si d est un multiple du pas) ; nil si le pas est invalide.
@@ -58,6 +62,8 @@ public enum SerialPlacement {
         if !spacingM.isFinite || spacingM < minSpacingM { return .refused(.spacing) }
         guard let n = countForSpacing(distanceM: d, spacingM: spacingM) else { return .refused(.spacing) }
         if n > maxCount { return .refused(.count) }
-        return .ok((0..<n).map { lerp(a, b, Double($0) * spacingM / d) })
+        var pts: [Point] = []
+        for i in 0..<n { let t: Double = Double(i) * spacingM / d; pts.append(lerp(a, b, t)) }
+        return .ok(pts)
     }
 }

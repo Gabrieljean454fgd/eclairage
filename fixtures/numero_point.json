@@ -1,0 +1,17 @@
+{
+  "description": "Numero de point automatique (PointNumbers). Donnees SYNTHETIQUES. Voir docs/SPEC_GAINS_TERRAIN.md.",
+  "cases": [
+    {"name": "suite simple", "existing": ["1", "2", "3"], "expected": "4"},
+    {"name": "aucun numero", "existing": [], "expected": "1"},
+    {"name": "aucun numero valide, blancs et textes ignores", "existing": [null, "", "  ", "abc"], "expected": "1"},
+    {"name": "aucun numero, prefixe par defaut", "existing": [], "defaultPrefix": "L", "expected": "L1"},
+    {"name": "largeur conservee", "existing": ["P01", "P02", "P09"], "expected": "P10"},
+    {"name": "un chiffre vers deux", "existing": ["P9"], "expected": "P10"},
+    {"name": "deux chiffres vers trois", "existing": ["P99"], "expected": "P100"},
+    {"name": "zeros de tete", "existing": ["P007"], "expected": "P008"},
+    {"name": "le prefixe du dernier numero valide fait foi", "existing": ["A-7", "A-8", "?", "B-2", "A-3"], "expected": "A-9"},
+    {"name": "prefixe avec un chiffre", "existing": ["C2-5", "C2-6"], "expected": "C2-7"},
+    {"name": "le plus grand fait foi, trous non combles", "existing": ["1", "7", "3"], "expected": "8"},
+    {"name": "entier trop long ignore", "existing": ["12345678901234", "5"], "expected": "6"}
+  ]
+}

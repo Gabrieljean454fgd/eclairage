@@ -1,0 +1,27 @@
+{
+  "description": "Pose en serie A-B (SerialPlacement). Donnees SYNTHETIQUES. Tolerance 1e-6 m. Voir docs/SPEC_GAINS_TERRAIN.md.",
+  "cases": [
+    {"name": "cinq points sur 10 m", "mode": "count", "a": [0, 0], "b": [10, 0], "n": 5,
+     "expected": {"ok": true, "points": [[0, 0], [2.5, 0], [5, 0], [7.5, 0], [10, 0]]}},
+    {"name": "six points sur la diagonale 3-4-5", "mode": "count", "a": [0, 0], "b": [3, 4], "n": 6,
+     "expected": {"ok": true, "points": [[0, 0], [0.6, 0.8], [1.2, 1.6], [1.8, 2.4], [2.4, 3.2], [3, 4]]}},
+    {"name": "deux points = A et B", "mode": "count", "a": [-1, 2], "b": [4, 2], "n": 2,
+     "expected": {"ok": true, "points": [[-1, 2], [4, 2]]}},
+    {"name": "pas de 4 m, B non atteint", "mode": "spacing", "a": [0, 0], "b": [10, 0], "spacingM": 4,
+     "expected": {"ok": true, "points": [[0, 0], [4, 0], [8, 0]]}},
+    {"name": "pas de 2,5 m, B atteint", "mode": "spacing", "a": [0, 0], "b": [10, 0], "spacingM": 2.5,
+     "expected": {"ok": true, "points": [[0, 0], [2.5, 0], [5, 0], [7.5, 0], [10, 0]]}},
+    {"name": "A presque egal a B", "mode": "count", "a": [0, 0], "b": [0.2, 0], "n": 3,
+     "expected": {"ok": false, "reason": "DISTANCE"}},
+    {"name": "n = 1", "mode": "count", "a": [0, 0], "b": [10, 0], "n": 1,
+     "expected": {"ok": false, "reason": "COUNT"}},
+    {"name": "n = 201", "mode": "count", "a": [0, 0], "b": [1000, 0], "n": 201,
+     "expected": {"ok": false, "reason": "COUNT"}},
+    {"name": "pas trop serre (0,25 m)", "mode": "count", "a": [0, 0], "b": [1, 0], "n": 5,
+     "expected": {"ok": false, "reason": "SPACING"}},
+    {"name": "pas demande trop petit", "mode": "spacing", "a": [0, 0], "b": [10, 0], "spacingM": 0.1,
+     "expected": {"ok": false, "reason": "SPACING"}},
+    {"name": "coordonnee absurde", "mode": "count", "a": [0, 0], "b": [1e9, 0], "n": 3,
+     "expected": {"ok": false, "reason": "COORD"}}
+  ]
+}

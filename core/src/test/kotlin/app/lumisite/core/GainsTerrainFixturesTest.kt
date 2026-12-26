@@ -55,7 +55,8 @@ class GainsTerrainFixturesTest {
             val name = c["name"]!!.jsonPrimitive.content
             val items = c["items"]!!.jsonArray.map { it.jsonObject }.map {
                 PreDepartureCheck.Item(it["id"]!!.jsonPrimitive.content, str(it["niveau"]), str(it["piece"]), it["hasPhoto"]!!.jsonPrimitive.boolean,
-                    (it["puissanceW"] as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.double, str(it["etat"]))
+                    (it["puissanceW"] as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.double, str(it["etat"]),
+                    it["exemptPower"]?.jsonPrimitive?.boolean ?: false, it["exemptEtat"]?.jsonPrimitive?.boolean ?: false)
             }
             val rep = PreDepartureCheck.check(items)
             val exp = c["expected"]!!.jsonObject

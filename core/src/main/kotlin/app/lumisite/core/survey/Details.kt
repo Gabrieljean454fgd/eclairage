@@ -8,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 object Details {
     val FIELDS = listOf("sous_type", "technologie", "culot", "puissance_W", "temp_couleur_K", "ref_etiquette", "etat", "status",
         // Contrat commun Android / Apple (retour chantier 07/12) : facultatifs, mêmes clés écrites par l'iPad.
-        "niveau", "piece", "quantite")
+        "niveau", "piece", "quantite", "numero_point")
     /** Valeurs proposées pour « etat » (liste ouverte : le texte libre reste accepté). */
     val ETATS = listOf("en service", "éteint", "hors service")
     val STATUS = listOf("existant", "projeté", "à déposer", "en défaut")

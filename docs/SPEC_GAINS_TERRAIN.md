@@ -6,7 +6,7 @@ Le code Kotlin de référence est dans `core/src/main/kotlin/app/lumisite/core/s
 `PointNumbers.kt`), les tests dans `core/src/test/kotlin/app/lumisite/core/`.
 
 Modèle d'objet : un seul modèle générique (`SurveyEvent` + `payload.details`). Rien ici n'ajoute de mode ni de famille (mât, armoire :
-familles de détails plus tard). Aucune clé de payload n'est créée sauf `numero_point` (§ 3), proposée et À VALIDER avec Sébastien.
+familles de détails plus tard). Aucune clé de payload n'est créée sauf `numero_point` (§ 3), validée le 26/12.
 
 ---
 
@@ -30,6 +30,8 @@ positions plan ; l'application crée ensuite UN relevé par position (source `MA
   les n identifiants sont rattachés à une même entrée de la pile d'annulation (décision d'interface, voir la maquette).
 - Pas de nouvelle valeur de `positionSource` : `MANUAL_MAP`.
 - Une seule photo automatique demandée par série, pas n (côté interface).
+- `drafts(points, details, existingNumbers?)` : les n relevés à créer (détails sans `quantite`, `numero_point` consécutifs si demandé) ; le contrôleur boucle dessus par le chemin « point carte ».
+- Annuler : retire la série entière en un geste, avec la confirmation habituelle (décision 26/12).
 
 **Exemples chiffrés** (fixtures `fixtures/serie_ab.json`).
 1. `byCount((0,0),(10,0),5)` → (0,0), (2.5,0), (5,0), (7.5,0), (10,0).
@@ -61,8 +63,9 @@ Les relevés comptent pour 1 chacun, quelle que soit leur `quantite` (le contrô
 2. Un relevé sans niveau ni pièce, tout manquant → ligne (null, null) `total 1, sansPhoto 1, sansPuissance 1, sansEtat 1, incomplets 1`, placée en dernier.
 3. Aucun relevé, ou tous complets → liste vide, `allComplete = true`.
 
-**Cas limites.** Puissance 0 ou négative : considérée manquante (`Details` refuse déjà ≤ 0). État blanc : manquant. Une famille sans puissance
-(annotation, câble) n'est pas exemptée dans cette version : liste d'exemptions à décider plus tard (paramètre prévu, vide par défaut).
+**Cas limites.** Puissance 0 ou négative : considérée manquante (`Details` refuse déjà ≤ 0). État blanc : manquant. Exemptions (décision 26/12) : une famille sans champ puissance (ou état) dans le catalogue (annotation, câble)
+est exemptée de ce manque : `Item.exemptPower` / `exemptEtat` (défaut faux), calculés côté appli depuis le catalogue (`items(events, exempt)`), configurables. La photo reste exigée.
+Exemple 4 : deux annotations sans puissance ni état, une seule avec photo → `sansPhoto 1`, `incomplets 1`.
 
 ---
 
@@ -71,8 +74,9 @@ Les relevés comptent pour 1 chacun, quelle que soit leur `quantite` (le contrô
 **But.** Proposer le numéro du prochain point (étiquette de chantier) sans le saisir. La photo de l'étiquette est un rôle de pièce jointe qui existe
 déjà (`etiquette`) : elle n'entre pas dans cette fonction.
 
-**Clé proposée (À VALIDER).** `details.numero_point` : texte libre, facultatif, jamais obligatoire. Ajout au contrat commun Android / Apple seulement
-après accord de Sébastien ; en attendant, la fonction ne dépend que de la liste de textes qu'on lui donne.
+**Clé validée (26/12, décision de routine du coordinateur, révisable).** `details.numero_point` : texte libre, facultatif, jamais obligatoire. Ajoutée à la liste des détails
+communs Android / Apple et journalisée dans `payload.details`. Dans une série (§ 1), `SerialPlacement.drafts(..., existingNumbers)` donne à chaque relevé le numéro suivant
+(P09, P10, P11 après P08).
 
 **Entrée.** `existing` : les `numero_point` des relevés COURANTS dans l'ordre de création (null ou blanc ignorés).
 **Sortie.** Le numéro suivant (texte).

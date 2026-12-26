@@ -1,0 +1,78 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Pose en série : maquette</title>
+<style>
+:root{--ink:#14202B;--mut:#5B6872;--bg:#E9EDF0;--card:#FFFFFF;--acc:#0B6E8A;--amb:#E8A400;--red:#B3261E;--line:#C9D1D7}
+*{box-sizing:border-box}body{margin:0;padding:28px;background:#CBD3D9;font:15px/1.35 Roboto,"Segoe UI",system-ui,sans-serif;color:var(--ink)}
+h1{font:600 20px Roboto,"Segoe UI",sans-serif;margin:0 0 4px}p.sub{margin:0 0 22px;color:#33414C}
+.row{display:flex;gap:26px;align-items:flex-start}
+.col{width:360px}.cap{font-weight:600;margin:0 0 8px}.note{font-size:13px;color:#33414C;margin-top:8px}
+.ph{background:var(--bg);border-radius:22px;border:2px solid #8A97A1;padding:14px;min-height:640px}
+.btn{display:block;width:100%;min-height:48px;border-radius:24px;border:0;background:var(--acc);color:#fff;font:600 15px inherit;padding:12px}
+.btn.o{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}.btn.d{background:#B8C2C9;color:#fff}
+.btn.r{background:var(--red)}
+.chk{display:flex;gap:10px;align-items:center;margin:10px 0;font-size:13px;color:var(--mut)}.chk i{width:18px;height:18px;border:2px solid var(--mut);border-radius:3px;flex:none}
+.fold{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 14px;min-height:52px;display:flex;align-items:center;justify-content:space-between;margin:12px 0;font-weight:600}
+.fold span{color:var(--mut);font-weight:400}
+.open{background:var(--card);border:1.5px solid var(--acc);border-radius:12px;padding:14px;margin:12px 0}
+.open h3{font:600 16px inherit;margin:0 0 2px}.open .h{color:var(--mut);font-size:13px;margin:0 0 12px}
+.step{display:flex;align-items:center;gap:10px;margin:8px 0;min-height:44px}
+.dot{width:30px;height:30px;border-radius:50%;background:var(--amb);color:#14202B;font-weight:700;display:grid;place-items:center;flex:none}
+.dot.off{background:#fff;border:2px dashed var(--mut);color:var(--mut)}
+.seg{display:flex;border:1.5px solid var(--acc);border-radius:22px;overflow:hidden;margin:12px 0}
+.seg b{flex:1;text-align:center;padding:11px 4px;font-weight:600;color:var(--acc)}.seg b.on{background:var(--acc);color:#fff}
+.fld{border:1.5px solid var(--line);border-radius:8px;padding:6px 12px;margin:8px 0;background:#fff}.fld small{display:block;color:var(--mut);font-size:12px}.fld div{font-size:18px;font-weight:600}
+.sum{background:#E3F0F4;border-radius:8px;padding:10px 12px;margin:10px 0;font-weight:600}.sum span{font-weight:400;color:#33414C;display:block;font-size:13px}
+.err{color:var(--red);font-weight:600;font-size:13px;margin:8px 0}
+.map{background:#F6F8F9;border:1px solid var(--line);border-radius:8px;margin:8px 0 4px}
+.dlg{background:#fff;border-radius:24px;padding:20px;box-shadow:0 8px 28px rgba(0,0,0,.28);margin-top:16px}.dlg h4{margin:0 0 8px;font:600 18px inherit}.dlg .b{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}.dlg .b span{padding:10px 14px;font-weight:600;color:var(--acc)}
+.fam{color:var(--mut);font-size:13px;margin:6px 0}
+</style>
+<h1>Pose en série : maquette pour validation (aucun code UI écrit)</h1>
+<p class="sub">Panneau Relever, sous « Prendre une première visée », au-dessus de la liste du catalogue. Replié par défaut : les balayages Maestro existants ne bougent pas. Aucun menu ni bouton existant n'est retiré.</p>
+<div class="row">
+
+<div class="col"><p class="cap">① Replié (état normal)</p><div class="ph">
+<button class="btn">Enregistrer le relevé</button>
+<div class="chk"><i></i>Sous l'objet : je me place dessous, téléphone tenu normalement</div>
+<button class="btn o">Prendre une première visée</button>
+<div class="fold">Pose en série, de A à B <span>▾</span></div>
+<p style="font-weight:600;margin:14px 0 6px">Relevé : type du catalogue</p>
+<div class="fam">Candélabre · Applique · Projecteur · …</div>
+</div><p class="note">Une ligne, 52 px de haut. Un appui l'ouvre ; un deuxième appui sur l'en-tête la referme.</p></div>
+
+<div class="col"><p class="cap">② Ouvert, A et B posés (mode « Nombre »)</p><div class="ph">
+<div class="open">
+<h3>Pose en série, de A à B</h3><p class="h">Plusieurs objets identiques répartis sur une ligne : une rue, une file.</p>
+<div class="fam">Type : Candélabre <i>(celui choisi dans la liste du catalogue)</i></div>
+<div class="step"><div class="dot">A</div><div style="flex:1">Point A posé</div><button class="btn o" style="width:auto;min-height:40px;padding:6px 16px">Refaire A</button></div>
+<div class="step"><div class="dot">B</div><div style="flex:1">Point B posé</div><button class="btn o" style="width:auto;min-height:40px;padding:6px 16px">Refaire B</button></div>
+<div class="seg"><b class="on">Nombre d'objets</b><b>Écart entre objets</b></div>
+<div class="fld"><small>Nombre d'objets (2 à 200)</small><div>6</div></div>
+<svg class="map" viewBox="0 0 320 90" width="100%"><line x1="24" y1="48" x2="296" y2="48" stroke="#9AA7B0" stroke-width="2" stroke-dasharray="5 4"/>
+<g fill="#0B6E8A"><circle cx="78.4" cy="48" r="6"/><circle cx="132.8" cy="48" r="6"/><circle cx="187.2" cy="48" r="6"/><circle cx="241.6" cy="48" r="6"/></g>
+<g fill="#E8A400"><circle cx="24" cy="48" r="9"/><circle cx="296" cy="48" r="9"/></g><g font-size="11" font-weight="700" text-anchor="middle" fill="#14202B"><text x="24" y="52">A</text><text x="296" y="52">B</text></g>
+<text x="160" y="22" font-size="11" text-anchor="middle" fill="#33414C">écart 4,20 m</text></svg>
+<div class="sum">6 objets, de A à B : 21,0 m<span>A et B comptent parmi les 6. Écart régulier de 4,20 m.</span></div>
+<div class="chk" style="color:var(--ink)"><i style="background:var(--acc);border-color:var(--acc)"></i>Numéroter automatiquement (P09, P10, P11…)</div>
+<button class="btn">Poser les 6 objets</button>
+<p class="note" style="margin-top:6px">Une seule demande de photo, après le dernier objet.</p>
+</div></div><p class="note">Mode « Écart entre objets » : on saisit l'écart (0,3 m minimum), l'appli calcule le nombre. Si la distance n'est pas un multiple, B n'est pas posé et le texte dit : « Dernier objet à 20,0 m, à 1,0 m de B ».</p></div>
+
+<div class="col"><p class="cap">③ Refus, fin de pose, annulation</p><div class="ph">
+<div class="open">
+<h3>Pose en série, de A à B</h3>
+<div class="step"><div class="dot off">A</div><div style="flex:1">Touchez le point A sur la carte</div></div>
+<div class="step"><div class="dot off">B</div><div style="flex:1;color:var(--mut)">Puis le point B</div></div>
+<button class="btn d">Poser les objets</button>
+<p class="err">Choisissez d'abord un type dans la liste du catalogue.</p>
+<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+<p class="fam" style="margin:0 0 6px"><b>Refus possibles (texte exact, en rouge sous le bouton) :</b></p>
+<p class="err" style="margin:4px 0">A et B sont trop proches (0,3 m minimum). Choisissez deux points plus éloignés.</p>
+<p class="err" style="margin:4px 0">Nombre d'objets : de 2 à 200.</p>
+<p class="err" style="margin:4px 0">Écart trop petit : 0,3 m minimum entre deux objets.</p>
+<p class="err" style="margin:4px 0">Point hors du plan : touchez de nouveau la carte.</p>
+</div>
+<div class="sum" style="background:#E6F2E6">6 objets posés. « Annuler » les retire tous.</div>
+<div class="dlg"><h4>Retirer les 6 objets de la série ?</h4><div>Ils seront supprimés du relevé. Vous pourrez les rétablir avec « Rétablir ».</div><div class="b"><span>Garder</span><span style="color:var(--red)">Retirer les 6</span></div></div>
+</div><p class="note">Annuler retire la série entière d'un geste, avec la confirmation habituelle.</p></div>
+
+</div></html>

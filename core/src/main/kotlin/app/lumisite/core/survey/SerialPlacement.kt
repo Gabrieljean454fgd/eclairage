@@ -23,6 +23,25 @@ object SerialPlacement {
     fun detailsForSeries(details: kotlinx.serialization.json.JsonObject?): kotlinx.serialization.json.JsonObject? =
         details?.let { d -> kotlinx.serialization.json.JsonObject(d.filterKeys { it != "quantite" }) }?.takeIf { it.isNotEmpty() }
 
+    /** Un relevé à créer : position plan et détails (sans `quantite`, avec `numero_point` si la numérotation automatique est demandée). */
+    data class Draft(val e: Double, val n: Double, val details: kotlinx.serialization.json.JsonObject?)
+
+    /**
+     * Les n relevés d'une série, que le contrôleur crée un par un par le chemin « point carte ». [existingNumbers] non nul :
+     * chaque relevé reçoit `numero_point` = suite des numéros existants (les n numéros se suivent).
+     */
+    fun drafts(points: List<Pair<Double, Double>>, details: kotlinx.serialization.json.JsonObject?, existingNumbers: List<String?>? = null): List<Draft> {
+        val base = detailsForSeries(details)
+        val numbers = existingNumbers?.toMutableList()
+        return points.map { (e, n) ->
+            val d = if (numbers == null) base else {
+                val num = PointNumbers.next(numbers); numbers += num
+                kotlinx.serialization.json.JsonObject((base ?: kotlinx.serialization.json.JsonObject(emptyMap())) + ("numero_point" to kotlinx.serialization.json.JsonPrimitive(num)))
+            }
+            Draft(e, n, d)
+        }
+    }
+
     private fun refused(r: Reason): Result = Result.Refused(r)
 
     private fun badCoord(p: Pair<Double, Double>) =

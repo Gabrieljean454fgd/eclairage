@@ -1,5 +1,5 @@
 {
-  "description": "Controle avant de partir (PreDepartureCheck). Donnees SYNTHETIQUES. Voir docs/SPEC_GAINS_TERRAIN.md.",
+  "description": "Controle avant de partir (PreDepartureCheck). Donnees SYNTHETIQUES. exemptPower / exemptEtat facultatifs (defaut false). Voir docs/SPEC_GAINS_TERRAIN.md.",
   "cases": [
     {"name": "une zone, trois releves",
      "items": [
@@ -18,6 +18,12 @@
        {"niveau": "R+1", "piece": "Bureau", "total": 1, "sansPhoto": 1, "sansPuissance": 0, "sansEtat": 0, "incomplets": 1, "ids": ["b"]},
        {"niveau": "RDC", "piece": "Atelier", "total": 2, "sansPhoto": 0, "sansPuissance": 1, "sansEtat": 1, "incomplets": 2, "ids": ["c", "d"]},
        {"niveau": null, "piece": null, "total": 1, "sansPhoto": 1, "sansPuissance": 1, "sansEtat": 1, "incomplets": 1, "ids": ["a"]}]}},
+    {"name": "famille exemptee de puissance et d'etat (annotation, cable)",
+     "items": [
+       {"id": "n1", "niveau": "RDC", "piece": "Hall", "hasPhoto": false, "puissanceW": null, "etat": null, "exemptPower": true, "exemptEtat": true},
+       {"id": "n2", "niveau": "RDC", "piece": "Hall", "hasPhoto": true, "puissanceW": null, "etat": null, "exemptPower": true, "exemptEtat": true}],
+     "expected": {"allComplete": false, "rows": [
+       {"niveau": "RDC", "piece": "Hall", "total": 2, "sansPhoto": 1, "sansPuissance": 0, "sansEtat": 0, "incomplets": 1, "ids": ["n1"]}]}},
     {"name": "tout est complet",
      "items": [{"id": "x", "niveau": "RDC", "piece": "Hall", "hasPhoto": true, "puissanceW": 5.0, "etat": "en service"}],
      "expected": {"allComplete": true, "rows": []}},

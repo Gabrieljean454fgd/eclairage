@@ -4,7 +4,7 @@ import Foundation
 public enum DetailsForm {
     /// Clés de la fiche (mêmes noms que `Details.FIELDS`).
     public static let fields = ["niveau", "piece", "quantite", "etat", "status", "sous_type", "technologie", "culot",
-                                "puissance_W", "temp_couleur_K", "ref_etiquette"]
+                                "puissance_W", "temp_couleur_K", "ref_etiquette", "numero_point"]
 
     private static func number(_ raw: String) -> Double? { Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) }
 
@@ -44,7 +44,7 @@ public enum DetailsForm {
         let d = try SurveyDetails(
             niveau: t("niveau"), piece: t("piece"), quantite: whole("quantite"), etat: t("etat"),
             status: t("status"), sousType: t("sous_type"), technologie: t("technologie"), culot: t("culot"),
-            puissanceW: real("puissance_W"), tempCouleurK: real("temp_couleur_K"), refEtiquette: t("ref_etiquette"))
+            puissanceW: real("puissance_W"), tempCouleurK: real("temp_couleur_K"), refEtiquette: t("ref_etiquette"), numeroPoint: t("numero_point"))
         return d.isEmpty ? nil : d
     }
 
@@ -64,6 +64,7 @@ public enum DetailsForm {
         if let v = num(d.puissanceW) { m["puissance_W"] = v }
         if let v = num(d.tempCouleurK) { m["temp_couleur_K"] = v }
         if let v = d.refEtiquette { m["ref_etiquette"] = v }
+        if let v = d.numeroPoint { m["numero_point"] = v }
         return m
     }
 

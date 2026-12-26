@@ -25,7 +25,7 @@ public enum SerialPlacement {
     public static func detailsForSeries(_ d: SurveyDetails?) -> SurveyDetails? {
         guard let d, let out = try? SurveyDetails(niveau: d.niveau, piece: d.piece, quantite: nil, etat: d.etat, status: d.status, sousType: d.sousType,
                                                   technologie: d.technologie, culot: d.culot, puissanceW: d.puissanceW, tempCouleurK: d.tempCouleurK,
-                                                  refEtiquette: d.refEtiquette), !out.isEmpty else { return nil }
+                                                  refEtiquette: d.refEtiquette, numeroPoint: d.numeroPoint), !out.isEmpty else { return nil }
         return out
     }
 

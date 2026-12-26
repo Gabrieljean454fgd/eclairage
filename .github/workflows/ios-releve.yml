@@ -4,7 +4,7 @@ name: iPad relevé (compatibilité Android)
 on:
   push:
     branches: ['ios/**']
-    paths: ['ios/LumiSiteCore/**', 'catalog/**', 'core/**', 'fixtures/**', '.github/workflows/ios-releve.yml']
+    paths: ['ios/LumiSiteCore/**', 'catalog/**', 'core/**', 'fixtures/**', 'ios/verifier_fixtures.sh', '.github/workflows/ios-releve.yml']
   workflow_dispatch: {}
 
 jobs:
@@ -44,3 +44,11 @@ jobs:
           test -s visite-ios/synchro.ok
           test -s visite-ios/images.ok
           test -s visite-ios/saisie.ok
+
+  derive-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dérive des fixtures communes Android / iOS
+        run: bash ios/verifier_fixtures.sh

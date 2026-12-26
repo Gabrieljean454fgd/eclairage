@@ -82,4 +82,19 @@ final class GainsTerrainFixturesTests: XCTestCase {
             XCTAssertEqual(PointNumbers.next(existing, defaultPrefix: c["defaultPrefix"] as? String ?? ""), c["expected"] as? String, c["name"] as! String)
         }
     }
+
+    /// `details.numero_point` : texte libre facultatif, mêmes clés qu'Android (aller-retour JSON, formulaire, série).
+    func testNumeroPointDansLesDetails() throws {
+        XCTAssertTrue(DetailsForm.fields.contains("numero_point"))
+        let d = try XCTUnwrap(try DetailsForm.build(["numero_point": "  L-12 "]))
+        XCTAssertEqual(d.numeroPoint, "L-12")
+        XCTAssertFalse(d.isEmpty)
+        let json = String(data: try JSONEncoder().encode(d), encoding: .utf8) ?? ""
+        XCTAssertTrue(json.contains("\"numero_point\":\"L-12\""), json)
+        let back = try JSONDecoder().decode(SurveyDetails.self, from: Data(json.utf8))
+        XCTAssertEqual(back.numeroPoint, "L-12")
+        XCTAssertEqual(DetailsForm.values(back)["numero_point"], "L-12")
+        XCTAssertNil(try DetailsForm.build(["numero_point": "   "]))
+        XCTAssertEqual(SerialPlacement.detailsForSeries(d)?.numeroPoint, "L-12")
+    }
 }

@@ -225,10 +225,12 @@ public struct SurveyDetails: Codable, Equatable {
     public private(set) var puissanceW: Double?
     public private(set) var tempCouleurK: Double?
     public private(set) var refEtiquette: String?
+    /// Numéro de point libre et facultatif (contrat commun Android / Apple, validé le 26/12).
+    public private(set) var numeroPoint: String?
 
     public init(niveau: String? = nil, piece: String? = nil, quantite: Int? = nil, etat: String? = nil,
                 status: String? = nil, sousType: String? = nil, technologie: String? = nil, culot: String? = nil,
-                puissanceW: Double? = nil, tempCouleurK: Double? = nil, refEtiquette: String? = nil) throws {
+                puissanceW: Double? = nil, tempCouleurK: Double? = nil, refEtiquette: String? = nil, numeroPoint: String? = nil) throws {
         if let q = quantite, q < 1 { throw DetailsError.quantiteInvalide(q) }
         if let p = puissanceW, !(p > 0 && p <= 5000) { throw DetailsError.puissanceInvalide }
         if let t = tempCouleurK, !(t >= 1000 && t <= 10000) { throw DetailsError.temperatureInvalide }
@@ -245,6 +247,7 @@ public struct SurveyDetails: Codable, Equatable {
         self.puissanceW = puissanceW
         self.tempCouleurK = tempCouleurK
         self.refEtiquette = Self.clean(refEtiquette)
+        self.numeroPoint = Self.clean(numeroPoint)
     }
 
     private static func clean(_ s: String?) -> String? {
@@ -266,6 +269,7 @@ public struct SurveyDetails: Codable, Equatable {
         technologie = Self.clean(try c.decodeIfPresent(String.self, forKey: .technologie))
         culot = Self.clean(try c.decodeIfPresent(String.self, forKey: .culot))
         refEtiquette = Self.clean(try c.decodeIfPresent(String.self, forKey: .refEtiquette))
+        numeroPoint = Self.clean(try c.decodeIfPresent(String.self, forKey: .numeroPoint))
         let p = try? c.decodeIfPresent(Double.self, forKey: .puissanceW)
         puissanceW = (p ?? 0) > 0 && (p ?? 0) <= 5000 ? p : nil
         let t = try? c.decodeIfPresent(Double.self, forKey: .tempCouleurK)
@@ -285,17 +289,18 @@ public struct SurveyDetails: Codable, Equatable {
         try c.encodeIfPresent(puissanceW, forKey: .puissanceW)
         try c.encodeIfPresent(tempCouleurK, forKey: .tempCouleurK)
         try c.encodeIfPresent(refEtiquette, forKey: .refEtiquette)
+        try c.encodeIfPresent(numeroPoint, forKey: .numeroPoint)
     }
 
     private enum Keys: String, CodingKey {
         case niveau, piece, quantite, etat, status, technologie, culot
-        case sousType = "sous_type", puissanceW = "puissance_W", tempCouleurK = "temp_couleur_K", refEtiquette = "ref_etiquette"
+        case sousType = "sous_type", puissanceW = "puissance_W", tempCouleurK = "temp_couleur_K", refEtiquette = "ref_etiquette", numeroPoint = "numero_point"
     }
 
     /// Aucun champ renseigné : on n'écrit pas `details`.
     public var isEmpty: Bool {
         niveau == nil && piece == nil && quantite == nil && etat == nil && status == nil && sousType == nil
-            && technologie == nil && culot == nil && puissanceW == nil && tempCouleurK == nil && refEtiquette == nil
+            && technologie == nil && culot == nil && puissanceW == nil && tempCouleurK == nil && refEtiquette == nil && numeroPoint == nil
     }
     /// Quantité effective (absente = 1).
     public var quantiteEffective: Int { quantite ?? 1 }

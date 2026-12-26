@@ -1,0 +1,6 @@
+# Empreintes SHA-256 des fixtures communes Android / iOS (fins de ligne CRLF retirées avant le calcul).
+# Copies prises sur la branche etape-3-claude-integration-1207 (core Android, commit 596d715 puis 50056d5 pour controle_depart).
+# Mettre ce fichier à jour dans le même commit que toute copie de fixture. Contrôle : ios/verifier_fixtures.sh (CI : job derive-fixtures).
+86838cdd874a5e5711f6d971a9fc7ffe9e1d72c0b5b745b4cd430710ac2399f4  serie_ab.json
+fdeb9cd1b0cc1fd1eefef2a2cb8bf1e64e50d66ab7c81f8611f20f0aa0f43278  controle_depart.json
+58fe381109494e24f8bcf525ebdf4a0286b42b719c6ef883b10e03ae2369df64  numero_point.json

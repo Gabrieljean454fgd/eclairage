@@ -1,0 +1,41 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Bandeau de reprise : maquette</title>
+<style>
+:root{--ink:#14202B;--mut:#5B6872;--bg:#E9EDF0;--acc:#0B6E8A;--warn:#FFE3A3;--warnink:#4A3200;--red:#B3261E;--line:#C9D1D7;--ok:#DCEFDC}
+*{box-sizing:border-box}body{margin:0;padding:28px;background:#CBD3D9;font:15px/1.35 Roboto,"Segoe UI",system-ui,sans-serif;color:var(--ink)}
+h1{font:600 20px inherit;margin:0 0 4px}p.sub{margin:0 0 22px;color:#33414C}.row{display:flex;gap:26px;align-items:flex-start}.col{width:360px}.cap{font-weight:600;margin:0 0 8px}.note{font-size:13px;color:#33414C;margin-top:8px}
+.ph{background:var(--bg);border-radius:22px;border:2px solid #8A97A1;padding:14px;min-height:560px}
+.bar{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--mut);margin-bottom:10px}
+.ban{background:var(--warn);color:var(--warnink);border-radius:12px;padding:14px;margin-bottom:12px;border-left:6px solid #C98A00}
+.ban h3{margin:0 0 4px;font:700 16px inherit}.ban p{margin:0 0 10px}
+.btn{display:block;width:100%;min-height:48px;border-radius:24px;border:0;background:var(--acc);color:#fff;font:600 15px inherit;padding:12px;margin:6px 0}
+.btn.o{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}
+.cnt{font-weight:600;margin:10px 0;padding:10px 12px;background:#fff;border-radius:8px;border:1px solid var(--line)}.cnt span{display:block;font-weight:400;color:var(--mut);font-size:13px}
+.snack{background:#2B3640;color:#fff;border-radius:8px;padding:12px 14px;margin-top:12px;display:flex;justify-content:space-between}.snack b{color:#8FD3E8}
+.ok{background:var(--ok);border-radius:12px;padding:12px 14px;font-weight:600;margin-bottom:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}.mut{color:var(--mut);font-size:13px}
+</style>
+<h1>Reprise après redémarrage : maquette pour validation (aucun code UI écrit)</h1>
+<p class="sub">Remplace le texte actuel « Position du téléphone perdue à la fermeture. Touchez 2 points déjà calibrés pour reprendre. ». Les boutons existants « Calibrer » et « Recaler sur 2 repères » restent. Aucun menu retiré.</p>
+<div class="row">
+<div class="col"><p class="cap">① Juste après le redémarrage</p><div class="ph">
+<div class="bar">Session · Relever</div>
+<div class="ban"><h3>L'appli a redémarré : le repère AR est perdu.</h3><p>Montrez une cible au téléphone pour reprendre, quelques secondes suffisent. Sans cible, touchez 2 points déjà calibrés.</p>
+<button class="btn">Chercher une cible</button><button class="btn o" style="background:#FFF5DC;border-color:#4A3200;color:#4A3200">Recaler sur 2 repères</button><button class="btn o" style="min-height:40px;border:0;color:#4A3200">Calibrer</button></div>
+<div class="mut">12 relevés, 5 points de calibrage de la session précédente</div>
+</div><p class="note">Même place que l'actuel bandeau, mais en première ligne, plus grand, en ambre. Il reste tant que le repère n'est pas retrouvé.</p></div>
+
+<div class="col"><p class="cap">② Pose à la carte avant le recalage</p><div class="ph">
+<div class="bar">Session · Relever</div>
+<div class="ban" style="padding:10px"><h3 style="font-size:14px">Repère AR perdu : pose à la carte seulement.</h3><button class="btn" style="min-height:44px;margin:6px 0 0">Chercher une cible</button></div>
+<div class="cnt">12 objets posés sans AR depuis le redémarrage<span>Leur position est celle du point touché sur la carte, sans la précision AR.</span></div>
+<div class="card"><b>Candélabre</b><div class="mut">Point carte choisi</div></div>
+<div class="snack"><span>Objet posé à la carte, sans AR (précision réduite).</span><b>Annuler</b></div>
+</div><p class="note">Le message s'affiche à chaque pose à la carte tant que le repère est perdu. Le compteur monte d'un cran à chaque pose.</p></div>
+
+<div class="col"><p class="cap">③ Repère retrouvé</p><div class="ph">
+<div class="bar">Session · Relever</div>
+<div class="ok">Repère retrouvé. Les prochains objets sont posés en AR.</div>
+<div class="cnt">12 objets posés sans AR pendant l'interruption<span>Ils restent à la position de la carte. Visez-les en AR pour les corriger si besoin.</span></div>
+<div class="card"><b>Candélabre</b><div class="mut">Visée AR disponible</div></div>
+</div><p class="note">Le bandeau disparaît. Le récapitulatif reste une fois, puis se replie.</p></div>
+</div></html>

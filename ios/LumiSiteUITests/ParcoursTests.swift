@@ -15,8 +15,16 @@ class LumiUITestCase: XCTestCase {
         app.launch()
     }
 
+    /// Remonte la page en haut (toucher la barre d'état) : la saisie au clavier fait défiler l'écran de quelques points et
+    /// rogne le haut de l'en-tête (bouton « Retour ») sur iPhone. Le rognage vient de ce défilement, pas d'une marge.
+    func remonterLaPage() {
+        let bar = app.statusBars.firstMatch
+        if bar.exists { bar.tap(); pause(0.5) }
+    }
+
     /// Capture d'écran numérotée dans l'ordre du parcours.
     func shot(_ name: String) {
+        remonterLaPage()
         step += 1
         let label = String(format: "%02d_%@", step, name)
         let s = XCUIScreen.main.screenshot()

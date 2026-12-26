@@ -3,6 +3,7 @@ import Foundation
 /// Numéro de point automatique : suite du dernier numéro saisi. Port de `PointNumbers.kt` (docs/SPEC_GAINS_TERRAIN.md § 3),
 /// rejoué sur `fixtures/numero_point.json`. La clé `details.numero_point` reste À VALIDER : cette fonction ne dépend que d'une liste de textes.
 /// Tolérance des fixtures communes : 1e-6 m.
+/// Clé de payload `details.numero_point` : voir `SurveyDetails.numeroPoint`.
 public enum PointNumbers {
     private static let maxDigits = 9
 

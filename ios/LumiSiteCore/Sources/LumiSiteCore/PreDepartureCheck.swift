@@ -2,7 +2,7 @@ import Foundation
 
 /// Contrôle avant de partir : relevés sans photo, puissance ou état, par zone (niveau, pièce). Port de `PreDepartureCheck.kt`
 /// (docs/SPEC_GAINS_TERRAIN.md § 2), rejoué sur `fixtures/controle_depart.json`.
-/// Pas d'exemption de famille dans cette version (comme le core Android) : « familles sans puissance / état exemptées » reste à brancher.
+/// Familles sans champ puissance / état dans le catalogue (annotation, câble) : `exemptPower` / `exemptEtat` ne signalent pas ce manque.
 public enum PreDepartureCheck {
     public struct Item: Equatable {
         public var id: String
@@ -10,8 +10,11 @@ public enum PreDepartureCheck {
         public var hasPhoto: Bool
         public var puissanceW: Double?
         public var etat: String?
-        public init(id: String, niveau: String?, piece: String?, hasPhoto: Bool, puissanceW: Double?, etat: String?) {
+        public var exemptPower: Bool, exemptEtat: Bool
+        public init(id: String, niveau: String?, piece: String?, hasPhoto: Bool, puissanceW: Double?, etat: String?,
+                    exemptPower: Bool = false, exemptEtat: Bool = false) {
             self.id = id; self.niveau = niveau; self.piece = piece; self.hasPhoto = hasPhoto; self.puissanceW = puissanceW; self.etat = etat
+            self.exemptPower = exemptPower; self.exemptEtat = exemptEtat
         }
     }
 
@@ -27,6 +30,8 @@ public enum PreDepartureCheck {
     }
 
     private static func noPower(_ p: Double?) -> Bool { p == nil || !p!.isFinite || p! <= 0 }
+    private static func missingPower(_ i: Item) -> Bool { !i.exemptPower && noPower(i.puissanceW) }
+    private static func missingEtat(_ i: Item) -> Bool { !i.exemptEtat && blank(i.etat) }
     private static func blank(_ s: String?) -> Bool { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private static func named(_ s: String?) -> String? {
         guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
@@ -58,10 +63,10 @@ public enum PreDepartureCheck {
         }.map(\.element)
         let rows: [Row] = sorted.compactMap { z in
             let list = groups[z]!
-            let bad = list.filter { !$0.hasPhoto || noPower($0.puissanceW) || blank($0.etat) }
+            let bad = list.filter { !$0.hasPhoto || missingPower($0) || missingEtat($0) }
             if bad.isEmpty { return nil }
             return Row(niveau: z.niveau, piece: z.piece, total: list.count, sansPhoto: list.filter { !$0.hasPhoto }.count,
-                       sansPuissance: list.filter { noPower($0.puissanceW) }.count, sansEtat: list.filter { blank($0.etat) }.count,
+                       sansPuissance: list.filter { missingPower($0) }.count, sansEtat: list.filter { missingEtat($0) }.count,
                        incomplets: bad.count, ids: bad.map(\.id))
         }
         return Report(rows: rows)
@@ -69,11 +74,16 @@ public enum PreDepartureCheck {
 
     /// Éléments depuis le journal : relevés courants (dernière version, supprimés exclus), dans l'ordre de création.
     /// `hasPhoto` = au moins une pièce jointe `image/*` (les notes vocales ne comptent pas).
-    public static func items(_ events: [SurveyEvent]) -> [Item] {
-        Counting.latest(events).map { e in
+    /// `exempt` : pour une famille (`kind`), (puissance exemptée, état exempté) ; par défaut aucune exemption.
+    public static func items(_ events: [SurveyEvent], exempt: (String) -> (Bool, Bool) = { _ in (false, false) }) -> [Item] {
+        var out: [Item] = []
+        for e in Counting.latest(events) {
             let d = e.payload?.details
-            return Item(id: e.id, niveau: d?.niveau, piece: d?.piece, hasPhoto: (e.attachments ?? []).contains { $0.mediaType.hasPrefix("image/") },
-                        puissanceW: d?.puissanceW, etat: d?.etat)
+            let ex = exempt(e.kind)
+            out.append(Item(id: e.id, niveau: d?.niveau, piece: d?.piece,
+                            hasPhoto: (e.attachments ?? []).contains { $0.mediaType.hasPrefix("image/") },
+                            puissanceW: d?.puissanceW, etat: d?.etat, exemptPower: ex.0, exemptEtat: ex.1))
         }
+        return out
     }
 }

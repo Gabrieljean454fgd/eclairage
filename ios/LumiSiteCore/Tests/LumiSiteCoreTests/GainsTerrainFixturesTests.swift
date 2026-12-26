@@ -58,7 +58,8 @@ final class GainsTerrainFixturesTests: XCTestCase {
             let name = c["name"] as! String
             let items = (c["items"] as! [[String: Any]]).map { o in
                 PreDepartureCheck.Item(id: o["id"] as! String, niveau: o["niveau"] as? String, piece: o["piece"] as? String,
-                                       hasPhoto: o["hasPhoto"] as! Bool, puissanceW: num(o["puissanceW"]), etat: o["etat"] as? String)
+                                       hasPhoto: o["hasPhoto"] as! Bool, puissanceW: num(o["puissanceW"]), etat: o["etat"] as? String,
+                                       exemptPower: (o["exemptPower"] as? Bool) ?? false, exemptEtat: (o["exemptEtat"] as? Bool) ?? false)
             }
             let exp = c["expected"] as! [String: Any]
             let rep = PreDepartureCheck.check(items)

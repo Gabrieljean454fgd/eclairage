@@ -77,3 +77,4 @@ Démarrer la captation, poser l'appareil ou le porter, faire un **top de synchro
 - **`details.numero_point`** : texte libre facultatif (contrat commun Android / Apple, validé le 26/12). Contrôle de dérive des fixtures : `ios/verifier_fixtures.sh` (job `derive-fixtures`), copies iOS comparées aux empreintes enregistrées et à la branche Android publiée.
 - **Captures iPhone : haut de page rogné** : le bouton « Retour » de Nouveau site paraît coupé après une saisie (captures `02`, `03`, `05`). Ce n est pas un défaut de marge ni de padding : le clavier fait défiler le `ScrollView` de quelques points. Le test remonte donc la page (glisser la page vers le bas depuis le milieu bas de l écran ; le toucher de la barre d état et le glissement depuis « Retour » n ont pas suffi) avant chaque capture (`remonterLaPage`). Un en-tête fixe hors `ScrollView` serait un changement visible, laissé à la décision de Sébastien.
 
+

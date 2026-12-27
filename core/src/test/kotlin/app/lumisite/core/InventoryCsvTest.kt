@@ -30,8 +30,8 @@ class InventoryCsvTest {
     private fun row(o: JsonObject) = InventoryCsv.Row(
         o["id"]!!.jsonPrimitive.content, o["kind"]!!.jsonPrimitive.content, prim(o["note"])?.content,
         o["details"]!!.jsonObject.mapValues { (_, v) -> prim(v)?.content },
-        num(o["x"]), num(o["y"]), num(o["z"]), o["positionSource"]!!.jsonPrimitive.content, prim(o["capturedUtcMs"])?.long,
-        o["photos"]!!.jsonArray.map { it.jsonObject }.map { InventoryCsv.Photo(it["path"]!!.jsonPrimitive.content, prim(it["role"])?.content) },
+        num(o["x"]), num(o["y"]), num(o["z"]), o["positionSource"]!!.jsonPrimitive.content, prim(o["capturedUtcMs"])?.long, num(o["precisionGpsM"]),
+        photos = o["photos"]!!.jsonArray.map { it.jsonObject }.map { InventoryCsv.Photo(it["path"]!!.jsonPrimitive.content, prim(it["role"])?.content) },
     )
 
     @Test fun headerMatchesFixture() {
@@ -72,6 +72,16 @@ class InventoryCsvTest {
         payload = buildJsonObject { put("details", buildJsonObject { puissance?.let { put("puissance_W", it) }; put("numero_point", "P1") }) },
         attachments = photos, supersedes = supersedes, deleted = deleted,
     )
+
+    @Test fun gpsAccuracyIsTheLastColumnAndComesFromTheFix() {
+        assertEquals("precision_gps_m", InventoryCsv.COLUMNS.last())
+        val gps = app.lumisite.core.model.GpsFix(Fixtures.stamp(1), "fused", 48.0, 2.0, horizontalAccuracyM = 8.5f)
+        val ev = listOf(srv("a").copy(lastGps = gps), srv("b"))
+        val rows = InventoryCsv.rows(ev)
+        assertEquals(8.5, rows[0].precisionGpsM); assertEquals(null, rows[1].precisionGpsM)
+        val lines = InventoryCsv.format(rows).trimEnd().split("\r\n")
+        assertTrue(lines[1].endsWith(";8,5"), lines[1]); assertTrue(lines[2].endsWith(";"), lines[2])
+    }
 
     @Test fun rowsFollowCurrentVersionsAndPhotosAndExcludeDeleted() {
         val ev = listOf(

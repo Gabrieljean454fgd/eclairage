@@ -10,12 +10,13 @@ vide si inconnue.
 
 ## Colonnes (ordre FIXE, toujours toutes présentes, vides si l'information manque)
 `id ; kind ; note ; sous_type ; technologie ; culot ; puissance_W ; temp_couleur_K ; ref_etiquette ; etat ; status ; niveau ; piece ; quantite ; numero_point ;
-x_m ; y_m ; z_m ; position_source ; captured_utc ; photo_etiquette ; photo_vue ; photos`
+x_m ; y_m ; z_m ; position_source ; captured_utc ; photo_etiquette ; photo_vue ; photos ; precision_gps_m`
 
 - Colonnes 4 à 15 : les 12 champs de `Details.FIELDS` du contrat commun, mêmes noms de clés, même ordre. Un nouveau champ du contrat s'ajoute à la FIN des détails
   (avant `x_m`) dans une version suivante du format ; la ligne d'en-tête fait foi.
 - `x_m, y_m, z_m` : Est, Nord, Haut du repère du site, mètres, 3 décimales.
 - `captured_utc` : date UTC de l'enregistrement, ISO 8601 à la seconde (`2026-12-26T10:00:00Z`).
+- `precision_gps_m` (DERNIÈRE colonne, ajoutée le 27/12, changement additif) : précision horizontale annoncée du GPS au moment du relevé (`lastGps.horizontalAccuracyM`), arrondie à 0,1 m ; vide si inconnue. Toute colonne future s'ajoute à la fin.
 - `photo_etiquette` / `photo_vue` : chemin relatif de la première photo de ce rôle (`photos/<fichier>`) ; `photos` : toutes les photos, séparées par ` | `.
   Chemins relatifs au dossier qui contient le CSV : le lien reste valable si le dossier est déplacé entier. Les notes vocales ne sont pas des photos.
 

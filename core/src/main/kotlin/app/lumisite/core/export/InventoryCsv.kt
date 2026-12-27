@@ -14,14 +14,14 @@ object InventoryCsv {
     data class Photo(val path: String, val role: String?)
     data class Row(
         val id: String, val kind: String, val note: String?, val details: Map<String, String?>,
-        val x: Double?, val y: Double?, val z: Double?, val positionSource: String, val capturedUtcMs: Long?, val photos: List<Photo>,
+        val x: Double?, val y: Double?, val z: Double?, val positionSource: String, val capturedUtcMs: Long?, val precisionGpsM: Double?, val photos: List<Photo>,
     )
 
     private val NUMERIC = setOf("puissance_W", "temp_couleur_K", "quantite")
 
     /** Ordre fixe ; les champs de détails suivent `Details.FIELDS` (contrat commun). */
     val COLUMNS: List<String> = listOf("id", "kind", "note") + Details.FIELDS +
-        listOf("x_m", "y_m", "z_m", "position_source", "captured_utc", "photo_etiquette", "photo_vue", "photos")
+        listOf("x_m", "y_m", "z_m", "position_source", "captured_utc", "photo_etiquette", "photo_vue", "photos", "precision_gps_m")
 
     private const val EOL = "\r\n"
 
@@ -50,6 +50,7 @@ object InventoryCsv {
         "captured_utc" -> r.capturedUtcMs?.let { Instant.ofEpochSecond(Math.floorDiv(it, 1000L)).toString() } ?: ""
         "photo_etiquette" -> text(r.photos.firstOrNull { it.role == "etiquette" }?.path)
         "photo_vue" -> text(r.photos.firstOrNull { it.role == "vue" }?.path)
+        "precision_gps_m" -> r.precisionGpsM?.takeIf { it.isFinite() && it >= 0.0 }?.let { number(Math.round(it * 10) / 10.0, dec) } ?: ""
         "photos" -> text(r.photos.joinToString(" | ") { it.path }.ifEmpty { null })
         else -> {
             val v = r.details[column]?.takeIf { it.isNotBlank() }
@@ -72,7 +73,7 @@ object InventoryCsv {
         val s = res.event
         val d = s.payload?.get("details") as? JsonObject
         val details = d?.mapValues { (_, v) -> (v as? JsonPrimitive)?.contentOrNull } ?: emptyMap()
-        Row(s.id, s.kind, s.note, details, res.site?.e, res.site?.n, res.site?.u, s.positionSource, s.t.utcEpochMs,
+        Row(s.id, s.kind, s.note, details, res.site?.e, res.site?.n, res.site?.u, s.positionSource, s.t.utcEpochMs, s.lastGps?.horizontalAccuracyM?.toDouble(),
             s.attachments.filter { it.mediaType.startsWith("image/") }.map { Photo(photoDir + "/" + it.file.substringAfterLast('/'), it.role) })
     }
 }

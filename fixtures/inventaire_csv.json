@@ -1,0 +1,17 @@
+{
+  "description": "Inventaire CSV (InventoryCsv.format). Donnees SYNTHETIQUES. Separateur ; CRLF, virgule decimale. 'csv' est sans BOM. Voir docs/SPEC_INVENTAIRE_CSV.md.",
+  "header": "id;kind;note;sous_type;technologie;culot;puissance_W;temp_couleur_K;ref_etiquette;etat;status;niveau;piece;quantite;numero_point;x_m;y_m;z_m;position_source;captured_utc;photo_etiquette;photo_vue;photos",
+  "cases": [
+    {"name": "objet complet",
+     "rows": [{"id": "o1", "kind": "luminaire", "note": "RAS", "details": {"sous_type": "PAR20", "technologie": "LED", "culot": "GU10", "puissance_W": 18.5, "temp_couleur_K": 3000, "ref_etiquette": "AB-12", "etat": "en service", "status": "existant", "niveau": "RDC", "piece": "Hall", "quantite": 1, "numero_point": "P07"},
+               "x": 12.5, "y": -3.25, "z": 2.8, "positionSource": "MANUAL_MAP", "capturedUtcMs": 1798279200000,
+               "photos": [{"path": "photos/e1.jpg", "role": "etiquette"}, {"path": "photos/v1.jpg", "role": "vue"}]}],
+     "csv": "o1;luminaire;RAS;PAR20;LED;GU10;18,5;3000;AB-12;en service;existant;RDC;Hall;1;P07;12,500;-3,250;2,800;MANUAL_MAP;2026-12-26T10:00:00Z;photos/e1.jpg;photos/v1.jpg;photos/e1.jpg | photos/v1.jpg"},
+    {"name": "objet sans position ni detail",
+     "rows": [{"id": "o2", "kind": "spot", "note": null, "details": {}, "x": null, "y": null, "z": null, "positionSource": "AR_POSE", "capturedUtcMs": null, "photos": []}],
+     "csv": "o2;spot;;;;;;;;;;;;;;;;;AR_POSE;;;;"},
+    {"name": "guillemets, point-virgule, formule et saut de ligne",
+     "rows": [{"id": "o3", "kind": "spot", "note": "= erreur; \"à voir\"", "details": {"niveau": "-1", "piece": "Cave\nnord"}, "x": 0.0, "y": 0.0, "z": null, "positionSource": "MANUAL_MAP", "capturedUtcMs": 0, "photos": [{"path": "photos/p.jpg", "role": null}]}],
+     "csv": "o3;spot;\"'= erreur; \"\"à voir\"\"\";;;;;;;;;'-1;\"Cave\nnord\";;;0,000;0,000;;MANUAL_MAP;1970-01-01T00:00:00Z;;;photos/p.jpg"}
+  ]
+}

@@ -46,6 +46,16 @@ class InventoryCsvTest {
         }
     }
 
+    @Test fun decimalSeparatorIsAParameter() {
+        val rows = fx["cases"]!!.jsonArray.first().jsonObject["rows"]!!.jsonArray.map { row(it.jsonObject) }
+        val comma = InventoryCsv.format(rows)
+        val dot = InventoryCsv.format(rows, '.')
+        assertTrue(comma.contains(";18,5;") && comma.contains(";12,500;-3,250;2,800;"), comma)
+        assertTrue(dot.contains(";18.5;") && dot.contains(";12.500;-3.250;2.800;"), dot)
+        assertEquals(comma.replace(',', '.'), dot, "seul le séparateur décimal change")
+        assertEquals(listOf(0xEF, 0xBB, 0xBF), InventoryCsv.bytes(rows, '.').take(3).map { it.toInt() and 0xFF })
+    }
+
     @Test fun emptyInventoryKeepsTheHeader() {
         assertEquals(fx["header"]!!.jsonPrimitive.content + "\r\n", InventoryCsv.format(emptyList()))
     }

@@ -25,10 +25,10 @@ object InventoryCsv {
 
     private const val EOL = "\r\n"
 
-    private fun number(v: Double): String =
-        if (v == Math.floor(v) && Math.abs(v) < 1e15) v.toLong().toString() else v.toString().replace('.', ',')
+    private fun number(v: Double, dec: Char): String =
+        if (v == Math.floor(v) && Math.abs(v) < 1e15) v.toLong().toString() else v.toString().replace('.', dec)
 
-    private fun metres(v: Double?) = v?.takeIf { it.isFinite() }?.let { String.format(Locale.ROOT, "%.3f", it).replace('.', ',') } ?: ""
+    private fun metres(v: Double?, dec: Char) = v?.takeIf { it.isFinite() }?.let { String.format(Locale.ROOT, "%.3f", it).replace('.', dec) } ?: ""
 
     /** Texte : apostrophe devant `= + - @ tab` pour qu'un tableur ne l'exécute pas ; guillemets si nécessaire. */
     private fun text(s: String?): String {
@@ -39,13 +39,13 @@ object InventoryCsv {
 
     private fun quote(s: String) = if (s.any { it == ';' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-    private fun cell(column: String, r: Row): String = when (column) {
+    private fun cell(column: String, r: Row, dec: Char): String = when (column) {
         "id" -> text(r.id)
         "kind" -> text(r.kind)
         "note" -> text(r.note)
-        "x_m" -> metres(r.x)
-        "y_m" -> metres(r.y)
-        "z_m" -> metres(r.z)
+        "x_m" -> metres(r.x, dec)
+        "y_m" -> metres(r.y, dec)
+        "z_m" -> metres(r.z, dec)
         "position_source" -> text(r.positionSource)
         "captured_utc" -> r.capturedUtcMs?.let { Instant.ofEpochSecond(Math.floorDiv(it, 1000L)).toString() } ?: ""
         "photo_etiquette" -> text(r.photos.firstOrNull { it.role == "etiquette" }?.path)
@@ -53,18 +53,19 @@ object InventoryCsv {
         "photos" -> text(r.photos.joinToString(" | ") { it.path }.ifEmpty { null })
         else -> {
             val v = r.details[column]?.takeIf { it.isNotBlank() }
-            if (v == null) "" else if (column in NUMERIC) v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.let(::number) ?: text(v) else text(v)
+            if (v == null) "" else if (column in NUMERIC) v.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.let { number(it, dec) } ?: text(v) else text(v)
         }
     }
 
-    fun format(rows: List<Row>): String {
+    /** [decimal] : virgule par défaut (Excel français), point pour les outils CAO / SIG. */
+    fun format(rows: List<Row>, decimal: Char = ','): String {
         val sb = StringBuilder(COLUMNS.joinToString(";")).append(EOL)
-        rows.forEach { r -> sb.append(COLUMNS.joinToString(";") { cell(it, r) }).append(EOL) }
+        rows.forEach { r -> sb.append(COLUMNS.joinToString(";") { cell(it, r, decimal) }).append(EOL) }
         return sb.toString()
     }
 
     /** UTF-8 avec BOM, pour qu'Excel lise les accents. */
-    fun bytes(rows: List<Row>): ByteArray = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + format(rows).toByteArray(Charsets.UTF_8)
+    fun bytes(rows: List<Row>, decimal: Char = ','): ByteArray = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + format(rows, decimal).toByteArray(Charsets.UTF_8)
 
     /** Un objet courant par ligne (dernière version, supprimés exclus), dans l'ordre de création ; photos = pièces jointes image seulement. */
     fun rows(events: List<SessionEvent>, photoDir: String = "photos"): List<Row> = SurveyPositions.resolveAll(events).map { res ->

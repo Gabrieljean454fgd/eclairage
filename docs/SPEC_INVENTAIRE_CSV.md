@@ -21,7 +21,8 @@ x_m ; y_m ; z_m ; position_source ; captured_utc ; photo_etiquette ; photo_vue ;
 
 ## Format
 - Séparateur `;`. Fin de ligne CRLF. En-tête en première ligne. UTF-8 **avec BOM** (EF BB BF) pour qu'Excel lise les accents.
-- Nombres avec **virgule décimale** (`18,5`), sans séparateur de milliers ; entiers sans `,0` (`18`, `3000`). Valeur absente : cellule vide, jamais 0.
+- Séparateur décimal en **paramètre** (`format(rows, decimal)`) : virgule par défaut (Excel français), point en option pour les outils CAO / SIG (`18.5`, `12.500`) ; rien d'autre ne change.
+- Nombres avec **virgule décimale par défaut** (`18,5`), sans séparateur de milliers ; entiers sans `,0` (`18`, `3000`). Valeur absente : cellule vide, jamais 0.
 - Texte entouré de guillemets s'il contient `;`, `"`, un saut de ligne ou un retour chariot ; les guillemets sont doublés. Les sauts de ligne d'une note sont conservés dans la cellule.
 - **Protection formules** (colonnes de texte seulement : `note`, `ref_etiquette`, détails texte, `niveau`, `piece`, `numero_point`…) : une valeur qui commence par `=`, `+`, `-`, `@` ou une tabulation reçoit une apostrophe en tête (`'=1+1`), pour qu'Excel ne l'exécute pas.
 
@@ -31,4 +32,4 @@ x_m ; y_m ; z_m ; position_source ; captured_utc ; photo_etiquette ; photo_vue ;
 3. Une note `= erreur; "à voir"` et un niveau `-1` : la note devient `"'= erreur; ""à voir"""`, le niveau `'-1`.
 
 ## Hors périmètre
-Pas d'écran, pas de bouton d'export (décision de Sébastien à venir) ; le câblage dans le paquet d'export de l'appli viendra ensuite. Aucun changement des fichiers existants du paquet GeoJSON.
+Pas d'écran, pas de bouton d'export : **l'inventaire reste un outil séparé** tant que Sébastien n'a pas décidé du câblage dans le paquet d'export de l'appli (décision du 27/12). Aucun changement des fichiers existants du paquet GeoJSON.

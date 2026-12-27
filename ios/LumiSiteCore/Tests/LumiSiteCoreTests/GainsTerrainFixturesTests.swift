@@ -97,4 +97,20 @@ final class GainsTerrainFixturesTests: XCTestCase {
         XCTAssertNil(try DetailsForm.build(["numero_point": "   "]))
         XCTAssertEqual(SerialPlacement.detailsForSeries(d)?.numeroPoint, "L-12")
     }
+
+    /// Mêmes cas que `SerialPlacementLoopTest` d'Android (commit 50056d5).
+    func testBrouillonsDeSerie() throws {
+        guard case let .ok(pts) = SerialPlacement.byCount(SerialPlacement.Point(0, 0), SerialPlacement.Point(10, 0), 5) else { return XCTFail("série refusée") }
+        let form = try XCTUnwrap(try SurveyDetails(niveau: "RDC", quantite: 4))
+        let drafts = SerialPlacement.drafts(pts, details: form)
+        XCTAssertEqual(drafts.count, 5)
+        for d in drafts { XCTAssertNil(d.details?.quantite); XCTAssertEqual(d.details?.niveau, "RDC"); XCTAssertEqual(d.details?.quantiteEffective, 1) }
+        XCTAssertEqual(drafts.map { $0.e }, pts.map { $0.e })
+        XCTAssertEqual(drafts.map { $0.n }, pts.map { $0.n })
+
+        let three = [SerialPlacement.Point(0, 0), SerialPlacement.Point(1, 0), SerialPlacement.Point(2, 0)]
+        let numbered = SerialPlacement.drafts(three, details: nil, existingNumbers: ["P07", "P08"])
+        XCTAssertEqual(numbered.map { $0.details?.numeroPoint }, ["P09", "P10", "P11"])
+        XCTAssertNil(SerialPlacement.drafts(three, details: nil)[0].details)
+    }
 }

@@ -66,4 +66,31 @@ public enum SerialPlacement {
         for i in 0..<n { let t: Double = Double(i) * spacingM / d; pts.append(lerp(a, b, t)) }
         return .ok(pts)
     }
+
+    /// Un relevé à créer : position plan et détails (sans `quantite`, avec `numero_point` si la numérotation automatique est demandée).
+    public struct Draft: Equatable {
+        public var e: Double, n: Double
+        public var details: SurveyDetails?
+    }
+
+    /// Les n relevés d'une série, créés un par un par le chemin « point carte ». `existingNumbers` non nul : chaque relevé reçoit
+    /// `numero_point` = suite des numéros existants (les n numéros se suivent). Port de `SerialPlacement.drafts` d'Android (commit 50056d5).
+    public static func drafts(_ points: [Point], details: SurveyDetails?, existingNumbers: [String?]? = nil) -> [Draft] {
+        let base = detailsForSeries(details)
+        var numbers: [String?] = existingNumbers ?? []
+        var out: [Draft] = []
+        for p in points {
+            var d: SurveyDetails? = base
+            if existingNumbers != nil {
+                let num = PointNumbers.next(numbers)
+                numbers.append(num)
+                d = try? SurveyDetails(niveau: base?.niveau, piece: base?.piece, quantite: nil, etat: base?.etat, status: base?.status,
+                                       sousType: base?.sousType, technologie: base?.technologie, culot: base?.culot,
+                                       puissanceW: base?.puissanceW, tempCouleurK: base?.tempCouleurK, refEtiquette: base?.refEtiquette,
+                                       numeroPoint: num)
+            }
+            out.append(Draft(e: p.e, n: p.n, details: d))
+        }
+        return out
+    }
 }

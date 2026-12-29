@@ -1,7 +1,7 @@
 # Génération de la carte
 
 - Branche source : `etape-3-claude-integration-1207`
-- Commit source : `77770f5cb9d38f041cc04cad3619e16bd7651bb7`
+- Commit source : `5e56ee942bf48558c4dcf5b9b8f8f97452ec9bb5`
 - Version de Graphify : `0.9.112` (paquet PyPI `graphifyy`, dépôt [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify), licence Apache-2.0)
 - Commandes : `graphify extract . --code-only --out <répertoire> --exclude build/ --exclude .gradle/ --exclude docs/graphify/` puis `graphify cluster-only <répertoire> --no-label`
 - Exclusions : `build/`, `.gradle/`, `docs/graphify/` (en plus de ce que `.gitignore` ignore déjà)

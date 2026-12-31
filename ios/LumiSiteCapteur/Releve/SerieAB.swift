@@ -31,6 +31,7 @@ struct SerieState {
 struct SerieSection: View {
     @EnvironmentObject var store: ReleveStore
     @EnvironmentObject var theme: ThemeModel
+    @FocusState private var champFocus: Bool
 
     private var numberPreview: String {
         var all = store.existingPointNumbers
@@ -68,6 +69,12 @@ struct SerieSection: View {
             .buttonStyle(.plain).accessibilityIdentifier("session_serie_entete")
             if store.serie.open { content }
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                if champFocus { Button("Terminé") { champFocus = false } }
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -85,11 +92,11 @@ struct SerieSection: View {
             }
             if s.byCount {
                 TextField("Nombre d'objets (2 à 200)", text: Binding(get: { store.serie.countText }, set: { store.serie.countText = String($0.filter(\.isNumber).prefix(4)) }))
-                    .keyboardType(.numberPad).textFieldStyle(.roundedBorder).accessibilityIdentifier("session_serie_nombre")
+                    .keyboardType(.numberPad).focused($champFocus).textFieldStyle(.roundedBorder).accessibilityIdentifier("session_serie_nombre")
             } else {
                 TextField("Écart entre objets (m, 0,3 minimum)", text: Binding(get: { store.serie.spacingText },
                                                                                  set: { store.serie.spacingText = String($0.filter { $0.isNumber || $0 == "," || $0 == "." }.prefix(7)) }))
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).accessibilityIdentifier("session_serie_ecart")
+                    .keyboardType(.decimalPad).focused($champFocus).textFieldStyle(.roundedBorder).accessibilityIdentifier("session_serie_ecart")
             }
             resultViews(s)
             Toggle("Numéroter automatiquement (\(numberPreview))", isOn: Binding(get: { store.serie.autoNumber }, set: { store.serie.autoNumber = $0 }))

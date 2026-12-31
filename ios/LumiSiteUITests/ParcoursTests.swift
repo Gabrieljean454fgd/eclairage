@@ -75,6 +75,8 @@ class LumiUITestCase: XCTestCase {
 extension LumiUITestCase {
     func dismissKeyboard() {
         guard app.keyboards.count > 0 else { return }
+        let barre = app.toolbars.buttons["Terminé"].firstMatch
+        if barre.exists { barre.tap(); pause(0.5); return }
         for k in ["Return", "return", "Done", "done", "Terminé", "Search", "Rechercher"] {
             let b = app.keyboards.buttons[k]
             if b.exists { b.tap(); pause(0.5); return }

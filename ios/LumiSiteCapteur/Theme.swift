@@ -116,3 +116,24 @@ struct OutlinedStyle: ButtonStyle {
         }
     }
 }
+
+/// En-tête fixe (bouton de retour + titre) placé hors du `ScrollView` : il reste entier quand la page défile (clavier, long contenu),
+/// comme la barre du haut d'Android.
+struct FixedHeader: View {
+    @EnvironmentObject var theme: ThemeModel
+    let backTitle: String
+    let backId: String
+    let title: String
+    var maxWidth: CGFloat = 720
+    let action: () -> Void
+    var body: some View {
+        HStack {
+            Button(backTitle, action: action).buttonStyle(OutlinedStyle()).accessibilityIdentifier(backId)
+            Text(title).font(.title2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 10)
+        .frame(maxWidth: maxWidth, alignment: .leading).frame(maxWidth: .infinity)
+        .background(theme.background)
+    }
+}

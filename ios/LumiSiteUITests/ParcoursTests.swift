@@ -15,25 +15,8 @@ class LumiUITestCase: XCTestCase {
         app.launch()
     }
 
-    /// Remonte la page en haut avant une capture : la saisie au clavier fait défiler l'écran de quelques points et rogne le haut
-    /// de l'en-tête (bouton « Retour ») sur iPhone. Le rognage vient de ce défilement, pas d'une marge.
-    /// (Le toucher de la barre d'état n'a pas suffi ; tirer depuis « Retour » non plus quand il est rogné : on tire la page depuis le milieu bas de l'écran.)
-    func remonterLaPage() {
-        for id in ["nouveau_site_retour", "synchro_retour"] {
-            let retour = app.buttons[id].firstMatch
-            guard retour.exists else { continue }
-            // Départ au milieu bas de l'écran, dans le ScrollView (le bouton « Retour » rogné peut être hors de la zone défilante).
-            let fenetre = app.windows.firstMatch
-            let depart = fenetre.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70))
-            let arrivee = fenetre.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
-            depart.press(forDuration: 0.05, thenDragTo: arrivee)
-            pause(0.6)
-            return
-        }
-    }
     /// Capture d'écran numérotée dans l'ordre du parcours.
     func shot(_ name: String) {
-        remonterLaPage()
         step += 1
         let label = String(format: "%02d_%@", step, name)
         let s = XCUIScreen.main.screenshot()

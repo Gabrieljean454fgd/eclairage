@@ -213,11 +213,6 @@ struct NouveauSiteView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Button("← Retour") { nav.screen = .accueil }.buttonStyle(OutlinedStyle())
-                        .accessibilityIdentifier("nouveau_site_retour")
-                    Text("Nouveau site").font(.title2)
-                }
                 SiteMap(ref: $ref, origin: $origin, rect: $rect, drawing: drawing, focusTick: focusTick, wideView: wide,
                         features: osm?.features ?? [], selectedRefs: selected, onToggle: { selected = OsmSelection.toggle(selected, $0) }) { p in
                     setOrigin(p, "MAP_TAP")
@@ -334,7 +329,10 @@ struct NouveauSiteView: View {
                         .accessibilityIdentifier("nouveau_site_annuler")
                 }
             }
-            .padding(16).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+            .padding([.horizontal, .bottom], 16).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            FixedHeader(backTitle: "← Retour", backId: "nouveau_site_retour", title: "Nouveau site", maxWidth: 760) { nav.screen = .accueil }
         }
         .onAppear {
             guard origin == nil, !UITestMode.on else { return }
@@ -372,11 +370,6 @@ struct ReglagesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Button("← Accueil") { nav.screen = .accueil }.buttonStyle(OutlinedStyle())
-                        .accessibilityIdentifier("reglages_retour")
-                    Text("Réglages").font(.title2)
-                }
                 Text("À propos").font(.headline)
                 Text("LumiSite \(AppVersion.text)").accessibilityIdentifier("reglages_a_propos_version")
                 Text("Appareil : \(engine.deviceId)").font(.footnote)
@@ -396,7 +389,10 @@ struct ReglagesView: View {
                 Text("Espace libre : \(freeSpace)").font(.footnote)
                 Text("Catalogue \(store.catalog?.version ?? "—") · \(store.catalog?.items.count ?? 0) types").font(.footnote)
             }
-            .padding(16).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
+            .padding([.horizontal, .bottom], 16).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            FixedHeader(backTitle: "← Accueil", backId: "reglages_retour", title: "Réglages") { nav.screen = .accueil }
         }
     }
 }
@@ -407,14 +403,12 @@ struct SyncScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Button("← Retour") { nav.screen = .accueil }.buttonStyle(OutlinedStyle())
-                        .accessibilityIdentifier("synchro_retour")
-                    Text("Sync").font(.title2)
-                }
                 SyncPanel()
             }
-            .padding(16).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
+            .padding([.horizontal, .bottom], 16).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            FixedHeader(backTitle: "← Retour", backId: "synchro_retour", title: "Sync") { nav.screen = .accueil }
         }
     }
 }

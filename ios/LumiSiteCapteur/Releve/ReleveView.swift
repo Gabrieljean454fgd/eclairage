@@ -33,7 +33,9 @@ struct MessageBanner: View {
             Button("Retirer les \(store.serie.undoAsk)", role: .destructive) { store.undoSerie() }
         } message: { Text("Ils seront supprimés du relevé. Vous pourrez les rétablir avec « Refaire ».") }
         .task(id: store.message) {
-            guard store.message != nil else { return }
+            guard let m = store.message else { return }
+            // Série posée ou retirée : le bandeau reste jusqu au geste Annuler / Refaire ou à la croix.
+            if m.hasSuffix("Annuler les retire tous.") || m.hasSuffix("objets retirés.") { return }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             if !Task.isCancelled { store.message = nil }
         }

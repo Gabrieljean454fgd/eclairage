@@ -67,7 +67,9 @@ final class ReleveStore: ObservableObject {
     @Published var showOSM = false
     @Published private(set) var selectedId: String?
     /// Point touché sur le plan (mètres du repère du plan, ou de la grille sans plan).
-    @Published var picked: Enu?
+    @Published var picked: Enu? { didSet { serieTapIfOpen() } }
+    /// Pose en série A → B (écran « Pose en série, de A à B ») : état de la section et de la dernière série posée.
+    @Published var serie = SerieState()
     @Published var draft = Draft()
     @Published var message: String?
     /// Identifiant de la dernière suppression : « Annuler » la rétablit.
@@ -166,7 +168,7 @@ final class ReleveStore: ObservableObject {
 
     private func openFolder(_ f: VisitFolder) {
         visit = f
-        selectedId = nil; picked = nil; undoDeleteId = nil
+        selectedId = nil; picked = nil; undoDeleteId = nil; serie = SerieState()
         drawTool = .select; drawPts = []; selectedShapeId = nil
         draft = Draft()
         refresh()
@@ -178,7 +180,7 @@ final class ReleveStore: ObservableObject {
 
     func close() {
         try? visit?.seal()
-        visit = nil; current = []; counts = []; plans = []; shapes = []; selectedId = nil; picked = nil
+        visit = nil; current = []; counts = []; plans = []; shapes = []; selectedId = nil; picked = nil; serie = SerieState()
         drawTool = .select; drawPts = []; selectedShapeId = nil
         onSelectionChanged?(nil)
         refreshVisits()
@@ -377,6 +379,65 @@ final class ReleveStore: ObservableObject {
     }
 
     func photoCount(_ e: SurveyEvent, role: String) -> Int { (e.attachments ?? []).filter { $0.role == role }.count }
+
+    // MARK: - Pose en série A → B
+
+    /// Deux appuis sur la carte quand la section est ouverte : le premier devient A, le second B (le point est consommé).
+    func serieTapIfOpen() {
+        guard serie.open, let p = picked else { return }
+        if serie.a == nil { serie.a = p; picked = nil }
+        else if serie.b == nil, p.e != serie.a?.e || p.n != serie.a?.n { serie.b = p; picked = nil }
+    }
+
+    /// Numéros de point des relevés courants, dans l'ordre de création.
+    var existingPointNumbers: [String?] { current.map { $0.payload?.details?.numeroPoint } }
+
+    /// « Poser les n objets » : n relevés indépendants (même chemin que « Enregistrer le relevé »), un seul geste « Annuler ».
+    func poserSerie(_ points: [SerialPlacement.Point]) {
+        guard let v = visit, let code = draft.code, let it = item(code) else { return }
+        let details: SurveyDetails?
+        do { details = try DetailsForm.build(draft.values) } catch { message = error.localizedDescription; return }
+        let drafts = SerialPlacement.drafts(points, details: details, existingNumbers: serie.autoNumber ? existingPointNumbers : nil)
+        var ids: [String] = []
+        for d in drafts {
+            do { ids.append(try v.place(it, at: Enu(e: d.e, n: d.n, u: 0), details: d.details).id) } catch { break }
+        }
+        if ids.isEmpty { message = "Série non enregistrée."; return }
+        recents = LsRecents.push(recents, it.code, limit: 6)
+        defaults.set(recents.joined(separator: "|"), forKey: "releve.recents")
+        serie.ids = ids; serie.removed = []; serie.a = nil; serie.b = nil
+        refresh()
+        // Une seule demande de photo, après le dernier objet : on le sélectionne, sa fiche propose « Photo étiquette / vue ».
+        select(ids.last)
+        message = SerialTexts.doneMessage(done: ids.count, total: drafts.count)
+    }
+
+    /// « Annuler » après une série : demande confirmation (boîte « Retirer les n objets de la série ? »).
+    func askUndoSerie() { if serie.ids.count > 1 { serie.undoAsk = serie.ids.count } else if let id = serie.ids.first { serie.ids = []; delete(id) } }
+
+    func cancelUndoSerie() { serie.undoAsk = 0 }
+
+    func undoSerie() {
+        guard let v = visit else { return }
+        let n = serie.ids.count
+        serie.undoAsk = 0
+        var removed: [String] = []
+        for id in serie.ids.reversed() { if let e = try? v.delete(id) { removed.append(e.id) } }
+        serie.ids = []; serie.removed = removed.reversed()
+        select(nil)
+        refresh()
+        message = "\(n) objets retirés."
+    }
+
+    /// « Refaire » : rétablit la série retirée (les objets reviennent dans le même ordre).
+    func redoSerie() {
+        guard let v = visit else { return }
+        var back: [String] = []
+        for id in serie.removed { if let e = try? v.undelete(id) { back.append(e.id) } }
+        serie.removed = []; serie.ids = back
+        refresh()
+        message = "\(back.count) objets rétablis. Annuler les retire tous."
+    }
 
     // MARK: - Plans
 

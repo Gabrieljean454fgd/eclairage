@@ -61,6 +61,14 @@ class LumiUITestCase: XCTestCase {
 
     func exists(_ id: String, timeout: TimeInterval = 3) -> Bool { find(id, timeout: timeout).exists }
 
+    /// Remplace le contenu d'un champ (efface d'abord ce qu'il contient).
+    func remplacer(_ id: String, _ text: String) {
+        let e = find(id)
+        guard e.exists else { XCTFail("Champ introuvable : \(id)"); return }
+        e.tap()
+        e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + text)
+    }
+
     func pause(_ s: TimeInterval = 1) { Thread.sleep(forTimeInterval: s) }
 }
 
@@ -273,6 +281,45 @@ final class ParcoursTests: LumiUITestCase {
         tap("carte_menu_supprimer"); pause(1)
         tap("carte_menu_supprimer_confirmer"); pause(1); shot("mini_menu_supprime")
         tapContaining("Annuler"); pause(1); shot("suppression_annulee")
+
+        // Pose en série, de A à B (maquette du 31/12) : replié par défaut, deux appuis sur la carte, refus, pose, annulation groupée.
+        XCTAssertFalse(exists("session_serie_point_a", timeout: 1), "section repliée par défaut")
+        tap("session_serie_entete"); pause(1)
+        shot("serie_ouverte_vide")
+        planPoint(0.25, 0.75).tap(); pause(1)
+        XCTAssertEqual(find("session_serie_point_a").label, "Point A posé")
+        planPoint(0.75, 0.75).tap(); pause(1)
+        XCTAssertEqual(find("session_serie_point_b").label, "Point B posé")
+        remplacer("session_serie_nombre", "6"); dismissKeyboard(); pause(1)
+        XCTAssertTrue(find("session_serie_apercu").label.contains("6 objets, de A à B"), "résumé chiffré : \(find("session_serie_apercu").label)")
+        shot("serie_ab_6_objets")
+        remplacer("session_serie_nombre", "1"); dismissKeyboard(); pause(1)
+        XCTAssertEqual(find("session_serie_refus").label, "Nombre d'objets : de 2 à 200.")
+        shot("serie_refus_nombre")
+        remplacer("session_serie_nombre", "6"); dismissKeyboard()
+        tap("session_serie_mode_ecart"); pause(1)
+        remplacer("session_serie_ecart", "0,1"); dismissKeyboard(); pause(1)
+        XCTAssertEqual(find("session_serie_refus").label, "Écart trop petit : 0,3 m minimum entre deux objets.")
+        shot("serie_refus_ecart")
+        remplacer("session_serie_ecart", "2"); dismissKeyboard(); pause(1)
+        shot("serie_mode_ecart")
+        tap("session_serie_mode_nombre"); pause(1)
+        tap("session_serie_refaire_b"); pause(1)
+        XCTAssertEqual(find("session_serie_point_b").label, "Puis le point B")
+        planPoint(0.75, 0.75).tap(); pause(1)
+        tap("session_serie_numeroter"); pause(1)
+        shot("serie_numerotation")
+        tap("session_serie_poser"); pause(2)
+        shot("serie_posee")
+        tap("session_message_annuler"); pause(1)
+        shot("serie_annuler_confirmation")
+        app.alerts.buttons["Garder"].tap(); pause(1)
+        shot("serie_gardee")
+        tap("session_message_annuler"); pause(1)
+        app.alerts.buttons["Retirer les 6"].tap(); pause(1)
+        shot("serie_retiree")
+        tap("session_message_refaire"); pause(1)
+        shot("serie_refaite")
 
         tap("session_annoter"); pause(1); shot("onglet_annoter")
         tap("session_replier"); pause(1); shot("panneau_replie")

@@ -469,6 +469,20 @@ struct PlanView: View {
             path.move(to: CGPoint(x: p.x, y: p.y - 14)); path.addLine(to: CGPoint(x: p.x, y: p.y + 14))
             ctx.stroke(path, with: .color(.red), lineWidth: 3)
         }
+        // Pose en série : points A et B (orange) et trait entre eux.
+        if store.serie.open {
+            let amber = Color(red: 0.91, green: 0.64, blue: 0)
+            if let a = store.serie.a, let b = store.serie.b {
+                var l = Path(); l.move(to: toScreen(a.e, a.n)); l.addLine(to: toScreen(b.e, b.n))
+                ctx.stroke(l, with: .color(amber), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            }
+            for (name, q) in [("A", store.serie.a), ("B", store.serie.b)] {
+                guard let q else { continue }
+                let p = toScreen(q.e, q.n)
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 12, y: p.y - 12, width: 24, height: 24)), with: .color(amber))
+                ctx.draw(Text(name).font(.caption.bold()).foregroundColor(.black), at: p)
+            }
+        }
         // Points de réglage de l'échelle.
         if let pts = calibration, let plan = store.plan {
             let s = pts.map { toScreen(Double($0.x) * effMpp, (Double(plan.heightPx) - Double($0.y)) * effMpp) }

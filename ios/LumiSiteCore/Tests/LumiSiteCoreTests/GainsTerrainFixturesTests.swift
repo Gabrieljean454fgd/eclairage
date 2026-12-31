@@ -95,7 +95,10 @@ final class GainsTerrainFixturesTests: XCTestCase {
         XCTAssertEqual(back.numeroPoint, "L-12")
         XCTAssertEqual(DetailsForm.values(back)["numero_point"], "L-12")
         XCTAssertNil(try DetailsForm.build(["numero_point": "   "]))
-        XCTAssertEqual(SerialPlacement.detailsForSeries(d)?.numeroPoint, "L-12")
+        XCTAssertNil(SerialPlacement.detailsForSeries(d))
+        let d2 = try XCTUnwrap(try DetailsForm.build(["numero_point": "P7", "etat": "en service"]))
+        XCTAssertNil(SerialPlacement.detailsForSeries(d2)?.numeroPoint)
+        XCTAssertEqual(SerialPlacement.drafts([.init(0, 0), .init(1, 0)], details: d2).map { $0.details?.numeroPoint }, [nil, nil])
     }
 
     /// Mêmes cas que `SerialPlacementLoopTest` d'Android (commit 50056d5).

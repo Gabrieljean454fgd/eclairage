@@ -21,11 +21,11 @@ public enum SerialPlacement {
         case refused(Reason)
     }
 
-    /// Détails communs d'une série : sans `quantite`, sinon `Counting` compterait n × q. nil si rien d'autre n'est renseigné.
+    /// Détails communs d'une série : sans `quantite` (sinon `Counting` compterait n × q) ni `numero_point` (jamais le même numéro pour tous). nil si rien d'autre n'est renseigné.
     public static func detailsForSeries(_ d: SurveyDetails?) -> SurveyDetails? {
         guard let d, let out = try? SurveyDetails(niveau: d.niveau, piece: d.piece, quantite: nil, etat: d.etat, status: d.status, sousType: d.sousType,
                                                   technologie: d.technologie, culot: d.culot, puissanceW: d.puissanceW, tempCouleurK: d.tempCouleurK,
-                                                  refEtiquette: d.refEtiquette, numeroPoint: d.numeroPoint), !out.isEmpty else { return nil }
+                                                  refEtiquette: d.refEtiquette, numeroPoint: nil), !out.isEmpty else { return nil }
         return out
     }
 

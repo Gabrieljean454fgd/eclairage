@@ -14,6 +14,12 @@ struct MessageBanner: View {
                     if store.undoDeleteId != nil && m.hasPrefix("Relevé supprimé") {
                         Button("Annuler") { store.undoDelete() }.font(.footnote.bold())
                     }
+                    if store.serie.ids.count > 0 && m.hasSuffix("Annuler les retire tous.") {
+                        Button("↩ Annuler") { store.askUndoSerie() }.font(.footnote.bold()).accessibilityIdentifier("session_message_annuler")
+                    }
+                    if !store.serie.removed.isEmpty && m.hasSuffix("objets retirés.") {
+                        Button("Refaire") { store.redoSerie() }.font(.footnote.bold()).accessibilityIdentifier("session_message_refaire")
+                    }
                     Button { store.message = nil } label: { Image(systemName: "xmark") }
                 }
                 .padding(10)
@@ -22,6 +28,10 @@ struct MessageBanner: View {
                 .transition(.opacity)
             }
         }
+        .alert(SerialTexts.undoTitle(store.serie.undoAsk), isPresented: Binding(get: { store.serie.undoAsk > 0 }, set: { if !$0 { store.cancelUndoSerie() } })) {
+            Button("Garder", role: .cancel) { store.cancelUndoSerie() }
+            Button("Retirer les \(store.serie.undoAsk)", role: .destructive) { store.undoSerie() }
+        } message: { Text("Ils seront supprimés du relevé. Vous pourrez les rétablir avec « Refaire ».") }
         .task(id: store.message) {
             guard store.message != nil else { return }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -44,6 +54,7 @@ struct SurveyPanel: View {
             } else if let p = store.picked {
                 Text(String(format: "Point touché : E %.2f, N %.2f m", p.e, p.n)).font(.caption)
             }
+            SerieSection()
             Text("Relevé : type du catalogue \(store.catalog?.version ?? "—"), point touché sur le plan.").font(.footnote.weight(.medium))
             CatalogPicker(store: store, selected: store.draft.code) { store.choose($0) }
             DetailsFormView(store: store, code: store.draft.code, values: Binding(get: { store.draft.values }, set: { store.draft.values = $0 }))

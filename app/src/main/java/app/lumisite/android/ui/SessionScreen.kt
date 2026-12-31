@@ -278,6 +278,16 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             confirmButton = { Button({ confirmEnd = false; finish(confirmed = true) }, Modifier.testTag("session_terminer_confirmer")) { Text("Terminer") } },
             dismissButton = { OutlinedButton(stay, Modifier.testTag("session_terminer_rester")) { Text("Rester") } })
     }
+    // Pose en série : « Annuler » retire la série entière, après confirmation (maquette validée le 31/12).
+    val seriesAsk = c.seriesUndoAsk.collectAsState().value
+    if (seriesAsk > 0) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { c.cancelSeriesUndo() },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            title = { Text(app.lumisite.core.survey.SerialTexts.undoTitle(seriesAsk)) },
+            text = { Text("Ils seront supprimés du relevé. Vous pourrez les rétablir avec « Refaire ».") },
+            confirmButton = { Button({ c.undo(confirmed = true) }, Modifier.testTag("session_serie_retirer")) { Text("Retirer les $seriesAsk") } },
+            dismissButton = { OutlinedButton({ c.cancelSeriesUndo() }, Modifier.testTag("session_serie_garder")) { Text("Garder") } })
+    }
     // 04/12 : stockage plein = écritures bloquées = AR qui saccade (Pixel 7 à 0 octet libre le 03/12).
     androidx.compose.runtime.LaunchedEffect(Unit) {
         val freeMb = activity.filesDir.usableSpace shr 20
@@ -651,7 +661,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 2.dp).testTag("session_message"))
-                if (msg in UNDOABLE_MESSAGES) TextButton({ selectedSurvey = null; draw.select(null); c.undo() },
+                if (msg in UNDOABLE_MESSAGES || msg.endsWith("Annuler les retire tous.")) TextButton({ selectedSurvey = null; draw.select(null); c.undo() },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("session_message_annuler")) { Text("↩ Annuler") }
             }
         }
@@ -739,7 +749,7 @@ fun SessionScreen(activity: Activity, repo: Repository, c: SessionController, on
                         else -> "Décalage à corriger (orange) : %.2f m (E %+.2f m, N %+.2f m)".format(kotlin.math.hypot(relocTarget.e - est.e, relocTarget.n - est.n), relocTarget.e - est.e, relocTarget.n - est.n)
                     }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("session_recaler_decalage")) }
                 }
-                Mode.SURVEY -> SurveyPanel(c, st.tracking, picked != null, ::refPoint, c.needsReposition(), selectedSurvey) { selectedSurvey = it }
+                Mode.SURVEY -> SurveyPanel(c, st.tracking, picked != null, ::refPoint, c.needsReposition(), picked?.let { p -> c.ltp.toEnu(p) }, selectedSurvey) { selectedSurvey = it }
                 Mode.DRAW -> DrawPanel(c, draw, mapCenter?.let { c.ltp.toEnu(it).copy(u = 0.0) }, selectedSurvey) { selectedSurvey = it }
                 Mode.SYNC -> SyncPanel(activity, c)
                 Mode.EXPORT -> ExportPanel(activity, repo, c)
@@ -1077,7 +1087,7 @@ private fun RelocPanel(c: SessionController, pickedTxt: String, ref: (String) ->
 
 @Composable
 private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: Boolean, ref: (String) -> ReferencePoint?, arBlocked: Boolean = false,
-                        selectedPlaced: String? = null, onSelectPlaced: (String?) -> Unit = {}) {
+                        pickedSite: Enu? = null, selectedPlaced: String? = null, onSelectPlaced: (String?) -> Unit = {}) {
     var family by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var useMap by remember { mutableStateOf(tracking != TrackingState.TRACKING || arBlocked) }
@@ -1121,6 +1131,7 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
         }
         if (firstSight != null) TextButton(onClick = { firstSight = null; c.clearAimCue() }) { Text("Annuler la première visée") }
     }
+    SerialSection(c, family, details, pickedSite) { if (AutoPhoto.enabled(ctx)) photoFor = c.lastSurveyId }
     Text("Relevé : type du catalogue $catVersion, position AR calibrée ou point touché sur la carte.", style = MaterialTheme.typography.labelLarge)
     LsCatalogPicker(c, family) { if (firstSight != null) c.clearAimCue(); family = it }
     // Déjà implanté : liste sous les familles (toucher une ligne sélectionne l'objet sur la carte, la corbeille le supprime — « Annuler » le rétablit).
@@ -1140,6 +1151,100 @@ private fun SurveyPanel(c: SessionController, tracking: TrackingState, hasPick: 
     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(useMap, { if (!arBlocked) { if (firstSight != null) c.clearAimCue(); useMap = it } }, enabled = !arBlocked, modifier = Modifier.testTag("session_releve_checkbox")); Text("Position manuelle (point touché sur la carte)", style = MaterialTheme.typography.bodySmall) }
     if (arBlocked) Text("Position du téléphone perdue à la fermeture : relevé par point visé AR impossible. Touchez la carte, ou Calibrer (2 points).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("session_releve_pose_ar_desactivee"))
+}
+
+/** Pose en série A → B (lot A8) : n objets identiques répartis entre deux points touchés sur la carte. Replié par défaut. */
+@Composable
+private fun SerialSection(c: SessionController, family: String?, details: Map<String, String>, pickedSite: Enu?, onPosed: () -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var a by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var b by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var byCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var countText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("5") }
+    var spacingText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("5") }
+    var autoNumber by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Deux appuis sur la carte : le premier devient A, le second B ; le point déjà touché à l'ouverture de la section est ignoré.
+    val baseline = remember(open) { pickedSite }
+    androidx.compose.runtime.LaunchedEffect(pickedSite, open) {
+        val p = pickedSite ?: return@LaunchedEffect
+        if (!open || p == baseline) return@LaunchedEffect
+        val xy = p.e to p.n
+        if (a == null) a = xy else if (b == null && xy != a) b = xy
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { open = !open }.testTag("session_serie_entete"), verticalAlignment = Alignment.CenterVertically) {
+        Text("Pose en série, de A à B", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Text(if (open) "▴" else "▾")
+    }
+    if (!open) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Plusieurs objets identiques répartis sur une ligne : une rue, une file.", style = MaterialTheme.typography.bodySmall)
+        Text(if (family == null) "Choisissez d'abord un type dans la liste du catalogue." else "Type : ${c.lsItem(family)?.label ?: family}",
+            style = MaterialTheme.typography.bodySmall, color = if (family == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("session_serie_type"))
+        for (which in listOf("A", "B")) {
+            val cur = if (which == "A") a else b
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (cur != null) "Point $which posé" else if (which == "A") "Touchez le point A sur la carte" else "Puis le point B", Modifier.weight(1f).testTag("session_serie_point_" + which.lowercase()))
+                if (cur != null) OutlinedButton({ if (which == "A") a = null else b = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("session_serie_refaire_" + which.lowercase())) { Text("Refaire $which") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (byCount) Button({}, Modifier.weight(1f).heightIn(min = 48.dp).testTag("session_serie_mode_nombre")) { Text("Nombre d'objets") }
+            else OutlinedButton({ byCount = true }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("session_serie_mode_nombre")) { Text("Nombre d'objets") }
+            if (!byCount) Button({}, Modifier.weight(1f).heightIn(min = 48.dp).testTag("session_serie_mode_ecart")) { Text("Écart entre objets") }
+            else OutlinedButton({ byCount = false }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("session_serie_mode_ecart")) { Text("Écart entre objets") }
+        }
+        if (byCount) OutlinedTextField(countText, { countText = it.filter(Char::isDigit).take(4) }, label = { Text("Nombre d'objets (2 à 200)") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth().testTag("session_serie_nombre"), singleLine = true)
+        else OutlinedTextField(spacingText, { spacingText = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' }.take(7) }, label = { Text("Écart entre objets (m, 0,3 minimum)") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().testTag("session_serie_ecart"), singleLine = true)
+        val pa = a; val pb = b
+        val result = if (pa != null && pb != null) {
+            if (byCount) app.lumisite.core.survey.SerialPlacement.byCount(pa, pb, countText.toIntOrNull() ?: 0)
+            else app.lumisite.core.survey.SerialPlacement.bySpacing(pa, pb, spacingText.replace(',', '.').toDoubleOrNull() ?: Double.NaN)
+        } else null
+        val points = (result as? app.lumisite.core.survey.SerialPlacement.Result.Ok)?.points
+        if (result is app.lumisite.core.survey.SerialPlacement.Result.Refused)
+            Text(app.lumisite.core.survey.SerialTexts.refusal(result.reason), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("session_serie_refus"))
+        if (points != null && pa != null && pb != null) {
+            val dist = kotlin.math.hypot(pb.first - pa.first, pb.second - pa.second)
+            val (title, detail) = if (byCount) app.lumisite.core.survey.SerialTexts.summaryByCount(points.size, dist)
+                else app.lumisite.core.survey.SerialTexts.summaryBySpacing(points.size, dist, spacingText.replace(',', '.').toDouble())
+            val prim = MaterialTheme.colorScheme.primary
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp).testTag("session_serie_trace")) {
+                val y = size.height / 2; val x0 = 18.dp.toPx(); val x1 = size.width - 18.dp.toPx()
+                drawLine(Color.Gray, androidx.compose.ui.geometry.Offset(x0, y), androidx.compose.ui.geometry.Offset(x1, y), 3f)
+                points.forEachIndexed { i, q ->
+                    val t = if (dist > 0.0) (kotlin.math.hypot(q.first - pa.first, q.second - pa.second) / dist).toFloat().coerceIn(0f, 1f) else 0f
+                    val end = i == 0 || (i == points.lastIndex && kotlin.math.abs(t - 1f) < 1e-3f)
+                    drawCircle(if (end) Color(0xFFE8A400) else prim, if (end) 9.dp.toPx() else 6.dp.toPx(), androidx.compose.ui.geometry.Offset(x0 + (x1 - x0) * t, y))
+                }
+            }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(8.dp).testTag("session_serie_apercu")) {
+                Text(title, style = MaterialTheme.typography.labelLarge); Text(detail, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        val preview = app.lumisite.core.survey.PointNumbers.next(c.existingPointNumbers()).let { first ->
+            val l = mutableListOf(first); repeat(2) { l += app.lumisite.core.survey.PointNumbers.next(c.existingPointNumbers() + l) }; l.joinToString(", ") + "…"
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(autoNumber, { autoNumber = it }, modifier = Modifier.testTag("session_serie_numeroter"))
+            Text("Numéroter automatiquement ($preview)", style = MaterialTheme.typography.bodySmall)
+        }
+        Button(enabled = family != null && points != null, onClick = {
+            val fam = family ?: return@Button
+            val pts = points ?: return@Button
+            val det = try { Details.build(details) } catch (e: IllegalArgumentException) { c.notify(e.message ?: "Détail invalide"); return@Button }
+            val drafts = app.lumisite.core.survey.SerialPlacement.drafts(pts, det, if (autoNumber) c.existingPointNumbers() else null)
+            if (c.surveySeries(fam, drafts)) { a = null; b = null; onPosed() }
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("session_serie_poser")) {
+            Text(app.lumisite.core.survey.SerialTexts.postButton(points?.size ?: 0).let { if (points == null) "Poser les objets" else it })
+        }
+        Text("Une seule demande de photo, après le dernier objet.", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable

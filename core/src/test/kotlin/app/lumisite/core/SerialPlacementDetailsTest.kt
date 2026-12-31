@@ -14,6 +14,12 @@ class SerialPlacementDetailsTest {
         val out = SerialPlacement.detailsForSeries(d)!!
         assertNull(out["quantite"]); assertEquals("en service", (out["etat"] as JsonPrimitive).content)
     }
+    @Test fun pointNumberIsNeverCopiedToTheWholeSeries() {
+        val d = buildJsonObject { put("numero_point", JsonPrimitive("P7")); put("etat", JsonPrimitive("en service")) }
+        assertNull(SerialPlacement.detailsForSeries(d)!!["numero_point"])
+        val drafts = SerialPlacement.drafts(listOf(0.0 to 0.0, 1.0 to 0.0), d, null)
+        assertEquals(listOf(null, null), drafts.map { it.details!!["numero_point"] })
+    }
     @Test fun onlyQuantityGivesNull() {
         assertNull(SerialPlacement.detailsForSeries(buildJsonObject { put("quantite", JsonPrimitive(2)) }))
         assertNull(SerialPlacement.detailsForSeries(null))

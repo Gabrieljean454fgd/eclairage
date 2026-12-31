@@ -19,9 +19,9 @@ object SerialPlacement {
         data class Refused(val reason: Reason) : Result
     }
 
-    /** Détails communs d'une série : sans `quantite`, sinon `Counts.total` compterait n × q. */
+    /** Détails communs d'une série : sans `quantite` (sinon `Counts.total` compterait n × q) ni `numero_point` (jamais le même numéro pour tous). */
     fun detailsForSeries(details: kotlinx.serialization.json.JsonObject?): kotlinx.serialization.json.JsonObject? =
-        details?.let { d -> kotlinx.serialization.json.JsonObject(d.filterKeys { it != "quantite" }) }?.takeIf { it.isNotEmpty() }
+        details?.let { d -> kotlinx.serialization.json.JsonObject(d.filterKeys { it != "quantite" && it != "numero_point" }) }?.takeIf { it.isNotEmpty() }
 
     /** Un relevé à créer : position plan et détails (sans `quantite`, avec `numero_point` si la numérotation automatique est demandée). */
     data class Draft(val e: Double, val n: Double, val details: kotlinx.serialization.json.JsonObject?)

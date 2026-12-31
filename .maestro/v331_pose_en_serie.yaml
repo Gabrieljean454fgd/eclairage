@@ -1,0 +1,79 @@
+# Lot A8 (maquette validée le 31/12) : pose en série A → B. Un type du catalogue, deux points touchés sur la carte, 5 objets d'un geste,
+# puis « Annuler » retire la série entière après confirmation (garder ne retire rien).
+appId: app.lumisite.android
+name: "v331 — pose en série de A à B"
+---
+- runFlow: scenario1_1_creer_releve.yaml
+- tapOn: { id: "session_releve" }
+- swipe: { start: "50%,66%", end: "28%,66%", duration: 800 }
+- swipe: { start: "50%,76%", end: "50%,62%", duration: 600 }
+- repeat:
+    while: { notVisible: { text: ".+", childOf: { id: "session_releve_categorie_SON" } } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- tapOn: { id: "session_releve_categorie_SON" }
+- repeat:
+    while: { notVisible: { text: ".+", childOf: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" } } }
+    times: 8
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- tapOn: { id: "session_releve_type_LS_SON_AMPLIFICATEUR" }
+- runFlow: commun/panneau_haut.yaml
+- repeat:
+    while: { notVisible: { id: "session_serie_entete" } }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- tapOn: { id: "session_serie_entete" }
+- assertVisible: { id: "session_serie_type" }
+# Point A puis point B : on touche la carte (en haut), puis on valide dans le panneau.
+- tapOn: { id: "session_carte", point: "25%,30%" }
+- tapOn: { id: "session_carte", point: "75%,30%" }
+- repeat:
+    while: { notVisible: { id: "session_serie_point_b", text: "Point B posé" } }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 600 }
+- assertVisible: { id: "session_serie_point_a", text: "Point A posé" }
+- repeat:
+    while: { notVisible: { id: "session_serie_apercu" } }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 600 }
+- assertVisible: "5 objets, de A à B.*"
+- repeat:
+    while: { notVisible: { id: "session_serie_poser" } }
+    times: 10
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,70%", duration: 600 }
+- tapOn: { id: "session_serie_poser" }
+# Une seule demande de photo pour toute la série.
+- extendedWaitUntil:
+    visible: { id: "session_photo_proposee" }
+    timeout: 20000
+- tapOn: { id: "session_photo_passer" }
+- assertNotVisible: { id: "session_photo_proposee" }
+- repeat:
+    while: { notVisible: "Déjà implanté \\(5\\)" }
+    times: 12
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- assertVisible: "Déjà implanté \\(5\\)"
+- takeScreenshot: maestro-out/captures/v331_serie_posee
+# Annuler (barre Annoter, qui appelle aussi c.undo()) : confirmation, « Garder » ne retire rien, « Retirer » retire les 5 d'un geste, « Refaire » les rétablit.
+- tapOn: { id: "session_annoter" }
+- tapOn: { id: "session_annoter_annuler" }
+- assertVisible: "Retirer les 5 objets de la série \\?"
+- tapOn: { id: "session_serie_garder" }
+- tapOn: { id: "session_annoter_annuler" }
+- tapOn: { id: "session_serie_retirer" }
+- assertVisible: { id: "session_annoter_refaire" }
+- tapOn: { id: "session_annoter_refaire" }
+- tapOn: { id: "session_releve" }
+- repeat:
+    while: { notVisible: "Déjà implanté \\(5\\)" }
+    times: 14
+    commands:
+      - swipe: { start: "50%,76%", end: "50%,68%", duration: 600 }
+- assertVisible: "Déjà implanté \\(5\\)"

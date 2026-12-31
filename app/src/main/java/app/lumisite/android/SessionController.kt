@@ -1752,13 +1752,12 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return e.id
     }
 
-    private val undoStack = ArrayDeque<String>()
-    private val redoStack = ArrayDeque<String>()
+    private val undoStacks = app.lumisite.core.session.UndoStacks()
 
     /** true tant qu'une action annulée peut être rétablie (« Refaire »); toute nouvelle action la vide. */
     val canRedo = kotlinx.coroutines.flow.MutableStateFlow(false)
 
-    private fun pushUndo(id: String) { undoStack.addLast(id); redoStack.clear(); canRedo.value = false }
+    private fun pushUndo(id: String) { undoStacks.push(id); canRedo.value = false }
 
     fun currentShapes(): List<ShapeEvent> = Shapes.current(_state.value.events)
 
@@ -1792,22 +1791,64 @@ class SessionController(private val ctx: Context, private val repo: Repository, 
         return e.id
     }
 
-    /** Undoes the last creation or edit of this session by appending the previous state (nothing is erased). */
-    fun undo() {
-        val id = undoStack.removeLastOrNull() ?: return fail("Rien à annuler.")
-        val ev = _state.value.events
-        val e = UndoPolicy.undo(ev, id, Ids.new(UndoPolicy.idPrefix(ev, id)), stamps.now()) ?: return fail("Rien à annuler.")
-        record(e, "Annulé.")
-        redoStack.addLast(id); canRedo.value = true
+    /** > 0 : « Annuler » attend la confirmation de retirer une série de ce nombre d'objets (boîte de dialogue de l'écran Session). */
+    val seriesUndoAsk = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun cancelSeriesUndo() { seriesUndoAsk.value = 0 }
+
+    /**
+     * Pose en série (lot A8) : n relevés indépendants créés par le chemin « point carte » de [survey], un seul geste « Annuler ».
+     * [drafts] vient de [app.lumisite.core.survey.SerialPlacement.drafts] (détails sans `quantite`).
+     */
+    fun surveySeries(familyId: String, drafts: List<app.lumisite.core.survey.SerialPlacement.Draft>): Boolean {
+        var done = 0
+        for ((i, d) in drafts.withIndex()) {
+            val site = Enu(d.e, d.n, 0.0)
+            val ref = ReferencePoint("Série ${i + 1}/${drafts.size}", site, ltp.toLatLon(site), "MAP_TAP")
+            if (!survey(familyId, null, ref, d.details)) break
+            done++
+        }
+        if (done == 0) return false
+        undoStacks.markGroup(done)
+        DiagLog.i("RELEVE", "Pose en série : $done objet(s) sur ${drafts.size} posés d'un geste (annulation groupée)")
+        _state.update { it.copy(message = if (done == drafts.size) "$done objets posés. Annuler les retire tous." else "Série interrompue : $done objets posés sur ${drafts.size}. Annuler les retire tous.") }
+        return done == drafts.size
+    }
+
+    /** Numéros de point (`numero_point`) des relevés courants, dans l'ordre de création. */
+    fun existingPointNumbers(): List<String?> = SurveyPositions.current(_state.value.events).map { s ->
+        runCatching { ((s.payload?.get("details") as? kotlinx.serialization.json.JsonObject)?.get("numero_point") as? kotlinx.serialization.json.JsonPrimitive)?.content }.getOrNull()
+    }
+
+    /** Undoes the last creation or edit of this session by appending the previous state (nothing is erased). Une série se retire d'un geste, après confirmation. */
+    fun undo(confirmed: Boolean = false) {
+        val n = undoStacks.nextUndoSize()
+        if (n == 0) return fail("Rien à annuler.")
+        if (n > 1 && !confirmed) { seriesUndoAsk.value = n; return }
+        seriesUndoAsk.value = 0
+        val done = ArrayList<String>()
+        for (id in undoStacks.takeUndo()) {
+            val ev = _state.value.events
+            val e = UndoPolicy.undo(ev, id, Ids.new(UndoPolicy.idPrefix(ev, id)), stamps.now()) ?: continue
+            record(e, if (n > 1) "$n objets retirés." else "Annulé.")
+            done += id
+        }
+        if (done.isEmpty()) return fail("Rien à annuler.")
+        undoStacks.recordUndone(done); canRedo.value = true
     }
 
     /** Re-applies the last undone change, append-only like undo (« Refaire »). */
     fun redo() {
-        val id = redoStack.removeLastOrNull() ?: return fail("Rien à refaire.")
-        val ev = _state.value.events
-        val e = UndoPolicy.redo(ev, id, Ids.new(UndoPolicy.idPrefix(ev, id)), stamps.now()) ?: return fail("Rien à refaire.")
-        record(e, "Rétabli.")
-        undoStack.addLast(e.id); canRedo.value = redoStack.isNotEmpty()
+        if (undoStacks.nextRedoSize() == 0) return fail("Rien à refaire.")
+        val made = ArrayList<String>()
+        for (id in undoStacks.takeRedo()) {
+            val ev = _state.value.events
+            val e = UndoPolicy.redo(ev, id, Ids.new(UndoPolicy.idPrefix(ev, id)), stamps.now()) ?: continue
+            record(e, "Rétabli.")
+            made += e.id
+        }
+        if (made.isEmpty()) return fail("Rien à refaire.")
+        undoStacks.recordRedone(made); canRedo.value = undoStacks.canRedo
     }
 
     fun attachmentFile(prefix: String, ext: String): File {

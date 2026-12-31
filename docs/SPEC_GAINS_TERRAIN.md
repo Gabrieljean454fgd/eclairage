@@ -24,7 +24,7 @@ positions plan ; l'application crée ensuite UN relevé par position (source `MA
 |coord| > 100 000 m), `COUNT` (n < 2 ou n > 200), `DISTANCE` (d < 0,3 m : A ≈ B), `SPACING` (pas < 0,3 m, ou pas ≤ 0 ou non fini).
 
 **Règles.**
-- Les relevés de la série n'ont PAS de `quantite` : les détails communs sont copiés sans cette clé (`detailsForSeries`), sinon `Counts.total`
+- Les relevés de la série n'ont PAS de `quantite` : les détails communs sont copiés sans cette clé (`detailsForSeries`, qui retire aussi `numero_point` : jamais le même numéro pour tous), sinon `Counts.total`
   compterait n × q. Après une série de n, `Counts.total` augmente exactement de n.
 - Une série = n relevés indépendants (déplaçables, supprimables un à un). « Annuler » retire la série entière (un seul geste d'annulation) :
   les n identifiants sont rattachés à une même entrée de la pile d'annulation (décision d'interface, voir la maquette).

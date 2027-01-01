@@ -1,15 +1,15 @@
-# Graph Report - eclairage  (2026-12-31)
+# Graph Report - eclairage  (2027-01-01)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
 
 ## Summary
-- 3550 nodes · 10456 edges · 202 communities (98 shown, 104 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 121 edges (avg confidence: 0.86)
+- 3581 nodes · 10489 edges · 204 communities (97 shown, 107 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 115 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5e56ee94`
+- Built from commit: `11e0316a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -131,6 +131,7 @@
 - Community 114
 - Community 115
 - Community 116
+- Community 117
 - Community 118
 - Community 119
 - Community 120
@@ -153,7 +154,7 @@
 - Community 137
 - Community 138
 - Community 139
-- Community 141
+- Community 140
 - Community 142
 - Community 143
 - Community 144
@@ -205,447 +206,445 @@
 - Community 190
 - Community 191
 - Community 192
+- Community 193
+- Community 194
 
 ## God Nodes (most connected - your core abstractions)
 1. `Enu` - 169 edges
 2. `V3` - 130 edges
 3. `Vec2` - 119 edges
 4. `SessionEvent` - 98 edges
-5. `LatLon` - 90 edges
+5. `LatLon` - 89 edges
 6. `BBox` - 86 edges
 7. `SurveyEvent` - 69 edges
-8. `SessionScreen()` - 63 edges
+8. `SessionScreen()` - 62 edges
 9. `Stamp` - 61 edges
-10. `NearbyMesh` - 58 edges
+10. `NearbyMesh` - 57 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Fix` --references--> `LatLon`  [EXTRACTED]
   app/src/main/java/app/lumisite/android/data/Platform.kt → core/src/main/kotlin/app/lumisite/core/geo/Geo.kt
-- `LiveState` --references--> `TrackingState`  [EXTRACTED]
+- `ExportResult` --references--> `SessionManifest`  [EXTRACTED]
+  app/src/main/java/app/lumisite/android/data/Repository.kt → core/src/main/kotlin/app/lumisite/core/export/Export.kt
+- `LiveState` --references--> `GpsFix`  [EXTRACTED]
   app/src/main/java/app/lumisite/android/SessionController.kt → core/src/main/kotlin/app/lumisite/core/model/Model.kt
-- `aimState()` --references--> `TrackingState`  [EXTRACTED]
-  app/src/main/java/app/lumisite/android/ui/ArOverlay.kt → core/src/main/kotlin/app/lumisite/core/model/Model.kt
-- `SurveyPanel()` --references--> `TrackingState`  [EXTRACTED]
-  app/src/main/java/app/lumisite/android/ui/SessionScreen.kt → core/src/main/kotlin/app/lumisite/core/model/Model.kt
-- `trackingLabel()` --references--> `TrackingState`  [EXTRACTED]
-  app/src/main/java/app/lumisite/android/ui/SessionScreen.kt → core/src/main/kotlin/app/lumisite/core/model/Model.kt
+- `CalibMark` --references--> `Enu`  [EXTRACTED]
+  app/src/main/java/app/lumisite/android/SessionController.kt → core/src/main/kotlin/app/lumisite/core/geo/Geo.kt
+- `ForcibleControlPoint` --references--> `PoseSample`  [EXTRACTED]
+  app/src/main/java/app/lumisite/android/SessionController.kt → core/src/main/kotlin/app/lumisite/core/model/Model.kt
 
 ## Import Cycles
 - None detected.
 
-## Communities (202 total, 104 thin omitted)
+## Communities (204 total, 107 thin omitted)
 
 ### Community 0 - "Community 0"
-Cohesion: 0.06
-Nodes (14): TrackingState, DEGRADED, INITIALIZING, LOST, STOPPED, TRACKING, UNAVAILABLE, CalibrationTexts (+6 more)
+Cohesion: 0.05
+Nodes (31): DerivedSummary, DerivedSurveyPoint, DxfPreparation, FileEntry, FormatVersions, hex(), LoadedExport, SessionExporter (+23 more)
 
 ### Community 1 - "Community 1"
-Cohesion: 0.04
-Nodes (13): BarItem(), BigTool(), LastDetails, Preset, Tool, ANNOTATION, COMMENT, LINE (+5 more)
+Cohesion: 0.06
+Nodes (39): SensorRecorder, AimCue, CalibMark, ForcibleControlPoint, LiveState, CorrectedPoint, ImuCsv, CrsInfo (+31 more)
 
 ### Community 2 - "Community 2"
 Cohesion: 0.05
-Nodes (23): drawLsGlyph(), LsSymbol(), lsSymbolDrawable(), pathOf(), LsPrim, Arc, Circle, Line (+15 more)
+Nodes (12): LastDetails, Preset, decodeCodes(), encodeCodes(), LsCatalogPicker(), LsQuickStore, persistedCodes(), MenuBox() (+4 more)
 
 ### Community 3 - "Community 3"
-Cohesion: 0.10
-Nodes (31): AudioDetection, CalibrationEvent, CalibrationMethod, MULTI_POINT, ONE_POINT_HEADING, TWO_POINTS, TWO_POINTS_KNOWN_DISTANCE, ControlPoint (+23 more)
+Cohesion: 0.08
+Nodes (11): TrackingState, DEGRADED, INITIALIZING, LOST, STOPPED, TRACKING, UNAVAILABLE, Item (+3 more)
 
 ### Community 4 - "Community 4"
-Cohesion: 0.06
-Nodes (17): JumpWatch, Suspect, PoseJump, SupportFromTilt, Support, MUR, PLAFOND, SOL (+9 more)
+Cohesion: 0.05
+Nodes (29): shapeLines(), arrowIcon(), dashedDot(), dot(), FingerPhase, CANCEL, DOWN, MOVE (+21 more)
 
 ### Community 5 - "Community 5"
-Cohesion: 0.04
-Nodes (23): MainActivity, Screen, Home, Live, NewSite, Settings, SiteDetail, Synchro (+15 more)
+Cohesion: 0.05
+Nodes (21): Counts, Level, Room, PointNumbers, Parsed, SerialPlacement, Draft, Reason (+13 more)
 
 ### Community 6 - "Community 6"
-Cohesion: 0.06
-Nodes (21): rd(), ExportEntryRecord, ExportInput, Releves, ResumableExport, FilterInputStream, MediaSummary, Progress (+13 more)
+Cohesion: 0.11
+Nodes (10): Calibrator, PoseGeometry, Relocalizer, TrajectoryCorrector, Segment, Summary, PoseSample, CalibrationTest (+2 more)
 
 ### Community 7 - "Community 7"
-Cohesion: 0.06
-Nodes (19): Copied, copy(), displayPath(), mimeOf(), relativePath(), safe(), siteFolder(), write() (+11 more)
+Cohesion: 0.09
+Nodes (8): Enu, ShapeEvent, ShapeStyle, ZoneEvent, EditHistory, Zones, ZoneEventTest, ZonesTest
 
 ### Community 8 - "Community 8"
-Cohesion: 0.05
-Nodes (24): shapeLines(), arrowIcon(), dashedDot(), dot(), FingerPhase, CANCEL, DOWN, MOVE (+16 more)
-
-### Community 9 - "Community 9"
 Cohesion: 0.08
 Nodes (8): AprilTagDetector, Detection, Gray, InventoryCsv, Photo, Row, AprilTagRealImagesTest, InventoryCsvTest
 
-### Community 10 - "Community 10"
+### Community 9 - "Community 9"
 Cohesion: 0.09
-Nodes (15): DerivedSummary, DxfPreparation, FileEntry, FormatVersions, hex(), LoadedExport, SessionExporter, Progress (+7 more)
+Nodes (29): collect(), _lonlat(), osm_rings(), run(), azimuth_to_rotation(), convergence_deg(), fit_similarity(), l93_to_lonlat() (+21 more)
+
+### Community 10 - "Community 10"
+Cohesion: 0.07
+Nodes (9): envelope(), HomeScreen(), setOrigin(), setRect(), setRects(), storageLabel(), TapMode, ORIGIN (+1 more)
 
 ### Community 11 - "Community 11"
-Cohesion: 0.07
-Nodes (19): Counts, Level, Room, PointNumbers, Parsed, SerialPlacement, Draft, Reason (+11 more)
+Cohesion: 0.05
+Nodes (21): MainActivity, Screen, Home, Live, NewSite, Settings, SiteDetail, Synchro (+13 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.10
-Nodes (11): ImuCsv, Ndjson, SessionJournal, SessionReader, Streams, ImuSample, CaptationJournalTest, JournalSegmentsTest (+3 more)
+Cohesion: 0.09
+Nodes (10): Frames, GeoJsonFeatures, GeoJsonSeq, GeoJsonSeqWriter, LocalTangentPlane, ReadResult, DxfHint, SessionStopped (+2 more)
 
 ### Community 13 - "Community 13"
-Cohesion: 0.12
-Nodes (6): AndroidClock, NearbyMesh, SimPeer, SlaveRecorder, LocationListener, UiState
+Cohesion: 0.08
+Nodes (19): ExportEntryRecord, ExportInput, ResumableExport, FilterInputStream, MediaSummary, Progress, Result, Step (+11 more)
 
 ### Community 14 - "Community 14"
-Cohesion: 0.09
-Nodes (21): ControlRow, DebugFlags, ActionCell(), CalibratePanel(), CameraFrame(), ControlTable(), ForceOverride(), localUri() (+13 more)
+Cohesion: 0.13
+Nodes (36): exif_time(), _ifd(), read_exif(), _ascii(), _ifd(), iso(), jpeg(), _jpeg() (+28 more)
 
 ### Community 15 - "Community 15"
-Cohesion: 0.10
-Nodes (29): apply_validated(), collect(), _lonlat(), main(), osm_rings(), photo_hyperlinks(), _read_pairs(), run() (+21 more)
+Cohesion: 0.14
+Nodes (5): NearbyMesh, SimPeer, SlaveRecorder, UiState, VisitEnd
 
 ### Community 16 - "Community 16"
+Cohesion: 0.09
+Nodes (14): cadastreTileSource(), OnlineTileSourceBase, MapPrefs, OfflineZone, Outcome, SiteTileCache, tileSourceFor(), OnlineTileSourceBase (+6 more)
+
+### Community 17 - "Community 17"
 Cohesion: 0.11
-Nodes (26): l93_to_lonlat(), alias_map(), load_package(), normalise(), read_geojsonl(), sha256(), extract(), dxf_to_features() (+18 more)
+Nodes (30): apply_validated(), _decide(), own(), score_photo(), apply_decisions(), clock_offset_from_chirps(), emitted_chirps_utc(), extract() (+22 more)
 
 ### Community 18 - "Community 18"
-Cohesion: 0.12
-Nodes (11): ChirpDetection, ChirpDetector, DeviceSyncLog, IdFrame, Decoded, Heard, SyncEstimator, SyncPairEstimate (+3 more)
+Cohesion: 0.09
+Nodes (7): JumpWatch, Suspect, PoseJump, UndoStacks, JumpWatchTest, PoseJumpTest, UndoStacksTest
 
 ### Community 19 - "Community 19"
-Cohesion: 0.14
-Nodes (35): exif_time(), validation_proposals(), _ascii(), _ifd(), iso(), jpeg(), _jpeg(), jpeg_without_exif() (+27 more)
+Cohesion: 0.09
+Nodes (6): AddressHistory, SavedAddress, DragMove, ScreenProjection, AddressHistoryTest, DragMoveTest
 
 ### Community 20 - "Community 20"
-Cohesion: 0.07
-Nodes (8): ExportJobs, SynchroService, SyncService, ForegroundType, CONNECTED_DEVICE, MICROPHONE, Notice, SyncServiceTest
+Cohesion: 0.11
+Nodes (5): OsmClient, Fetched, BBox, OsmSnapshot, Bboxes
 
 ### Community 21 - "Community 21"
+Cohesion: 0.08
+Nodes (12): SitePosition, Fix, aimState(), ArControls(), ArLabels(), ArReticle(), nearbyPermissions(), nearbyPermissionsGranted() (+4 more)
+
+### Community 22 - "Community 22"
 Cohesion: 0.10
-Nodes (8): LatLon, LocalTangentPlane, Wgs84, Ecef, DragMove, ScreenProjection, DragMoveTest, GeoTest
+Nodes (14): ControlRow, DebugFlags, ActionCell(), CalibratePanel(), CameraFrame(), ControlTable(), ForceOverride(), Pill() (+6 more)
 
 ### Community 23 - "Community 23"
-Cohesion: 0.15
-Nodes (8): TrajectoryCorrector, Segment, Summary, SurveyPositions, Resolved, SurveyEvent, ResumeSessionTest, SurveyPositionsTest
+Cohesion: 0.12
+Nodes (12): Aim, Plane, Ray, At, Grazing, Miss, AimResult, Grazing (+4 more)
 
 ### Community 24 - "Community 24"
-Cohesion: 0.10
-Nodes (15): AimCue, CalibMark, ForcibleControlPoint, LiveState, PoseGeometry, Relocalizer, CrsInfo, SessionData (+7 more)
+Cohesion: 0.09
+Nodes (6): SurveyPositions, Resolved, Releves, Attachment, SurveyEvent, ResumeSessionTest
 
 ### Community 25 - "Community 25"
 Cohesion: 0.17
 Nodes (3): ControlPointPolicy, ControlPointPolicyPerteSuiviTest, ControlPointPolicyTest
 
 ### Community 26 - "Community 26"
-Cohesion: 0.13
-Nodes (10): CalibrationSolver, GnssClassifier, GnssObservation, GnssQuality, DEGRADE, FIABLE, INUTILISABLE, GnssThresholds (+2 more)
-
-### Community 27 - "Community 27"
-Cohesion: 0.12
-Nodes (24): _decide(), score_photo(), apply_decisions(), clock_offset_from_chirps(), emitted_chirps_utc(), families_in(), iso_to_s(), main() (+16 more)
-
-### Community 28 - "Community 28"
 Cohesion: 0.09
 Nodes (26): ArFrameRef, ArPoint, label(), PositionMethod, AR_CAMERA, AR_FLOOR_ESTIMATE, AR_LAST_PLANE, AR_PLANE (+18 more)
 
-### Community 29 - "Community 29"
+### Community 27 - "Community 27"
 Cohesion: 0.12
-Nodes (12): Aim, Plane, Ray, At, Grazing, Miss, AimResult, Grazing (+4 more)
+Nodes (19): main(), _read_pairs(), _add_annotation(), _attr_values(), DxfOptions, DxfStats, _ensure_attdefs(), generate() (+11 more)
 
 ### Community 30 - "Community 30"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (4): Repository, ExportResult, ReimportResult, Site
 
 ### Community 31 - "Community 31"
-Cohesion: 0.08
-Nodes (6): ControlPointFeatures, Repere, Angles, Item, Report, Row
+Cohesion: 0.11
+Nodes (15): SessionLayout, Camera, BAND, FULL, HIDDEN, Split, Tab, CALIBRATE (+7 more)
 
 ### Community 32 - "Community 32"
-Cohesion: 0.07
-Nodes (9): AnchorKind, FLAG, GROUP, LUMINAIRE, Mark, ArPlaneDiagnose, PlaneDesc, Stats (+1 more)
-
-### Community 33 - "Community 33"
-Cohesion: 0.12
-Nodes (17): _find_root(), apply_clocks(), apply_decisions(), _file_ref(), _ifd(), link(), own(), load_session() (+9 more)
-
-### Community 34 - "Community 34"
-Cohesion: 0.16
-Nodes (4): DerivedSurveyPoint, Enu, Zones, ZoneEventTest
-
-### Community 36 - "Community 36"
-Cohesion: 0.15
-Nodes (9): OsmClient, Fetched, envelope(), setOrigin(), setRect(), setRects(), BBox, OsmSnapshot (+1 more)
-
-### Community 37 - "Community 37"
-Cohesion: 0.09
-Nodes (7): BootInfo, DeviceName, Ids, SitePosition, Fix, LocationListener, SettingsScreen()
-
-### Community 38 - "Community 38"
-Cohesion: 0.12
-Nodes (17): nearbyPermissions(), nearbyPermissionsGranted(), nearbyRadioPermissions(), rememberMeshNowNs(), SynchroBanner(), SynchroJournal(), SynchroPeerCard(), MasterPanel() (+9 more)
-
-### Community 39 - "Community 39"
 Cohesion: 0.16
 Nodes (4): V3, ArGeometry, PlaneEq, ArGeometryTest
 
-### Community 40 - "Community 40"
+### Community 33 - "Community 33"
+Cohesion: 0.12
+Nodes (16): photo_hyperlinks(), to_dwg(), apply_clocks(), apply_decisions(), _file_ref(), link(), links_for_dxf(), load_session() (+8 more)
+
+### Community 34 - "Community 34"
+Cohesion: 0.10
+Nodes (12): drawLsGlyph(), LsSymbol(), lsSymbolDrawable(), pathOf(), LsPrim, Arc, Circle, Line (+4 more)
+
+### Community 35 - "Community 35"
+Cohesion: 0.14
+Nodes (8): PlanPlacement, PlanTwoPointCalibration, Outcome, Done, Next, Rejected, PlanPlacementTest, PlanTwoPointCalibrationTest
+
+### Community 36 - "Community 36"
 Cohesion: 0.11
-Nodes (4): Captation, CaptationWriter, SegmentedAppender, NdjsonAppender
+Nodes (8): GnssClassifier, GnssObservation, GnssQuality, DEGRADE, FIABLE, INUTILISABLE, GnssThresholds, SolverSettings
+
+### Community 37 - "Community 37"
+Cohesion: 0.10
+Nodes (5): BootInfo, DeviceName, Ids, LocationListener, SettingsScreen()
+
+### Community 38 - "Community 38"
+Cohesion: 0.14
+Nodes (5): FrameYaw, Sample, FrameYawWindow, GyroHeading, FrameYawTest
+
+### Community 39 - "Community 39"
+Cohesion: 0.16
+Nodes (6): Similarity2D, Vec2, TwoMarkerRecal, Estimate, Observation, Recalage2ReperesTest
+
+### Community 40 - "Community 40"
+Cohesion: 0.10
+Nodes (12): PositionStatus, Source, AR, GPS, MANUAL, NONE, Sketch, PolygonTap (+4 more)
 
 ### Community 41 - "Community 41"
 Cohesion: 0.14
-Nodes (6): Frames, GeoJsonFeatures, GeoJsonSeq, GeoJsonSeqWriter, ReadResult, GeoJsonExportTest
+Nodes (6): SiteTarget, TargetNetwork, TargetNetworks, LegacyTarget, Merge, ShareBuildTest
 
 ### Community 42 - "Community 42"
 Cohesion: 0.13
-Nodes (5): FrameYaw, Sample, FrameYawWindow, GyroHeading, FrameYawTest
+Nodes (12): CalibrationQuality, Grade, Level, BON, INSUFFISANT, MOYEN, ControlPointCheck, Refusal (+4 more)
 
 ### Community 43 - "Community 43"
-Cohesion: 0.11
-Nodes (16): SyncDisplay, Banner, Level, ERROR, OK, WAIT, Capture, CAPTURING (+8 more)
+Cohesion: 0.10
+Nodes (9): Copied, copy(), displayPath(), mimeOf(), relativePath(), safe(), siteFolder(), write() (+1 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.12
-Nodes (15): SessionLayout, Camera, BAND, FULL, HIDDEN, Split, Tab, CALIBRATE (+7 more)
-
-### Community 45 - "Community 45"
-Cohesion: 0.14
-Nodes (5): CorrectedPoint, MirrorLedger, GrowingSegmentSimplifier, Simplify, FluiditeTest
+Cohesion: 0.17
+Nodes (5): downloadZone(), TileCachePolicy, TileMath, ZoneDownload, BasemapsTest
 
 ### Community 46 - "Community 46"
-Cohesion: 0.18
-Nodes (12): DrawPanel(), DrawState, EditPanel, EDIT, MOVE, SelectedShape(), SelectedShapeBar(), ShapeMover() (+4 more)
-
-### Community 47 - "Community 47"
-Cohesion: 0.10
-Nodes (4): cell(), grid(), ruler_h(), ruler_v()
-
-### Community 48 - "Community 48"
-Cohesion: 0.16
-Nodes (3): AddressHistory, SavedAddress, AddressHistoryTest
-
-### Community 49 - "Community 49"
-Cohesion: 0.11
-Nodes (13): SiteRects, Handle, E, MOVE, N, NE, NW, S (+5 more)
-
-### Community 51 - "Community 51"
-Cohesion: 0.16
-Nodes (7): OsmElements, OsmMember, OsmNode, OsmRelation, OsmWay, parse(), tags()
-
-### Community 52 - "Community 52"
-Cohesion: 0.22
-Nodes (3): Calibrator, CalibrationTest, RebootOrderTest
-
-### Community 53 - "Community 53"
 Cohesion: 0.16
 Nodes (8): OsmGuard, Failure, BBOX_TOO_LARGE, OTHER, RATE_LIMITED, TOO_MANY_NODES, OsmHttpException, OsmApiTest
 
-### Community 54 - "Community 54"
-Cohesion: 0.18
-Nodes (7): PlanarPose, Choice, Intrinsics, Pose, Sheet, TagTargets, Reading
+### Community 48 - "Community 48"
+Cohesion: 0.10
+Nodes (4): cell(), grid(), ruler_h(), ruler_v()
+
+### Community 49 - "Community 49"
+Cohesion: 0.14
+Nodes (13): SynchroPeerCard(), SyncDisplay, Banner, Level, ERROR, OK, WAIT, Link (+5 more)
+
+### Community 50 - "Community 50"
+Cohesion: 0.09
+Nodes (5): AnchorKind, FLAG, GROUP, LUMINAIRE, Mark
+
+### Community 51 - "Community 51"
+Cohesion: 0.22
+Nodes (8): PlaneFilter, Desc, Role, FLOOR, FURNITURE, KEPT, TOO_SMALL, PlaneFilterTest
+
+### Community 52 - "Community 52"
+Cohesion: 0.15
+Nodes (4): MirrorLedger, GrowingSegmentSimplifier, Simplify, FluiditeTest
+
+### Community 53 - "Community 53"
+Cohesion: 0.25
+Nodes (3): IdFrame, Decoded, SyncAcousticTest
 
 ### Community 55 - "Community 55"
-Cohesion: 0.17
-Nodes (5): Vec2, TwoMarkerRecal, Estimate, Observation, Recalage2ReperesTest
+Cohesion: 0.12
+Nodes (4): BoundedApproximater, MapCameraStore, Cam, SiteTileProvider
 
 ### Community 56 - "Community 56"
-Cohesion: 0.12
-Nodes (3): BoundedApproximater, SiteTileProvider, TileCachePolicy
-
-### Community 57 - "Community 57"
 Cohesion: 0.21
-Nodes (4): downloadZone(), TileMath, ZoneDownload, BasemapsTest
+Nodes (8): BigTool(), DrawPanel(), DrawState, SelectedShape(), SelectedShapeBar(), shapePoints(), SmallTool(), StyleSheet()
 
 ### Community 58 - "Community 58"
-Cohesion: 0.20
+Cohesion: 0.19
 Nodes (3): LsCatalog, LsItem, LsText
 
 ### Community 59 - "Community 59"
-Cohesion: 0.18
-Nodes (14): append(), bundle(), bundleLocked(), drain(), e(), i(), init(), line() (+6 more)
+Cohesion: 0.19
+Nodes (7): PlanarPose, Choice, Intrinsics, Pose, Sheet, TagTargets, Reading
 
 ### Community 60 - "Community 60"
-Cohesion: 0.22
-Nodes (7): ArSiteOverlays, Anchor, Kind, FLAG, LUMINAIRE, VisitEvents, Similarity2D
+Cohesion: 0.19
+Nodes (6): SupportFromTilt, Support, MUR, PLAFOND, SOL, SupportFromTiltTest
 
 ### Community 61 - "Community 61"
+Cohesion: 0.17
+Nodes (4): OsmFeature, OsmSelection, Footprint, SiteRectsTest
+
+### Community 63 - "Community 63"
+Cohesion: 0.19
+Nodes (3): ArMeasure, ArSymbols, ArDonneesTest
+
+### Community 64 - "Community 64"
+Cohesion: 0.20
+Nodes (6): HubElection, MultiDeviceAlign, ClockModel, Detection, Result, MultiDeviceSyncTest
+
+### Community 65 - "Community 65"
+Cohesion: 0.25
+Nodes (18): MeshMsg, ClockInfo, Hello, Media, Ping, Pong, Sensors, SiteShare (+10 more)
+
+### Community 66 - "Community 66"
+Cohesion: 0.11
+Nodes (5): AndroidClock, LocationListener, rememberMeshNowNs(), Clock, Clock
+
+### Community 67 - "Community 67"
 Cohesion: 0.22
 Nodes (4): Ids, Entropy, UuidV7, UuidV7Test
 
-### Community 62 - "Community 62"
-Cohesion: 0.27
-Nodes (17): MeshMsg, ClockInfo, Hello, Media, Ping, Pong, Sensors, SiteShare (+9 more)
-
-### Community 63 - "Community 63"
-Cohesion: 0.16
-Nodes (4): aimState(), ArControls(), ArLabels(), ArReticle()
-
-### Community 64 - "Community 64"
-Cohesion: 0.16
-Nodes (6): Sketch, PolygonTap, ADD, CLOSE, IGNORE, Etape2Test
-
-### Community 65 - "Community 65"
-Cohesion: 0.13
-Nodes (7): azimuth_to_rotation(), convergence_deg(), fit_similarity(), local_to_lonlat(), Similarity, test_azimuth_reference_on_a_meridian(), test_convergence_and_rotation()
-
-### Community 66 - "Community 66"
-Cohesion: 0.16
-Nodes (9): Triangulation, Result, Point, Refused, ANGLE, BASELINE, OUT_OF_RANGE, RAY_GAP (+1 more)
-
-### Community 67 - "Community 67"
-Cohesion: 0.15
-Nodes (10): cadastreTileSource(), OnlineTileSourceBase, tileSourceFor(), OnlineTileSourceBase, OnlineTileSourceBase, Basemap, ESRI, IGN_ORTHO (+2 more)
-
 ### Community 68 - "Community 68"
-Cohesion: 0.18
-Nodes (3): LsCatalogException, LsRecents, LsCatalogTest
+Cohesion: 0.20
+Nodes (8): Clock, ALIGNED, ALIGNING, NOT_ALIGNED, MasterMesh, MeshLog, SyncMeshScreenTest, SyncMeshTest
 
 ### Community 69 - "Community 69"
-Cohesion: 0.18
-Nodes (4): Targets, Pose, Sightings, TargetsTest
+Cohesion: 0.11
+Nodes (10): BarItem(), Tool, ANNOTATION, COMMENT, LINE, PLACE, POLYGON, SELECT (+2 more)
 
 ### Community 70 - "Community 70"
-Cohesion: 0.25
-Nodes (4): ControlPointCheck, Refusal, ControlPoint, FieldAnomaliesTest
+Cohesion: 0.22
+Nodes (14): append(), bundle(), bundleLocked(), drain(), e(), i(), init(), line() (+6 more)
 
 ### Community 71 - "Community 71"
 Cohesion: 0.18
-Nodes (6): LegacyKinds, Target, HEIGHT_OR_TEXT, TEXT_ANNOTATION, UNCLASSIFIED, CatalogTest
+Nodes (3): LsCatalogException, LsRecents, LsCatalogTest
+
+### Community 72 - "Community 72"
+Cohesion: 0.18
+Nodes (4): Targets, Pose, Sightings, TargetsTest
 
 ### Community 74 - "Community 74"
-Cohesion: 0.18
-Nodes (8): CalibrationQuality, Grade, Level, BON, INSUFFISANT, MOYEN, Solution, CalibrationControlTest
+Cohesion: 0.22
+Nodes (8): ChirpDetection, ChirpDetector, DeviceSyncLog, MultiChirp, Heard, SyncEstimator, SyncPairEstimate, SyncTest
+
+### Community 75 - "Community 75"
+Cohesion: 0.24
+Nodes (8): alias_map(), _find_root(), load_package(), normalise(), Package, read_geojsonl(), sha256(), _root_dir()
 
 ### Community 76 - "Community 76"
 Cohesion: 0.18
-Nodes (4): Clock, TimeMath, TimeTest, Clock
+Nodes (6): LegacyKinds, Target, HEIGHT_OR_TEXT, TEXT_ANNOTATION, UNCLASSIFIED, CatalogTest
 
-### Community 77 - "Community 77"
-Cohesion: 0.27
+### Community 78 - "Community 78"
+Cohesion: 0.24
 Nodes (5): CallCapReached, FormPoster, MirrorFetcher, Overpass, OverpassTest
 
 ### Community 79 - "Community 79"
-Cohesion: 0.21
-Nodes (4): chirp(), detect_chirps(), read_audio(), test_chirps_found_in_long_recording()
+Cohesion: 0.18
+Nodes (4): ControlPointFeatures, Repere, rd(), Angles
 
-### Community 80 - "Community 80"
+### Community 82 - "Community 82"
 Cohesion: 0.22
 Nodes (5): PoseJumpPolicy, Action, CARRY, FLAG_ONLY, PoseJumpPolicyTest
 
-### Community 81 - "Community 81"
+### Community 83 - "Community 83"
+Cohesion: 0.21
+Nodes (3): AudioSync, DeviceInfo, LastRound
+
+### Community 85 - "Community 85"
+Cohesion: 0.21
+Nodes (9): Triangulation, Result, Point, Refused, ANGLE, BASELINE, OUT_OF_RANGE, RAY_GAP (+1 more)
+
+### Community 86 - "Community 86"
 Cohesion: 0.18
 Nodes (9): SyncMethod, AUDIO_CHIRP, MANUAL_TAP, SyncRole, EMITTER, PARTICIPANT, RECEIVER, SyncReciprocity (+1 more)
 
-### Community 82 - "Community 82"
-Cohesion: 0.25
-Nodes (4): TargetNetwork, TargetNetworks, LegacyTarget, Merge
+### Community 87 - "Community 87"
+Cohesion: 0.16
+Nodes (12): SiteRects, Handle, E, MOVE, N, NE, NW, S (+4 more)
 
-### Community 84 - "Community 84"
+### Community 88 - "Community 88"
+Cohesion: 0.28
+Nodes (5): TargetAdjust, Obs, Prior, Result, TargetAdjustTest
+
+### Community 89 - "Community 89"
+Cohesion: 0.18
+Nodes (9): Capture, CAPTURING, IDLE, STOPPED, ClockAlign, ClockSample, Frame, NOT_SHARED (+1 more)
+
+### Community 91 - "Community 91"
 Cohesion: 0.13
 Nodes (15): with, api-level, arch, disable-animations, distribution, emulator-options, fetch-depth, include-hidden-files (+7 more)
 
-### Community 85 - "Community 85"
-Cohesion: 0.22
-Nodes (4): AudioSync, Heard, Round, LastRound
-
-### Community 86 - "Community 86"
-Cohesion: 0.33
-Nodes (3): MapPrefs, OfflineZone, Outcome
-
-### Community 87 - "Community 87"
-Cohesion: 0.27
-Nodes (5): TargetAdjust, Obs, Prior, Result, TargetAdjustTest
-
-### Community 88 - "Community 88"
-Cohesion: 0.29
-Nodes (4): MasterMesh, MeshLog, SyncMeshScreenTest, SyncMeshTest
-
-### Community 89 - "Community 89"
-Cohesion: 0.22
-Nodes (5): decodeCodes(), encodeCodes(), LsCatalogPicker(), LsQuickStore, persistedCodes()
-
-### Community 90 - "Community 90"
-Cohesion: 0.28
-Nodes (3): Attachment, SurveyEdits, SurveyEditsTest
+### Community 94 - "Community 94"
+Cohesion: 0.25
+Nodes (4): chirp(), detect_chirps(), read_audio(), test_chirps_found_in_long_recording()
 
 ### Community 95 - "Community 95"
-Cohesion: 0.33
-Nodes (3): HeardChirp, SyncPrereq, SyncRoundTest
+Cohesion: 0.19
+Nodes (5): SyncService, ForegroundType, CONNECTED_DEVICE, MICROPHONE, Notice
 
-### Community 101 - "Community 101"
+### Community 96 - "Community 96"
+Cohesion: 0.29
+Nodes (6): ArSiteOverlays, Anchor, Kind, FLAG, LUMINAIRE, VisitEvents
+
+### Community 97 - "Community 97"
+Cohesion: 0.29
+Nodes (7): OsmElements, OsmMember, OsmNode, OsmRelation, OsmWay, parse(), tags()
+
+### Community 99 - "Community 99"
+Cohesion: 0.32
+Nodes (4): HeardChirp, SyncPrereq, SyncRoundCalc, SyncRoundTest
+
+### Community 103 - "Community 103"
+Cohesion: 0.29
+Nodes (4): ArPlaneDiagnose, PlaneDesc, Stats, ArPlaneDiagnoseTest
+
+### Community 105 - "Community 105"
+Cohesion: 0.29
+Nodes (8): SynchroBanner(), SynchroJournal(), MasterPanel(), Prerequisites(), SceneActive(), SlavePanel(), SynchroExportBar(), SyncScreen()
+
+### Community 106 - "Community 106"
 Cohesion: 0.22
 Nodes (7): Tag36h11, rotX(), rotY(), rotZ(), shade(), Sheet, sheet()
 
-### Community 105 - "Community 105"
+### Community 111 - "Community 111"
 Cohesion: 0.27
 Nodes (11): steps, GH_TOKEN, MAESTRO, steps, steps, env, id, if (+3 more)
 
-### Community 110 - "Community 110"
-Cohesion: 0.22
-Nodes (6): PositionStatus, Source, AR, GPS, MANUAL, NONE
-
-### Community 112 - "Community 112"
-Cohesion: 0.36
-Nodes (3): OsmFeature, OsmSelection, Footprint
-
-### Community 113 - "Community 113"
+### Community 114 - "Community 114"
 Cohesion: 0.36
 Nodes (3): siteZoom(), ScaleZoom, ScaleZoomTest
 
-### Community 115 - "Community 115"
+### Community 120 - "Community 120"
 Cohesion: 0.22
 Nodes (9): outputs, runs-on, timeout-minutes, apk, apk, n, short, tag (+1 more)
 
-### Community 116 - "Community 116"
+### Community 121 - "Community 121"
 Cohesion: 0.22
 Nodes (9): publier_sans_maestro, on, push, workflow_dispatch, default, description, type, branches (+1 more)
 
-### Community 118 - "Community 118"
-Cohesion: 0.39
-Nodes (5): MenuBox(), MenuItem(), ObjectMapMenu(), QuickAddMenu(), ShapeTextDialog()
-
-### Community 119 - "Community 119"
+### Community 122 - "Community 122"
 Cohesion: 0.25
 Nodes (8): Mode, CALIBRATE, DRAW, EXPORT, NONE, RELOCALIZE, SURVEY, SYNC
 
-### Community 122 - "Community 122"
+### Community 124 - "Community 124"
 Cohesion: 0.25
 Nodes (7): concurrency, cancel-in-progress, group, jobs, name, permissions, contents
 
-### Community 123 - "Community 123"
+### Community 125 - "Community 125"
 Cohesion: 0.25
 Nodes (8): maestro, needs, runs-on, strategy, timeout-minutes, suite, fail-fast, matrix
 
-### Community 130 - "Community 130"
+### Community 133 - "Community 133"
 Cohesion: 0.48
 Nodes (6): MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED, MAESTRO_CLI_NO_ANALYTICS, record(), run_scenarios(), run_upgrade_tests(), maestro-ci.sh script
 
-### Community 137 - "Community 137"
-Cohesion: 0.50
-Nodes (4): Clock, ALIGNED, ALIGNING, NOT_ALIGNED
-
-### Community 139 - "Community 139"
+### Community 140 - "Community 140"
 Cohesion: 0.50
 Nodes (4): release, if, needs, runs-on
 
-### Community 141 - "Community 141"
+### Community 142 - "Community 142"
 Cohesion: 0.67
-Nodes (3): TapMode, ORIGIN, RECT
+Nodes (3): EditPanel, EDIT, MOVE
 
 ## Knowledge Gaps
-- **157 isolated node(s):** `AboveFloor`, `Unqualified`, `Grazing`, `Miss`, `Grazing` (+152 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 669 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **104 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **157 isolated node(s):** `Home`, `NewSite`, `Settings`, `Synchro`, `Grazing` (+152 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 675 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **107 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `V3` connect `Community 39` to `Community 32`, `Community 0`, `Community 2`, `Community 66`, `Community 4`, `Community 69`, `Community 101`, `Community 98`, `Community 83`, `Community 54`, `Community 23`, `Community 24`, `Community 60`, `Community 29`, `Community 63`?**
-  _High betweenness centrality (0.063) - this node is a cross-community bridge._
-- **What connects `AboveFloor`, `Unqualified`, `Grazing` to the rest of the system?**
+- **Why does `Enu` connect `Community 7` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 8`, `Community 12`, `Community 19`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 26`, `Community 35`, `Community 39`, `Community 40`, `Community 52`, `Community 56`, `Community 61`, `Community 63`, `Community 73`, `Community 79`, `Community 81`, `Community 84`, `Community 88`, `Community 92`, `Community 98`, `Community 107`, `Community 123`?**
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+- **What connects `Home`, `NewSite`, `Settings` to the rest of the system?**
   _157 weakly-connected nodes found - possible missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.055860805860805864 - nodes in this community are weakly interconnected._
-- **Why does `Enu` connect `Community 34` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 6`, `Community 7`, `Community 9`, `Community 10`, `Community 12`, `Community 14`, `Community 21`, `Community 23`, `Community 24`, `Community 25`, `Community 28`, `Community 29`, `Community 31`, `Community 41`, `Community 45`, `Community 46`, `Community 52`, `Community 60`, `Community 64`, `Community 73`, `Community 75`, `Community 78`, `Community 90`, `Community 91`, `Community 98`, `Community 102`, `Community 112`, `Community 121`?**
-  _High betweenness centrality (0.061) - this node is a cross-community bridge._
+  _Cohesion score 0.047107438016528926 - nodes in this community are weakly interconnected._
+- **Why does `V3` connect `Community 32` to `Community 96`, `Community 1`, `Community 3`, `Community 6`, `Community 72`, `Community 106`, `Community 60`, `Community 80`, `Community 50`, `Community 51`, `Community 21`, `Community 85`, `Community 23`, `Community 24`, `Community 59`, `Community 92`, `Community 63`?**
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
 - **Should `Community 1` be split into smaller, more focused modules?**
-  _Cohesion score 0.041666666666666664 - nodes in this community are weakly interconnected._
-- **Why does `Vec2` connect `Community 55` to `Community 0`, `Community 128`, `Community 3`, `Community 14`, `Community 21`, `Community 22`, `Community 24`, `Community 26`, `Community 28`, `Community 29`, `Community 31`, `Community 42`, `Community 52`, `Community 60`, `Community 70`, `Community 74`, `Community 80`, `Community 82`, `Community 87`, `Community 94`, `Community 98`, `Community 114`, `Community 120`?**
-  _High betweenness centrality (0.050) - this node is a cross-community bridge._
+  _Cohesion score 0.06464646464646465 - nodes in this community are weakly interconnected._
+- **Why does `BBox` connect `Community 20` to `Community 1`, `Community 3`, `Community 4`, `Community 137`, `Community 10`, `Community 16`, `Community 30`, `Community 36`, `Community 40`, `Community 41`, `Community 43`, `Community 44`, `Community 46`, `Community 55`, `Community 61`, `Community 63`, `Community 78`, `Community 87`, `Community 96`, `Community 97`, `Community 100`, `Community 101`?**
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
 - **Should `Community 2` be split into smaller, more focused modules?**
-  _Cohesion score 0.05006839945280438 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.04579630895420369 - nodes in this community are weakly interconnected._
